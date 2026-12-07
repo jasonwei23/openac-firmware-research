@@ -162,3 +162,39 @@ class RootPreparationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     prepare(source, inventory, base / 'output', base / 'qemu')
                 self.assertFalse((base / 'output').exists())
+
+
+class RequirementTests(unittest.TestCase):
+    def report(self, code=0, signal_name=None):
+        return dict(original_firmware_code_executed=True,
+                    processes={'ac': dict(parent_returncode=code, parent_signal=signal_name,
+                                          live_qemu_processes_at_deadline=0,
+                                          trace=dict(sigbus=False, sigsegv=False))},
+                    packets=dict(stage='no_capwap_packets'))
+
+    def test_no_sigbus_is_separate_from_discovery(self):
+        from emulation.requirements import met
+        report = self.report()
+        self.assertTrue(met(report, 'ac-no-sigbus'))
+        self.assertFalse(met(report, 'discovery'))
+        self.assertFalse(met(report, 'dtls-hello'))
+
+    def test_crashes_missing_evidence_and_infrastructure_cannot_pass(self):
+        from emulation.requirements import met
+        for report in (None, [], {}, {'stage': 'infrastructure_failed'}, self.report(-7, 'SIGBUS'),
+                       self.report(-11, 'SIGSEGV'), self.report(1), self.report(None)):
+            with self.subTest(report=report):
+                self.assertFalse(met(report, 'ac-no-sigbus'))
+        report = self.report()
+        report['processes']['ac']['trace']['sigbus'] = True
+        self.assertFalse(met(report, 'ac-no-sigbus'))
+        report = self.report()
+        report['processes']['ac']['console_bytes'] = {'discarded': 1}
+        self.assertFalse(met(report, 'ac-no-sigbus'))
+
+    def test_live_daemon_requires_an_actual_qemu_process(self):
+        from emulation.requirements import met
+        report = self.report(None)
+        self.assertFalse(met(report, 'ac-no-sigbus'))
+        report['processes']['ac']['live_qemu_processes_at_deadline'] = 1
+        self.assertTrue(met(report, 'ac-no-sigbus'))

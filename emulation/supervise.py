@@ -37,6 +37,7 @@ def main():
     parser.add_argument('--role', choices=('ac', 'ap'), required=True)
     parser.add_argument('--address', required=True)
     parser.add_argument('--seconds', type=int, default=20)
+    parser.add_argument('--mips-alignment', choices=('linux', 'strict'), default='linux')
     args = parser.parse_args()
     if not 5 <= args.seconds <= 120:
         parser.error('Duration must be 5..120 seconds')
@@ -59,7 +60,15 @@ def main():
     modifications.append('eth0 moved into br-lan with isolated lab IPv4 address')
     preflight = network_preflight(args.role, args.address)
     target = '/usr/sbin/uac' if args.role == 'ac' else '/bin/dms'
+    qemu_version = subprocess.check_output(
+        ['/usr/bin/qemu-' + ('mips' if args.role == 'ac' else 'arm') + '-static', '--version'],
+        text=True).splitlines()[0]
     env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/tmp', 'LANG': 'C'}
+    if args.role == 'ac' and args.mips_alignment == 'linux':
+        if 'openac-unaligned-opt-in' not in qemu_version:
+            raise RuntimeError('Expected the tested opt-in MIPS alignment emulator')
+        env['QEMU_MIPS_UNALIGNED'] = '1'
+        modifications.append('QEMU Linux-user ordinary MIPS unaligned memory accesses enabled')
     with (logs / 'capture.log').open('wb') as capture_log, (logs / 'vendor.log').open('wb') as vendor_log, (logs / 'console.log').open('wb') as console_log:
         capture = subprocess.Popen(['tcpdump', '-Z', 'root', '-i', 'br-lan', '-U', '-s', '0',
                                     '-w', str(logs / 'traffic.pcap'), 'udp port 5246 or udp port 5247'],
@@ -90,7 +99,11 @@ def main():
 
         console_reader = threading.Thread(target=drain_console, daemon=True)
         console_reader.start()
-        vendor = subprocess.Popen(['/usr/sbin/chroot', str(root), '/qemu-static', '-strace', target],
+        command = ['/usr/sbin/chroot', str(root), '/qemu-static', '-strace']
+        if args.role == 'ac' and args.mips_alignment == 'linux':
+            command += ['-U', 'QEMU_MIPS_UNALIGNED']  # Emulator policy, not a guest configuration variable.
+        command.append(target)
+        vendor = subprocess.Popen(command,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   env=env, start_new_session=True)
         byte_counts = dict(saved=0, discarded=0)
@@ -158,14 +171,13 @@ def main():
     result = dict(role=args.role, seconds=args.seconds, parent_returncode=parent_returncode,
                   parent_signal=signal.Signals(-parent_returncode).name
                       if parent_returncode is not None and parent_returncode < 0 else None,
-                  qemu_version=subprocess.check_output(
-                      ['/usr/bin/qemu-' + ('mips' if args.role == 'ac' else 'arm') + '-static', '--version'],
-                      text=True).splitlines()[0],
+                  qemu_version=qemu_version,
                   live_qemu_processes_at_deadline=live,
                   live_vendor_processes_at_deadline=len(vendor_pids), trace=trace,
                   network_preflight=preflight,
                   environment_modifications=modifications,
                   standard_devices=['null', 'zero', 'random', 'urandom'],
+                  mips_alignment_mode=args.mips_alignment if args.role == 'ac' else None,
                   console_substitute='bounded FIFO capture', binary_patches=[], hardware_stubs=[],
                   trace_bytes=byte_counts, console_bytes=console_counts,
                   root_isolation='Docker container plus chroot', network='Docker internal bridge')

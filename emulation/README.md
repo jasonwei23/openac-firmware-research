@@ -24,6 +24,22 @@ python3 emulation/run_lab.py \
   --output /private/experiment-001 --seconds 20 --require discovery
 ```
 
+### MIPS 对齐处理
+
+AC 默认使用 `--mips-alignment linux`。镜像从 Debian 签名源索引所指定的 QEMU 源码构建
+静态 MIPS 用户态模拟器，通过 `QEMU_MIPS_UNALIGNED=1` 开启普通内存访问的未对齐支持。
+该选项对应实验环境所需的 Linux 风格对齐处理；不改变 MIPS ISA、原子指令的对齐要求或
+内存映射/访问权限检查。microMIPS 和 nanoMIPS 不启用这项扩展。
+该变量只配置宿主模拟器，启动时从固件进程环境中移除。
+
+用 `--mips-alignment strict` 可恢复严格对齐，便于复现和对照。
+本地对照实验可加 `--skip-build` 复用已测试的镜像，镜像 ID 会记入私有报告；CI 始终重新构建。
+两种模式都使用原始固件文件；没有修改厂商程序字节，也不依赖 GDB 跳过指令。
+构建时运行独立的人工 MIPS ELF，检查读写值、字节序、邻接内存、跨页和延迟槽，
+并确认非法/只读地址与未对齐原子访问仍报错。普通 CI 中的 `MIPS alignment regressions`
+任务无需任何厂商固件。QEMU 源版本固定在 Dockerfile 的 `QEMU_SOURCE_VERSION`；
+升级需重新核验补丁上下文并通过这些回归测试。构建出的 QEMU 遵循上游 GPL-2.0-or-later 许可。
+
 输出目录必须不存在，且必须位于 Git checkout 之外。固件仅接受仓库 manifest 的两个 SHA-256。
 默认 Docker socket 是 `/var/run/docker.sock`，可用 `--docker-socket` 指定其他本地 socket。
 默认内部子网为 `172.30.251.0/24`，若冲突可用 `--subnet` 指定其他私有 `/24`。
@@ -31,8 +47,11 @@ python3 emulation/run_lab.py \
 | 参数 | 成功条件 |
 | --- | --- |
 | `--require probe` | 完成启动、观察和抓包，不要求协议成功；仅适合收集阻塞点 |
+| `--require ac-no-sigbus` | AC 正常退出或仍有模拟器进程，未观察到 SIGBUS/其他崩溃，且 AC 日志未截断；不代表初始化完成 |
 | `--require discovery` | 观察到 AP 发 Discovery Request、AC 向 AP 发 Discovery Response |
 | `--require dtls-hello` | 观察到 AP ClientHello 与 AC ServerHello；仍不证明完整握手 |
+
+实验 workflow 还会独立检查 AC 的 SIGBUS 回归，保留原有双向 Discovery 门槛。
 
 退出码 0 表示满足所选条件，1 表示实验完成但条件未达到，2 表示基础设施/输入错误。
 报文方向按实验 IP 判断，CAPWAP 头部不等于状态机已接受该请求。

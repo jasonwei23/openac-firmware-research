@@ -11,6 +11,7 @@ import uuid
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from emulation.evidence import summarize_captures
 from emulation.prepare_root import prepare
+from emulation.requirements import met
 from openac_research.squashfs import AC_SHA256, KNOWN_IMAGES, SquashFS
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -57,7 +58,9 @@ def experiment(args):
     image = 'openac-research-lab:local'
     containers, roots, preparation, hashes = [], {}, {}, {}
     try:
-        docker.run('build', '-t', image, str(ROOT / 'emulation'))
+        if not args.skip_build:
+            docker.run('build', '-t', image, str(ROOT / 'emulation'))
+        image_id = docker.output('image', 'inspect', '--format', '{{.Id}}', image)
         helper = docker.output('create', '--network', 'none', image)
         try:
             (private / 'tools').mkdir()
@@ -91,7 +94,8 @@ def experiment(args):
                 command += ['--mount', 'type=bind,src=/dev/' + device + ',dst=/firmware/dev/' + device]
             command += ['--mount', 'type=bind,src=' + str(logs / 'console.pipe') + ',dst=/firmware/dev/console']
             command += [image, 'python3', '/scripts/supervise.py', '--role', role,
-                        '--address', addresses[role], '--seconds', str(args.seconds)]
+                        '--address', addresses[role], '--seconds', str(args.seconds),
+                        '--mips-alignment', args.mips_alignment]
             containers.append((name, role))
             docker.run(*command, stdout=subprocess.DEVNULL)
         process_results, captures = {}, []
@@ -105,6 +109,7 @@ def experiment(args):
             process_results[role] = json.loads((logs / 'process.json').read_text())
             captures.append(logs / 'traffic.pcap')
         report = dict(firmware_sha256=hashes, preparation=preparation, processes=process_results,
+                      emulator_image_id=image_id,
                       packets=summarize_captures(captures, addresses['ac'], addresses['ap']),
                       original_firmware_code_executed=True, firmware_binaries_modified=False,
                       complete_analysis=False)
@@ -120,11 +125,7 @@ def experiment(args):
     print('Experiment finished; inspect the private output directory for evidence.')
     if report.get('stage') == 'infrastructure_failed':
         return 2
-    reached = report['packets']['stage']
-    acceptable = {'probe': True,
-                  'discovery': reached in ('discovery_bidirectional', 'dtls_hello_bidirectional'),
-                  'dtls-hello': reached == 'dtls_hello_bidirectional'}
-    return 0 if acceptable[args.require] else 1
+    return 0 if met(report, args.require) else 1
 
 
 def main():
@@ -135,7 +136,11 @@ def main():
     parser.add_argument('--seconds', type=int, default=20)
     parser.add_argument('--docker-socket', default='/var/run/docker.sock')
     parser.add_argument('--subnet', default='172.30.251.0/24')
-    parser.add_argument('--require', choices=('probe', 'discovery', 'dtls-hello'), default='discovery')
+    parser.add_argument('--require', choices=('probe', 'ac-no-sigbus', 'discovery', 'dtls-hello'), default='discovery')
+    parser.add_argument('--mips-alignment', choices=('linux', 'strict'), default='linux',
+                        help='Opt in to ordinary MIPS Linux-user unaligned accesses, or retain strict alignment')
+    parser.add_argument('--skip-build', action='store_true',
+                        help='Reuse the locally built lab image; record its ID (CI always builds)')
     args = parser.parse_args()
     if not 5 <= args.seconds <= 120:
         parser.error('Duration must be 5..120 seconds')

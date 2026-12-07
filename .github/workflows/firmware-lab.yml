@@ -6,7 +6,7 @@ on:
       require:
         description: Evidence required (probe only records startup blockers)
         type: choice
-        options: [discovery, dtls-hello, probe]
+        options: [discovery, dtls-hello, ac-no-sigbus, probe]
         default: discovery
       seconds:
         description: Observation window, 5..120 seconds
@@ -47,6 +47,7 @@ jobs:
           test "$(gh release view "$FIXTURE_TAG" --json isDraft --jq .isDraft)" = true
           gh release download "$FIXTURE_TAG" --pattern ac.bin --pattern ap.bin --dir "$RUNNER_TEMP/firmware"
       - name: Run original programs and capture isolated traffic
+        id: lab
         env:
           LAB_REQUIRE: ${{ inputs.require || 'discovery' }}
           LAB_SECONDS: ${{ inputs.seconds || '20' }}
@@ -58,6 +59,12 @@ jobs:
             --output "$RUNNER_TEMP/firmware-lab" \
             --seconds "$LAB_SECONDS" --require "$LAB_REQUIRE" \
             > "$RUNNER_TEMP/lab-console.log" 2>&1
+      - name: Verify AC SIGBUS regression independently of Discovery
+        if: always() && steps.lab.outcome != 'skipped'
+        shell: bash
+        run: |
+          python -m emulation.requirements "$RUNNER_TEMP/firmware-lab/private/summary.json" \
+            --require ac-no-sigbus
       - name: Preserve raw evidence in the unpublished draft only
         if: always()
         env:

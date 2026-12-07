@@ -9,6 +9,17 @@ permissions:
   contents: read
 
 jobs:
+  mips-alignment:
+    name: MIPS alignment regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build QEMU and execute synthetic MIPS regressions
+        run: docker build --target qemu-build -t openac-qemu-regression emulation
+
   offline-tests:
     name: Python ${{ matrix.python }} / ${{ matrix.os }}
     strategy:
