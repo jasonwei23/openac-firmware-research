@@ -76,6 +76,7 @@ def experiment(args):
         for role in ('ac', 'ap'):
             logs = private / 'raw' / role
             logs.mkdir(parents=True)
+            os.mkfifo(logs / 'console.pipe', 0o600)
             name = network + '-' + role
             command = ['run', '-d', '--name', name, '--network', network, '--ip', addresses[role],
                        '--read-only', '--memory', '512m', '--pids-limit', '128',
@@ -86,9 +87,9 @@ def experiment(args):
                        '--mount', 'type=bind,src=' + str(roots[role]) + ',dst=/firmware',
                        '--mount', 'type=bind,src=' + str(ROOT / 'emulation') + ',dst=/scripts,readonly',
                        '--mount', 'type=bind,src=' + str(logs) + ',dst=/logs']
-            for device in ('null', 'zero', 'random', 'urandom', 'console'):
-                source = 'null' if device == 'console' else device
-                command += ['--mount', 'type=bind,src=/dev/' + source + ',dst=/firmware/dev/' + device]
+            for device in ('null', 'zero', 'random', 'urandom'):
+                command += ['--mount', 'type=bind,src=/dev/' + device + ',dst=/firmware/dev/' + device]
+            command += ['--mount', 'type=bind,src=' + str(logs / 'console.pipe') + ',dst=/firmware/dev/console']
             command += [image, 'python3', '/scripts/supervise.py', '--role', role,
                         '--address', addresses[role], '--seconds', str(args.seconds)]
             containers.append((name, role))
@@ -113,6 +114,7 @@ def experiment(args):
     finally:
         for name, role in containers:
             docker.cleanup('rm', '-f', name)
+            (private / 'raw' / role / 'console.pipe').unlink(missing_ok=True)
         docker.cleanup('network', 'rm', network)
     (private / 'summary.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print('Experiment finished; inspect the private output directory for evidence.')

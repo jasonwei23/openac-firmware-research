@@ -60,13 +60,36 @@ def main():
     preflight = network_preflight(args.role, args.address)
     target = '/usr/sbin/uac' if args.role == 'ac' else '/bin/dms'
     env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/tmp', 'LANG': 'C'}
-    with (logs / 'capture.log').open('wb') as capture_log, (logs / 'vendor.log').open('wb') as vendor_log:
+    with (logs / 'capture.log').open('wb') as capture_log, (logs / 'vendor.log').open('wb') as vendor_log, (logs / 'console.log').open('wb') as console_log:
         capture = subprocess.Popen(['tcpdump', '-Z', 'root', '-i', 'br-lan', '-U', '-s', '0',
                                     '-w', str(logs / 'traffic.pcap'), 'udp port 5246 or udp port 5247'],
                                    stdout=capture_log, stderr=capture_log, env=env)
         time.sleep(0.3)
         if capture.poll() is not None:
             raise RuntimeError('Packet capture failed to start')
+        # Firmware can dup2(/dev/console, 1/2), including QEMU's strace FD.
+        # A separately drained FIFO preserves those logs without an unbounded
+        # regular-file sink or a size limit that would signal the guest.
+        console_fd = os.open(logs / 'console.pipe', os.O_RDWR | os.O_NONBLOCK)
+        console_stop = threading.Event()
+        console_counts = dict(saved=0, discarded=0)
+
+        def drain_console():
+            while True:
+                try:
+                    chunk = os.read(console_fd, 65536)
+                except BlockingIOError:
+                    if console_stop.is_set():
+                        break
+                    console_stop.wait(0.01)
+                    continue
+                keep = min(len(chunk), 32 * 1024 * 1024 - console_counts['saved'])
+                console_log.write(chunk[:keep])
+                console_counts['saved'] += keep
+                console_counts['discarded'] += len(chunk) - keep
+
+        console_reader = threading.Thread(target=drain_console, daemon=True)
+        console_reader.start()
         vendor = subprocess.Popen(['/usr/sbin/chroot', str(root), '/qemu-static', '-strace', target],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   env=env, start_new_session=True)
@@ -125,7 +148,13 @@ def main():
         if reader.is_alive():
             raise RuntimeError('Detached vendor process kept the log pipe open')
         vendor.stdout.close()
-    trace = summarize_trace((logs / 'vendor.log').read_text(errors='replace'))
+        console_stop.set()
+        console_reader.join(timeout=2)
+        if console_reader.is_alive():
+            raise RuntimeError('Console capture did not drain')
+        os.close(console_fd)
+    trace = summarize_trace((logs / 'vendor.log').read_text(errors='replace')
+                            + '\n' + (logs / 'console.log').read_text(errors='replace'))
     result = dict(role=args.role, seconds=args.seconds, parent_returncode=parent_returncode,
                   parent_signal=signal.Signals(-parent_returncode).name
                       if parent_returncode is not None and parent_returncode < 0 else None,
@@ -137,8 +166,8 @@ def main():
                   network_preflight=preflight,
                   environment_modifications=modifications,
                   standard_devices=['null', 'zero', 'random', 'urandom'],
-                  console_substitute='/dev/null', binary_patches=[], hardware_stubs=[],
-                  trace_bytes=byte_counts,
+                  console_substitute='bounded FIFO capture', binary_patches=[], hardware_stubs=[],
+                  trace_bytes=byte_counts, console_bytes=console_counts,
                   root_isolation='Docker container plus chroot', network='Docker internal bridge')
     (logs / 'process.json').write_text(json.dumps(result, indent=2) + '\n')
 

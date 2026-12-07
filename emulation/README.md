@@ -39,10 +39,11 @@ python3 emulation/run_lab.py \
 明文 CAPWAP、DTLS 记录与 Hello 元数据分别记录，绝不从一个 Hello 推断 DTLS 已完成。
 
 每轮实验的环境改动会写进报告：恢复原始符号链接、去掉 setuid/setgid、准备 `/tmp` 运行目录、
-映射标准字符设备（console 使用 `/dev/null`）、复制容器内核的少量 `/proc` 快照、
+映射标准字符设备、通过 FIFO 单独收集 console、复制容器内核的少量 `/proc` 快照、
 把 `eth0` 接入 `br-lan`。这些 `/proc` 数据属于实验宿主，不是厂商 SoC 信息。
 不执行厂商整套 init 脚本，不创建专用 GPIO/Flash 设备，不预设板级 ioctl 返回值。
-每端最多保存 32 MiB QEMU 日志，之后继续排空管道并计数丢弃字节，避免因日志上限终止原厂程序。
+每端的普通输出和 console 各最多保存 32 MiB 日志，之后继续排空管道并计数丢弃字节，避免因日志上限终止原厂程序。
+console 重定向后的 QEMU strace 也会被收集；临时 FIFO 在清理容器时移除，不放入证据压缩包。
 启动前会在 UDP 11546 上进行独立的原生 Python 网络自检，验证两个容器可双向通信。
 它明确标为人工自检，不使用 CAPWAP 端口，不计入原厂互发统计。
 `missing_paths` 仅表示失败的打开尝试，包含动态加载器正常的路径搜索，不应直接当成缺失依赖结论。
