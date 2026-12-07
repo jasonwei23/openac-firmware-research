@@ -110,16 +110,18 @@ def summarize_captures(paths, ac_ip, ap_ip):
     ac = [p for p in packets if p['source'] == ac_ip]
     ap_to_ac = [p for p in ap if p['destination'] == ac_ip]
     ac_to_ap = [p for p in ac if p['destination'] == ap_ip]
-    requests = {p['capwap_sequence'] for p in ap if p.get('capwap_message_type') == 1
+    requests = {(p['capwap_sequence'], p['source_port']) for p in ap
+                if p.get('capwap_message_type') == 1 and p['destination_port'] == 5246
                 and p['destination'] in (ac_ip, '255.255.255.255', ac_ip.rsplit('.', 1)[0] + '.255')}
-    discovery = any(p.get('capwap_message_type') == 2 and p['capwap_sequence'] in requests
+    discovery = any(p.get('capwap_message_type') == 2 and p['source_port'] == 5246
+                    and (p['capwap_sequence'], p['destination_port']) in requests
                     for p in ac_to_ap)
     dtls = (any(p.get('dtls_handshake_type') == 1 for p in ap_to_ac)
             and any(p.get('dtls_handshake_type') == 2 for p in ac_to_ap))
     stage = ('dtls_hello_bidirectional' if dtls else 'discovery_bidirectional' if discovery
              else 'udp_bidirectional' if ap_to_ac and ac_to_ap else 'udp_one_way' if packets
              else 'no_capwap_packets')
-    return dict(stage=stage, unique_datagrams=len(packets), ap_datagrams=len(ap), ac_datagrams=len(ac),
+    return dict(stage=stage, discovery_bidirectional=discovery, unique_datagrams=len(packets), ap_datagrams=len(ap), ac_datagrams=len(ac),
                 message_types=dict(collections.Counter(str(p['capwap_message_type'])
                                   for p in packets if 'capwap_message_type' in p)),
                 packets=packets, dtls_handshake_completed=False,

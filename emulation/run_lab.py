@@ -136,7 +136,7 @@ def main():
     parser.add_argument('--seconds', type=int, default=20)
     parser.add_argument('--docker-socket', default='/var/run/docker.sock')
     parser.add_argument('--subnet', default='172.30.251.0/24')
-    parser.add_argument('--require', choices=('probe', 'ac-no-sigbus', 'discovery', 'dtls-hello'), default='discovery')
+    parser.add_argument('--require', choices=('probe', 'guest-stream', 'ac-no-sigbus', 'discovery', 'dtls-hello'), default='discovery')
     parser.add_argument('--mips-alignment', choices=('linux', 'strict'), default='linux',
                         help='Opt in to ordinary MIPS Linux-user unaligned accesses, or retain strict alignment')
     parser.add_argument('--skip-build', action='store_true',

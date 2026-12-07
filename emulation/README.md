@@ -64,7 +64,10 @@ AC 默认使用 `--mips-alignment linux`。镜像从 Debian 签名源索引所�
 每端的普通输出和 console 各最多保存 32 MiB 日志，之后继续排空管道并计数丢弃字节，避免因日志上限终止原厂程序。
 console 重定向后的 QEMU strace 也会被收集；临时 FIFO 在清理容器时移除，不放入证据压缩包。
 启动前会在 UDP 11546 上进行独立的原生 Python 网络自检，验证两个容器可双向通信。
-它明确标为人工自检，不使用 CAPWAP 端口，不计入原厂互发统计。
+TCP 11547 用于独立的 `guest-stream` 程序互测。AP 固件的 BusyBox nc 发送 32 个随机字节，
+AC 监督器接受连接并把套接字交给 AC 固件的 BusyBox tee。tee 将收到的原文写入临时文件并回送；
+AP 端逐字节检查回包，CI 再比较两端独立记录的长度和 SHA-256。
+每轮测试使用新随机值。Discovery 仍单独检查 uac 和 dms 的 CAPWAP 抓包。
 `missing_paths` 仅表示失败的打开尝试，包含动态加载器正常的路径搜索，不应直接当成缺失依赖结论。
 
 ## 输出与 CI

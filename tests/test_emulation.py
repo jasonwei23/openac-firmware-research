@@ -71,6 +71,15 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(report['stage'], 'dtls_hello_bidirectional')
         self.assertFalse(report['dtls_handshake_completed'])
         self.assertEqual(report['packets'][0]['dtls_record_version'], 'feff')
+        from emulation.requirements import met
+        self.assertFalse(met(dict(original_firmware_code_executed=True, packets=report), 'discovery'))
+
+    def test_discovery_response_must_return_to_request_port(self):
+        request = packet(AP, AC, control(1), port=40001)
+        response = packet(AC, AP, control(2))
+        self.assertFalse(self.summarize([request, response])['discovery_bidirectional'])
+        response['destination_port'] = 40001
+        self.assertTrue(self.summarize([request, response])['discovery_bidirectional'])
 
     def test_packet_payloads_are_never_in_public_report(self):
         secret = b'SyntheticSecretNotForLogs'
@@ -171,6 +180,19 @@ class RequirementTests(unittest.TestCase):
                                           live_qemu_processes_at_deadline=0,
                                           trace=dict(sigbus=False, sigsegv=False))},
                     packets=dict(stage='no_capwap_packets'))
+
+    def test_guest_stream_requires_matching_evidence_from_both_programs(self):
+        from emulation.requirements import met
+        report = self.report()
+        result = dict(success=True, bytes=32, sha256='a' * 64)
+        report['processes']['ac']['guest_stream'] = result.copy()
+        self.assertFalse(met(report, 'guest-stream'))
+        report['processes']['ap'] = dict(guest_stream=result.copy())
+        self.assertTrue(met(report, 'guest-stream'))
+        self.assertFalse(met(report, 'discovery'))
+        for change in (dict(success=False), dict(bytes=31), dict(sha256='b' * 64)):
+            report['processes']['ap']['guest_stream'] = dict(result, **change)
+            self.assertFalse(met(report, 'guest-stream'))
 
     def test_no_sigbus_is_separate_from_discovery(self):
         from emulation.requirements import met

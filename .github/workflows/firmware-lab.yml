@@ -6,7 +6,7 @@ on:
       require:
         description: Evidence required (probe only records startup blockers)
         type: choice
-        options: [discovery, dtls-hello, ac-no-sigbus, probe]
+        options: [discovery, dtls-hello, guest-stream, ac-no-sigbus, probe]
         default: discovery
       seconds:
         description: Observation window, 5..120 seconds
@@ -59,6 +59,9 @@ jobs:
             --output "$RUNNER_TEMP/firmware-lab" \
             --seconds "$LAB_SECONDS" --require "$LAB_REQUIRE" \
             > "$RUNNER_TEMP/lab-console.log" 2>&1
+      - name: Verify guest BusyBox round trip
+        if: always() && steps.lab.outcome != 'skipped'
+        run: python -m emulation.requirements "$RUNNER_TEMP/firmware-lab/private/summary.json" --require guest-stream
       - name: Verify AC SIGBUS regression independently of Discovery
         if: always() && steps.lab.outcome != 'skipped'
         shell: bash

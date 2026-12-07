@@ -12,6 +12,12 @@ def met(report, requirement):
         return False
     if requirement == 'probe':
         return True
+    if requirement == 'guest-stream':
+        peers = report.get('processes', {})
+        results = [peers.get(role, {}).get('guest_stream', {}) for role in ('ac', 'ap')]
+        return (all(r.get('success') is True and r.get('bytes') == 32 for r in results)
+                and isinstance(results[0].get('sha256'), str) and len(results[0]['sha256']) == 64
+                and results[0]['sha256'] == results[1].get('sha256'))
     if requirement == 'ac-no-sigbus':
         process = report.get('processes', {}).get('ac', {})
         trace = process.get('trace', {})
@@ -23,7 +29,7 @@ def met(report, requirement):
                 and not trace.get('sigbus', True) and not trace.get('sigsegv', True))
     stage = report.get('packets', {}).get('stage')
     if requirement == 'discovery':
-        return stage in ('discovery_bidirectional', 'dtls_hello_bidirectional')
+        return stage == 'discovery_bidirectional' or report.get('packets', {}).get('discovery_bidirectional') is True
     if requirement == 'dtls-hello':
         return stage == 'dtls_hello_bidirectional'
     raise ValueError('Unknown experiment requirement')
@@ -32,7 +38,7 @@ def met(report, requirement):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('report', type=pathlib.Path)
-    parser.add_argument('--require', choices=('probe', 'ac-no-sigbus', 'discovery', 'dtls-hello'), required=True)
+    parser.add_argument('--require', choices=('probe', 'guest-stream', 'ac-no-sigbus', 'discovery', 'dtls-hello'), required=True)
     args = parser.parse_args()
     try:
         result = met(json.loads(args.report.read_text()), args.require)

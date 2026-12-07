@@ -11,6 +11,7 @@ import threading
 import time
 
 from evidence import summarize_trace
+from guest_stream import exchange
 
 
 def network_preflight(role, address):
@@ -58,7 +59,6 @@ def main():
                     ['ip', 'link', 'set', 'br-lan', 'up']):
         subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
     modifications.append('eth0 moved into br-lan with isolated lab IPv4 address')
-    preflight = network_preflight(args.role, args.address)
     target = '/usr/sbin/uac' if args.role == 'ac' else '/bin/dms'
     qemu_version = subprocess.check_output(
         ['/usr/bin/qemu-' + ('mips' if args.role == 'ac' else 'arm') + '-static', '--version'],
@@ -69,6 +69,12 @@ def main():
             raise RuntimeError('Expected the tested opt-in MIPS alignment emulator')
         env['QEMU_MIPS_UNALIGNED'] = '1'
         modifications.append('QEMU Linux-user ordinary MIPS unaligned memory accesses enabled')
+    guest = ['/usr/sbin/chroot', str(root), '/qemu-static']
+    if 'QEMU_MIPS_UNALIGNED' in env:
+        guest += ['-U', 'QEMU_MIPS_UNALIGNED']
+    peer = args.address.rsplit('.', 1)[0] + ('.3' if args.role == 'ac' else '.2')
+    preflight, stream_test = exchange(args.role, args.address, peer, root, guest + ['/bin/busybox'],
+                                      env, network_preflight)
     with (logs / 'capture.log').open('wb') as capture_log, (logs / 'vendor.log').open('wb') as vendor_log, (logs / 'console.log').open('wb') as console_log:
         capture = subprocess.Popen(['tcpdump', '-Z', 'root', '-i', 'br-lan', '-U', '-s', '0',
                                     '-w', str(logs / 'traffic.pcap'), 'udp port 5246 or udp port 5247'],
@@ -174,7 +180,7 @@ def main():
                   qemu_version=qemu_version,
                   live_qemu_processes_at_deadline=live,
                   live_vendor_processes_at_deadline=len(vendor_pids), trace=trace,
-                  network_preflight=preflight,
+                  network_preflight=preflight, guest_stream=stream_test,
                   environment_modifications=modifications,
                   standard_devices=['null', 'zero', 'random', 'urandom'],
                   mips_alignment_mode=args.mips_alignment if args.role == 'ac' else None,
