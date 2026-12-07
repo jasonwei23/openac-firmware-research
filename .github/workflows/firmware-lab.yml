@@ -56,7 +56,8 @@ jobs:
             --ac-firmware "$RUNNER_TEMP/firmware/ac.bin" \
             --ap-firmware "$RUNNER_TEMP/firmware/ap.bin" \
             --output "$RUNNER_TEMP/firmware-lab" \
-            --seconds "$LAB_SECONDS" --require "$LAB_REQUIRE"
+            --seconds "$LAB_SECONDS" --require "$LAB_REQUIRE" \
+            > "$RUNNER_TEMP/lab-console.log" 2>&1
       - name: Preserve raw evidence in the unpublished draft only
         if: always()
         env:
@@ -64,18 +65,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          raw="$RUNNER_TEMP/firmware-lab/private/raw"
-          if [ -d "$raw" ]; then
+          evidence="$RUNNER_TEMP/firmware-lab/private"
+          if [ -f "$evidence/summary.json" ]; then
+            mkdir -p "$evidence/raw"
+            cp "$RUNNER_TEMP/lab-console.log" "$evidence/raw/runner.log"
             test "$(gh release view "$FIXTURE_TAG" --json isDraft --jq .isDraft)" = true
             archive="$RUNNER_TEMP/lab-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.gz"
-            tar -C "$raw" -czf "$archive" .
+            tar -C "$evidence" -czf "$archive" raw summary.json
             gh release upload "$FIXTURE_TAG" "$archive"
           fi
-      - name: Upload metadata summary (no raw logs, firmware, or packet payloads)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: firmware-lab-summary
-          path: ${{ runner.temp }}/firmware-lab/public/summary.json
-          if-no-files-found: warn
-          retention-days: 7

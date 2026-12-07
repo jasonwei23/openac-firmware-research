@@ -50,9 +50,8 @@ def experiment(args):
     if output == ROOT or ROOT in output.parents:
         raise ValueError('Experiment output must be outside the Git checkout')
     output.mkdir(parents=True, exist_ok=False)
-    private, public = output / 'private', output / 'public'
+    private = output / 'private'
     private.mkdir(mode=0o700)
-    public.mkdir()
     docker = Docker(args.docker_socket)
     network = 'openac-lab-' + uuid.uuid4().hex[:12]
     image = 'openac-research-lab:local'
@@ -115,8 +114,8 @@ def experiment(args):
         for name, role in containers:
             docker.cleanup('rm', '-f', name)
         docker.cleanup('network', 'rm', network)
-    (public / 'summary.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
-    print(json.dumps(report, indent=2))
+    (private / 'summary.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    print('Experiment finished; inspect the private output directory for evidence.')
     if report.get('stage') == 'infrastructure_failed':
         return 2
     reached = report['packets']['stage']

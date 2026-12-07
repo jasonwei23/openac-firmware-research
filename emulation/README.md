@@ -4,26 +4,13 @@
 在两个 Docker 容器和内部网络中抓包。它是用户态重宿主实验，不模拟 RTL8198D、EN7523
 整机或无线驱动，也不把进程启动当成协议互通。
 
-## 已实际观察
+## 验证范围
 
-可复核的元数据摘要见 [local-observation.json](local-observation.json)，明确标注为本地执行结果。
-
-使用用户提供的、与 manifest 相符的两份镜像，已重新提取出 AC 1791 / AP 1293 项。
-AP 的 94 个描述对象重新解析后与仓库 JSON 完全一致，AC/AP 的直接依赖候选全部找到。
-在本地 Docker + Debian Bookworm 的 QEMU 7.2 中：
-
-- 原厂 AC `uac` 可以进入用户代码，但收到 `SIGBUS`，观察到未对齐地址。
-- 原厂 AP `dms` 父进程退出后仍有后台进程，不能仅以父进程退出码判断启动成功或失败。
-- AP 对 `/dev/slp_gpio_chrdev`、`/dev/slp_flash_chrdev` 的访问失败；这些是观察到的缺失依赖，尚未证明就是无发包的唯一原因。
-- 目前没有原厂双方 Discovery、DTLS 握手、Join 或 WLAN 生效证据。
-
-90 秒双容器观察中，两端均未捕获到 UDP 5246/5247。另一个 GDB 实验定位到
-AC ELF 虚拟地址 `0x005763a4` 的 `sw t8,16(s0)` 触发未对齐写入（`SIGBUS`）；
-仅设置固件包含的 `MCHK_OVERFLOW_PROTECT_TYPE=HEAD` 仍会收到 `SIGBUS`，不能据此认为已解决。
+实验结论由每轮私有报告记录，不预设已实现原厂互通。
+进程存活、父进程后台化、单向 UDP、双向 Discovery、DTLS Hello 和完整握手是不同的证据层级。
+缺失设备和失败的系统调用需要逐项核验，不能仅据日志中的一条失败尝试判定根因。
 可选的容器内 `debug_ac.py` 用 GDB stub 记录首个崩溃，调试端口不映射到宿主。
-
-原始启动、补运行目录、标准设备映射和更换 MIPS CPU 类型的探索，不能自动推广成硬件兼容结论。
-实验默认不修改原厂二进制，也不提供“所有 ioctl 成功”的替身。
+原始日志、抓包、固件哈希、具体运行结果和地址定位保留在本地私有输出或未发布草稿中。
 
 ## 本地运行
 
@@ -62,7 +49,7 @@ python3 emulation/run_lab.py \
 
 ## 输出与 CI
 
-- `public/summary.json`：进程状态、失败路径、流量计数、报文类型与负载哈希；不包含报文负载、固件或原始日志。
+- `private/summary.json`：进程状态、失败路径、流量计数、报文类型与负载哈希；不包含报文负载、固件或原始日志。
 - `private/raw/`：原始 QEMU 日志、PCAP 和监督器日志，可能有厂商配置或密钥，不应公开。
 - `private/extracted/`、`private/runtime/`：厂商文件与临时运行根目录，不提交、不上传为公开 artifact。
 
@@ -71,8 +58,9 @@ python3 emulation/run_lab.py \
 避免在不受信任的 PR 中读取草稿。当前实验分支的模拟相关 push 会触发；合并后可从 Actions 手动运行。
 读取草稿需要 `contents: write`；该权限仅在 runner 上用于草稿读取和写入原始证据，不传进容器。
 
-公开 Actions artifact 只保存 `public/summary.json`，保留 7 天。
-原始日志/PCAP 压缩后放回同一个未发布草稿 Release（每轮独立文件名），上传前再次检查草稿状态。
+Actions 不上传公开实验 artifact，也不在公开日志打印实验报告。
+摘要与原始日志/PCAP 压缩后放回同一个未发布草稿 Release（每轮独立文件名），上传前再次检查草稿状态。
+原厂提取文件和运行根目录不包含在证据压缩包里。
 **始终保持此 Release 为草稿；发布会公开其中的固件和原始证据。**
 
 当前 Cloud GitHub 连接能创建草稿，但向 `uploads.github.com` 上传附件返回 `401 Bad credentials`。
