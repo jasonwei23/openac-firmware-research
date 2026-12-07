@@ -26,4 +26,4 @@ jobs:
       - name: Test all offline tools and protocol vectors
         run: python -W error run_tests.py
       - name: Compile Python sources
-        run: python -m compileall -q openac_research ac100-analysis ap5100-analysis tests
+        run: python -m compileall -q openac_research ac100-analysis ap5100-analysis emulation tests tools

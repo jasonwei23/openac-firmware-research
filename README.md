@@ -2,10 +2,11 @@
 
 面向现有 TP-LINK AP 的开源软件控制器研究资料，当前分析对象为 **TL-AC100 V5** 与 **TL-7AP5100HC-PoE/DC 易展版 V1**。
 
-当前仓库保存固件结构分析、CAPWAP 私有元素映射、DTLS/WLAN 配置静态分析，以及可复核的 Python 工具。**尚未验证原厂 AC/AP 模拟互发、真实 DTLS 握手或 SSID 下发生效。**
+当前仓库保存固件结构分析、CAPWAP 私有元素映射、DTLS/WLAN 配置分析、离线工具与隔离 QEMU 实验。**已执行原厂控制面程序，尚未获得原厂 AC/AP 双向 CAPWAP、真实 DTLS 握手或 SSID 下发生效的证据。**
 
 ## 阅读顺序
 
+0. [AC/AP 原厂控制面模拟、运行阻塞与专用 CI](emulation/README.md)
 1. [最新 DTLS、WLAN 与模拟运行分析](ap5100-analysis/deep/DTLS_WLAN_Static_Analysis.txt)
 2. [AP/AC 协议对照分析](ap5100-analysis/AP_AC_Analysis.txt)
 3. [AC100 初步分析](ac100-analysis/analysis.txt)
@@ -26,7 +27,7 @@
 | 私有类型 30 | AP 接收方向逐项删除 `(Radio ID, SSID)` | 不能当作新增 SSID 模板 |
 | 安全选项 | PSK、企业认证、WPA3-SAE 分支 | 部分枚举和扩展字段仍未命名 |
 | 射频类型 8 | 基本长度和独立能力扩展；AC/AP 枚举转换表 | MHz / PHY 标签尚未完整对应 |
-| 模拟运行 | 已检查解释器及直接依赖候选，制定 Linux 用户态实验步骤 | 未启动厂商程序 |
+| 模拟运行 | 已核验上传固件并在隔离 Docker + QEMU 启动 `uac` / `dms`、双端抓包 | AC 出现 SIGBUS，AP 存在缺失厂商接口；尚无双方互发证据 |
 
 ## 离线工具
 
@@ -103,8 +104,12 @@ python3 ap5100-analysis/deep/static_audit.py --help
 ```
 
 解包只创建普通文件和目录，符号链接及设备等以记录形式保存。提取目录不能直接视为可启动的完整根目录。
-原始固件不在仓库或 CI 中，因此 CI 使用人工镜像，不能代替 manifest 对应镜像的复核。
+普通离线 CI 使用人工镜像，不能代替 manifest 对应原始固件的复核。
 提取输出目录必须不存在；损坏镜像若在提取中途失败，可能留下部分输出，检查后删除并换用新目录重试。
+
+原始固件不参与普通离线 CI。另有需授权固件输入的 [Firmware pair laboratory](emulation/README.md)，
+从未发布草稿 Release 读取镜像，在内部网络启动原厂程序、保存私有抓包和公开元数据摘要。
+该实验默认必须观察到双向 Discovery 才通过，缺输入、程序崩溃或没有互发均不能视为兼容验证通过。
 
 ## 后续工作
 
