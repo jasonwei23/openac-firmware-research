@@ -28,16 +28,69 @@
 | 射频类型 8 | 基本长度和独立能力扩展；AC/AP 枚举转换表 | MHz / PHY 标签尚未完整对应 |
 | 模拟运行 | 已检查解释器及直接依赖候选，制定 Linux 用户态实验步骤 | 未启动厂商程序 |
 
-## 运行离线测试
+## 离线工具
+
+所有工具仅使用 Python 标准库，支持 Python 3.9+。共享实现位于
+`openac_research/`，原有脚本路径和导入方式继续可用。请从仓库根目录运行以下命令。
+
+| 功能 | 支持范围 |
+| --- | --- |
+| 元素 37 | 单元素/连续元素编解码、长度校验、协议版本双 uint16 编码 |
+| WLAN | 元素 1024、私有类型 9/99、30、8 的离线编解码 |
+| 安全配置 | 模式 0/1/2/4 的已记录布局；解码结果隐去密钥，编码须显式提供密钥 |
+| 射频 | 两个独立能力位选择的 16/20/22/26 字节布局，保留未知枚举名称 |
+| 固件提取 | SHA-256 白名单、XZ SquashFS、基本/扩展文件与目录、碎片和稀疏块；特殊文件仅记录 |
+| ELF 分析 | ARM 小端 / MIPS 大端 ELF32 元数据、直接依赖检查、AP 私有描述对象静态分析 |
+
+离线解码一个完整元素 37，输出 JSON：
+
+```bash
+python3 -m openac_research --element 37 --hex '0025 000e 12345678 0000 0000 0004 0001 0001'
+```
+
+也可用 `--input /path/element.bin` 读取一个二进制元素。只解码私有负载时，
+显式指定类型，例如 `--element 37 --private-type 8 --hex HEX`
+并按实际能力传入 `--capability-word0 2 --capability-word2 64`。
+元素 1024 直接使用 `--element 1024 --hex HEX`。
+这里的输入是元素或负载，不是完整 CAPWAP 包。CLI 对未知厂商、私有类型仅输出长度，
+避免把未识别字节中的密钥输出到日志。类型 192 的 span 语义仍待核验，不提供编码器。
+
+Python API 可以构造人工测试向量，例如：
+
+```python
+from openac_research.vendor_codec import encode_protocol_version, decode_elements
+from openac_research.wlan import decode_security, encode_security
+
+raw = encode_protocol_version(1, 1)
+elements = decode_elements(raw + raw)
+
+# payload 是人工构造的类型 99 负载。解码后不保留 secret，重编码需重新提供。
+payload = bytes.fromhex('01 01 0000 0000 00 00 01 01 02 00000e10 0003 616263')
+fields = decode_security(99, payload)
+assert encode_security(99, fields, secret=b'abc') == payload
+```
+
+`encode_add_wlan`、`encode_wlan_list`、`encode_radio` 同样接收对应解码器输出的字段字典。
+新增 WLAN 的 key 使用独立的 `key=` 参数，安全配置使用 `secret=`；默认均为空，
+与已记录长度不符会拒绝编码。编码器仅产生离线字节，不发送配置。
+
+## 运行离线测试与 CI
 
 需要 Python 3.9+，不需要第三方 Python 包：
 
 ```bash
-python3 -m unittest discover -s ap5100-analysis -p 'test_vendor_codec.py' -v
-python3 -m unittest discover -s ap5100-analysis/deep -v
+python3 -W error run_tests.py
 ```
 
-共 15 个测试，使用人工构造的协议向量。通过仅说明独立解码器符合所记录布局和边界，不代表原厂固件或无线互通测试通过。
+统一入口运行原有 15 个测试和 `tests/` 中新增的协议、CLI、固件提取、ELF 与资料一致性测试，
+任何测试目录未发现用例都会失败。GitHub Actions 在 push、PR 和手动触发时运行
+Ubuntu / Windows × Python 3.9 / 3.12 / 3.14 六种组合，无需固件或第三方 Python 包。
+人工构造的 ELF / SquashFS / 协议向量覆盖截断、错误长度、路径穿越、目录循环、
+碎片/稀疏文件、两种字节序、能力扩展和密钥脱敏。
+
+测试通过说明工具符合记录的布局及边界，不代表原厂固件或无线互通通过。
+现有静态分析报告、`test-results.txt` 与 `protocol_shapes.json` 内的测试计数是早期研究快照；
+当前测试结果以 `run_tests.py` 和 GitHub Actions 为准。
 
 ## 复核原始固件
 
@@ -50,6 +103,8 @@ python3 ap5100-analysis/deep/static_audit.py --help
 ```
 
 解包只创建普通文件和目录，符号链接及设备等以记录形式保存。提取目录不能直接视为可启动的完整根目录。
+原始固件不在仓库或 CI 中，因此 CI 使用人工镜像，不能代替 manifest 对应镜像的复核。
+提取输出目录必须不存在；损坏镜像若在提取中途失败，可能留下部分输出，检查后删除并换用新目录重试。
 
 ## 后续工作
 

@@ -8,22 +8,20 @@ import hashlib
 import json
 import pathlib
 import struct
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from openac_research.elf import ELF32
 
 EXPECTED = 'a4bbe07741ea0eaceb890466aba21bd0d74670e72388addd188c50c92ec08b71'
 
 
 def analyze(data):
-    if data[:6] != b'\x7fELF\x01\x01':
-        raise ValueError('ELF32 little-endian input required')
-    if struct.unpack_from('<H', data, 18)[0] != 40:
-        raise ValueError('ARM ELF required')
-    offset = struct.unpack_from('<I', data, 32)[0]
-    stride, count = struct.unpack_from('<HH', data, 46)
-    sections = [struct.unpack_from('<10I', data, offset + i * stride)
-                for i in range(count)]
-
-    def cstring(raw, at):
-        return raw[at:raw.index(0, at)].decode('utf-8', errors='replace')
+    elf = ELF32.from_bytes(data)
+    if elf.endian != '<' or elf.machine != 40:
+        raise ValueError('ELF32 little-endian ARM input required')
+    sections = elf.sections()
+    cstring = ELF32.cstring
 
     def file_offset(address, length=1):
         for sec in sections:
@@ -35,6 +33,10 @@ def analyze(data):
     for sec in sections:
         if sec[1] not in (2, 11):
             continue
+        if sec[6] >= len(sections) or sections[sec[6]][1] != 3:
+            raise ValueError('Invalid symbol string table link')
+        if sec[9] < 16 or sec[5] % sec[9]:
+            raise ValueError('Invalid symbol table stride or size')
         strings_sec = sections[sec[6]]
         strings = data[strings_sec[4]:strings_sec[4] + strings_sec[5]]
         for at in range(sec[4], sec[4] + sec[5], sec[9]):
@@ -47,9 +49,20 @@ def analyze(data):
     # Statically propagate addresses through the small initializer. Only
     # unconditional literal/register loads, ADD and STR are accepted. This
     # does not launch dms, call its functions, or perform host memory writes.
+    if not {'vendorPayloadsInit', 'gVendorPayloadsArray'} <= named.keys():
+        raise ValueError('Required vendor initializer symbols missing')
     initializer = named['vendorPayloadsInit']
+    if initializer['size'] % 4:
+        raise ValueError('Unaligned ARM initializer size')
     table_address = named['gVendorPayloadsArray']['address']
-    registers = [0] * 16
+    registers = [None] * 16
+
+    def register(index):
+        value = registers[index]
+        if value is None:
+            raise ValueError('Initializer reads an unknown register')
+        return value
+
     assignments = {}
     table_entries = {}
     for pc in range(initializer['address'], initializer['address'] + initializer['size'], 4):
@@ -61,21 +74,27 @@ def analyze(data):
             raise ValueError('Unexpected conditional initializer instruction')
         rn, rd = (instruction >> 16) & 15, (instruction >> 12) & 15
         if (instruction >> 26) & 3 == 1:
+            if not instruction & (1 << 24) or instruction & ((1 << 22) | (1 << 21)) or rd == 15:
+                raise ValueError('Unsupported initializer addressing mode')
             delta = instruction & 4095
             if instruction & (1 << 25):
-                if (instruction >> 5) & 3:
+                if instruction & 0x70:
                     raise ValueError('Unexpected shifted initializer load')
-                delta = registers[instruction & 15] << ((instruction >> 7) & 31)
-            address = registers[rn] + (delta if instruction & (1 << 23) else -delta)
+                delta = register(instruction & 15) << ((instruction >> 7) & 31)
+            address = (register(rn) + (delta if instruction & (1 << 23) else -delta)) & 0xffffffff
             if instruction & (1 << 20):
                 registers[rd] = assignments[address] if address in assignments else struct.unpack_from(
                     '<I', data, file_offset(address, 4))[0]
             else:
-                assignments[address] = registers[rd]
+                assignments[address] = register(rd)
                 if table_address <= address < table_address + 193 * 4:
-                    table_entries[(address - table_address) // 4] = registers[rd]
+                    if (address - table_address) % 4:
+                        raise ValueError('Unaligned vendor table assignment')
+                    table_entries[(address - table_address) // 4] = register(rd)
         elif instruction & 0x0fe00000 == 0x00800000:
-            registers[rd] = (registers[rn] + registers[instruction & 15]) & 0xffffffff
+            if instruction & 0xff0 or rd == 15:
+                raise ValueError('Unsupported initializer ADD operands')
+            registers[rd] = (register(rn) + register(instruction & 15)) & 0xffffffff
         else:
             raise ValueError('Unsupported initializer instruction; refusing to guess')
     else:
@@ -114,19 +133,22 @@ def main():
     parser.add_argument('dms', type=pathlib.Path)
     parser.add_argument('--output', type=pathlib.Path, required=True)
     args = parser.parse_args()
-    data = args.dms.read_bytes()
-    if hashlib.sha256(data).hexdigest() != EXPECTED:
-        parser.error('Input does not match the analyzed AP dms SHA-256')
-    result = analyze(data)
-    args.output.mkdir(parents=True, exist_ok=False)
-    (args.output / 'ap_protocol_map.json').write_text(
-        json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
-    fields = ['private_type_id', 'symbol', 'label', 'virtual_address', 'file_offset',
-              'registered_by_vendorPayloadsInit']
-    with (args.output / 'ap_protocol_map.csv').open('w', encoding='utf-8-sig', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=fields)
-        writer.writeheader()
-        writer.writerows({k: row[k] for k in fields} for row in result['descriptors'])
+    try:
+        data = args.dms.read_bytes()
+        if hashlib.sha256(data).hexdigest() != EXPECTED:
+            parser.error('Input does not match the analyzed AP dms SHA-256')
+        result = analyze(data)
+        args.output.mkdir(parents=True, exist_ok=False)
+        (args.output / 'ap_protocol_map.json').write_text(
+            json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
+        fields = ['private_type_id', 'symbol', 'label', 'virtual_address', 'file_offset',
+                  'registered_by_vendorPayloadsInit']
+        with (args.output / 'ap_protocol_map.csv').open('w', encoding='utf-8-sig', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows({k: row[k] for k in fields} for row in result['descriptors'])
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     print('Extracted', result['descriptor_count'], 'private descriptor objects')
 
 

@@ -9,66 +9,12 @@ import json
 import pathlib
 import platform
 import shutil
-import struct
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from openac_research.elf import ELF32
 
 EXPECTED_DMS = 'a4bbe07741ea0eaceb890466aba21bd0d74670e72388addd188c50c92ec08b71'
-
-
-class ELF32:
-    def __init__(self, path):
-        self.data = pathlib.Path(path).read_bytes()
-        b = self.data
-        if b[:5] != b'\x7fELF\x01' or b[5] not in (1, 2):
-            raise ValueError('ELF32 required')
-        self.endian = '<' if b[5] == 1 else '>'
-        self.machine = self.unpack('H', 18)[0]
-        offset = self.unpack('I', 28)[0]
-        stride, count = self.unpack('HH', 42)
-        self.programs = [self.unpack('8I', offset + i * stride) for i in range(count)]
-
-    def unpack(self, code, offset):
-        return struct.unpack_from(self.endian + code, self.data, offset)
-
-    def offset(self, address):
-        for p in self.programs:
-            if p[0] == 1 and p[2] <= address < p[2] + p[4]:
-                return p[1] + address - p[2]
-        raise ValueError('Address not backed by a LOAD segment: ' + hex(address))
-
-    def read(self, address, count):
-        at = self.offset(address)
-        self.offset(address + count - 1)
-        return self.data[at:at + count]
-
-    def u32(self, address):
-        return struct.unpack(self.endian + 'I', self.read(address, 4))[0]
-
-    def relative_literal(self, add_pc, literal_address):
-        return (add_pc + 8 + self.u32(literal_address)) & 0xffffffff
-
-    def metadata(self):
-        b = self.data
-        def string(at):
-            return b[at:b.index(0, at)].decode('utf-8', errors='replace')
-        interpreter = [string(p[1]) for p in self.programs if p[0] == 3]
-        tags = []
-        for p in self.programs:
-            if p[0] == 2:
-                for at in range(p[1], p[1] + p[4], 8):
-                    tag, value = self.unpack('II', at)
-                    if tag == 0:
-                        break
-                    tags.append((tag, value))
-        string_va = next((v for t, v in tags if t == 5), None)
-        needed, search_paths = [], []
-        if string_va is not None:
-            st = self.offset(string_va)
-            needed = [string(st + v) for t, v in tags if t == 1]
-            search_paths = [string(st + v) for t, v in tags if t in (15, 29)]
-        return dict(sha256=hashlib.sha256(b).hexdigest(), size=len(b),
-                    machine=self.machine, endian=self.endian,
-                    interpreter=interpreter, needed=needed,
-                    rpath_or_runpath=search_paths)
 
 
 def inspect_root(root, executable, inventory=None):
@@ -79,7 +25,7 @@ def inspect_root(root, executable, inventory=None):
     links = {}
     if inventory:
         links = {x['path']: x['target'] for x in json.loads(pathlib.Path(inventory).read_text())
-                 if x.get('type') == 3}
+                 if x.get('type') in (3, 10)}
     result['recorded_symlinks'] = len(links)
     result['direct_dependency_candidates'] = {}
     for name in result['needed'] + result['interpreter']:
@@ -137,16 +83,19 @@ def main():
     p.add_argument('--ac-inventory', type=pathlib.Path)
     p.add_argument('--output', type=pathlib.Path, required=True)
     a = p.parse_args()
-    report = dict(
-        host=dict(system=platform.system(), machine=platform.machine(),
-                  tools={name: shutil.which(name) for name in
-                         ['qemu-arm', 'qemu-mips', 'qemu-system-arm', 'qemu-system-mips', 'docker', 'podman']}),
-        ap=inspect_root(a.ap_root, 'bin/dms', a.ap_inventory),
-        ac=inspect_root(a.ac_root, 'usr/sbin/uac', a.ac_inventory),
-        verified_static_evidence=verify_ap(a.ap_root),
-        execution=dict(vendor_code_executed=False, firmware_pair_packets_observed=False,
-                       real_radio_configuration_verified=False))
-    a.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    try:
+        report = dict(
+            host=dict(system=platform.system(), machine=platform.machine(),
+                      tools={name: shutil.which(name) for name in
+                             ['qemu-arm', 'qemu-mips', 'qemu-system-arm', 'qemu-system-mips', 'docker', 'podman']}),
+            ap=inspect_root(a.ap_root, 'bin/dms', a.ap_inventory),
+            ac=inspect_root(a.ac_root, 'usr/sbin/uac', a.ac_inventory),
+            verified_static_evidence=verify_ap(a.ap_root),
+            execution=dict(vendor_code_executed=False, firmware_pair_packets_observed=False,
+                           real_radio_configuration_verified=False))
+        a.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    except (OSError, ValueError) as exc:
+        p.error(str(exc))
     print('Wrote static evidence and dependency inventory:', a.output)
 
 
