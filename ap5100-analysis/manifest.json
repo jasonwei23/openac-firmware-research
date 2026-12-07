@@ -1,0 +1,109 @@
+{
+  "analysis_date": "2026-12-07",
+  "ap": {
+    "filename": "TL-7AP5100HC-PoE_DC易展版 V1.0_1.0.18_Build_20250317_Rel.43192.bin",
+    "size": 30016512,
+    "sha256": "1da564e60eb3402a3e9cd5f67515c7de00890448a5373dc77fae9302e49ec92a",
+    "fit_offset": "0x180500",
+    "kernel_data_offset": "0x183360",
+    "kernel_data_size": 3456144,
+    "kernel_sha1": "2c5bd45140458a17d7f97a71b4355566f52ee836",
+    "fit_kernel_sha1_matches": true,
+    "kernel_version": "5.4.55",
+    "userspace_elf": "ELF32 ARM little endian",
+    "device_tree_compatible": [
+      "econet,en7523",
+      "airoha,en7523"
+    ],
+    "rootfs": {
+      "offset": "0x980400",
+      "format": "SquashFS 4.0",
+      "compression": "XZ",
+      "bytes_used": 13513928,
+      "directory_entries": 1293,
+      "directories": 81,
+      "regular_files": 968,
+      "symlink_records": 243,
+      "fifo_records": 1,
+      "regular_file_bytes": 37396279
+    },
+    "dms": {
+      "size": 5051248,
+      "sha256": "a4bbe07741ea0eaceb890466aba21bd0d74670e72388addd188c50c92ec08b71",
+      "symbol_entries": 8358,
+      "defined_function_entries": 7230,
+      "private_descriptor_objects": 94,
+      "initializer_registered_entries": 92
+    },
+    "extractor_validation": {
+      "repeat_extraction": "passed",
+      "file_sha256_matches": 968,
+      "inventory_equal": true
+    }
+  },
+  "ac": {
+    "analysis_date": "2026-12-07",
+    "input": {
+      "filename": "TL-AC100 V5.0_1.0.7_Build_260208_Rel.50128n.bin",
+      "size": 13033984,
+      "sha256": "7a05d71316f6ae3deda105415efea5680b90534ae1b529a2def5c221b6020793"
+    },
+    "kernel": {
+      "header_offset": "0x30800",
+      "data_offset": "0x30840",
+      "data_size": 2187374,
+      "header_crc32_valid": true,
+      "data_crc32_valid": true,
+      "compression": "LZMA",
+      "decompressed_size": 12096512,
+      "version": "4.4.140",
+      "image_timestamp_utc": "2026-02-08T05:55:21Z"
+    },
+    "rootfs": {
+      "offset": "0x270200",
+      "format": "SquashFS 4.0",
+      "compression": "XZ",
+      "bytes_used": 10057536,
+      "block_size": 262144,
+      "directory_entries": 1791,
+      "directories": 224,
+      "regular_files": 1272,
+      "symlink_records": 295,
+      "regular_file_bytes": 35085910
+    },
+    "core": {
+      "path": "/usr/sbin/uac",
+      "size": 4033592,
+      "elf": "ELF32 MIPS big endian",
+      "section_header_table_present": false
+    },
+    "private_handler_family_count": 125,
+    "validation_limits": [
+      "Static analysis only; no firmware executable was run.",
+      "DTLS runtime settings and AP trust requirements are not yet established.",
+      "Private handler string names do not establish numeric TLV IDs or wire layouts.",
+      "No independent controller or physical AP compatibility has been tested.",
+      "AP model database exists but has not been decrypted."
+    ],
+    "extractor_validation": {
+      "repeat_extraction": "passed",
+      "regular_files_sha256_compared": 1272,
+      "inventory_equal": true
+    }
+  },
+  "offline_codec": {
+    "scope": "One CAPWAP message element 37 with observed vendor envelope; protocol version payload only",
+    "wire_layout": "!HHIHHH + payload",
+    "outer_element_type": 37,
+    "observed_vendor_field": "0x12345678",
+    "observed_vendor_type": 0,
+    "unittest_cases_passed": 6,
+    "vectors": "Synthetic, statically derived; no packet capture validation"
+  },
+  "limits": [
+    "No AP/AC firmware executable has been launched.",
+    "Initializer pointer assignment analysis is static and limited to recognized ARM instructions.",
+    "No replacement controller network listener, live DTLS handshake, or real AP adoption was tested.",
+    "Raw firmware and extracted vendor binaries are excluded from this package."
+  ]
+}

@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+*.bin
+*.elf
+*.ko
+*.so
+*.so.*
+*.pem
+*.key
+*.pcap
+*.pcapng
+*.zip
+rootfs/
+extracted/

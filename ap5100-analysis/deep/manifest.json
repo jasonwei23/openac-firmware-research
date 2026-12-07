@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-07",
+  "artifact": "AP5100_AC100_Deep_Static_Analysis_v0.2",
+  "files": {
+    "DTLS_WLAN_Static_Analysis.txt": "974a4a90d6fe9b3cb3223e0d43170914b2ddd43d3875d7103df54580451f0854",
+    "offline_wlan.py": "7efbf4469937c7799fe69da7461916d2d7d71e57caacae76c7ce95d89677d264",
+    "protocol_shapes.json": "507b3a4850c0a19e8e13d0822a18830f0a4ff930773c412df08876824dbd5512",
+    "static_audit.py": "6832fdf31581c6756cfb140a8be9b47524bfbddf27ba0b14fb1d7d776e565315",
+    "static_evidence.json": "2bf9cfd7fe28394ac8c88e11c6541db330106e87e8510a974d97bef5706af9d6",
+    "test-results.txt": "de4933d46c82c952aebc60fb5e8aa7b5cd97e2b8e1fbb20b92ba7b1bf91bdc4e",
+    "test_offline_wlan.py": "7dd5f68a84aecd97756c4c67b5590cb48ddf086d978958171f1d21cb2f3ed052"
+  },
+  "includes_vendor_firmware": false,
+  "vendor_pair_emulated": false
+}

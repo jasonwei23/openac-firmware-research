@@ -1,0 +1,403 @@
+{
+  "host": {
+    "system": "Darwin",
+    "machine": "arm64",
+    "tools": {
+      "qemu-arm": null,
+      "qemu-mips": null,
+      "qemu-system-arm": null,
+      "qemu-system-mips": null,
+      "docker": null,
+      "podman": null
+    }
+  },
+  "ap": {
+    "sha256": "a4bbe07741ea0eaceb890466aba21bd0d74670e72388addd188c50c92ec08b71",
+    "size": 5051248,
+    "machine": 40,
+    "endian": "<",
+    "interpreter": [
+      "/lib/ld-musl-arm.so.1"
+    ],
+    "needed": [
+      "libnl-3.so.200",
+      "libnl-genl-3.so.200",
+      "libjson.so.0",
+      "libsecurity.so",
+      "libcyassl.so.5",
+      "libz.so.1",
+      "libgcc_s.so.1",
+      "libc.so"
+    ],
+    "rpath_or_runpath": [],
+    "executable": "bin/dms",
+    "recorded_symlinks": 243,
+    "direct_dependency_candidates": {
+      "libnl-3.so.200": [
+        {
+          "path": "usr/lib/libnl-3.so.200",
+          "status": "symlink_record_only",
+          "target": "libnl-3.so.200.26.0"
+        }
+      ],
+      "libnl-genl-3.so.200": [
+        {
+          "path": "usr/lib/libnl-genl-3.so.200",
+          "status": "symlink_record_only",
+          "target": "libnl-genl-3.so.200.26.0"
+        }
+      ],
+      "libjson.so.0": [
+        {
+          "path": "usr/lib/libjson.so.0",
+          "status": "symlink_record_only",
+          "target": "libjson.so.0.0.1"
+        }
+      ],
+      "libsecurity.so": [
+        {
+          "path": "lib/libsecurity.so",
+          "status": "file_present"
+        }
+      ],
+      "libcyassl.so.5": [
+        {
+          "path": "usr/lib/libcyassl.so.5",
+          "status": "symlink_record_only",
+          "target": "libcyassl.so.5.0.1"
+        }
+      ],
+      "libz.so.1": [
+        {
+          "path": "usr/lib/libz.so.1",
+          "status": "symlink_record_only",
+          "target": "libz.so.1.2.7"
+        }
+      ],
+      "libgcc_s.so.1": [
+        {
+          "path": "lib/libgcc_s.so.1",
+          "status": "file_present"
+        }
+      ],
+      "libc.so": [
+        {
+          "path": "lib/libc.so",
+          "status": "file_present"
+        }
+      ],
+      "/lib/ld-musl-arm.so.1": [
+        {
+          "path": "lib/ld-musl-arm.so.1",
+          "status": "symlink_record_only",
+          "target": "libc.so"
+        }
+      ]
+    },
+    "dependency_limit": "Direct dependencies only; record-only symlinks are not loader-ready. No startup or transitive dependency success is implied."
+  },
+  "ac": {
+    "sha256": "e635cd688a975d5da4a74585c01fab28971ea8842444ac2a54f13169a1945a0f",
+    "size": 4033592,
+    "machine": 8,
+    "endian": ">",
+    "interpreter": [
+      "/lib/ld-uClibc.so.0"
+    ],
+    "needed": [
+      "libssl.so.1.0.0",
+      "libcrypto.so.1.0.0",
+      "libm.so.0",
+      "libpthread.so.0",
+      "libsqlite3.so.0",
+      "libuci.so",
+      "libubox.so",
+      "librt.so.0",
+      "libjson-c.so.2",
+      "libgnutls.so.28",
+      "libgnutls-openssl.so.27",
+      "libnettle.so.4",
+      "libhogweed.so.2",
+      "libgmp.so.10",
+      "libdl.so.0",
+      "liblua.so.5.1.4",
+      "liblogger.so",
+      "libfirmware.so",
+      "libnms_event_report_so.so",
+      "libjemalloc.so.2",
+      "libz.so.1",
+      "libiconv.so.2",
+      "libresolv.so.0",
+      "libInfo_report.so",
+      "libcyassl.so.5",
+      "libcurl.so.4",
+      "libzip.so.4",
+      "libgcc_s.so.1",
+      "libc.so.0"
+    ],
+    "rpath_or_runpath": [],
+    "executable": "usr/sbin/uac",
+    "recorded_symlinks": 295,
+    "direct_dependency_candidates": {
+      "libssl.so.1.0.0": [
+        {
+          "path": "usr/lib/libssl.so.1.0.0",
+          "status": "file_present"
+        }
+      ],
+      "libcrypto.so.1.0.0": [
+        {
+          "path": "usr/lib/libcrypto.so.1.0.0",
+          "status": "file_present"
+        }
+      ],
+      "libm.so.0": [
+        {
+          "path": "lib/libm.so.0",
+          "status": "symlink_record_only",
+          "target": "libm-0.9.33.so"
+        }
+      ],
+      "libpthread.so.0": [
+        {
+          "path": "lib/libpthread.so.0",
+          "status": "symlink_record_only",
+          "target": "libpthread-0.9.33.so"
+        }
+      ],
+      "libsqlite3.so.0": [
+        {
+          "path": "usr/lib/libsqlite3.so.0",
+          "status": "symlink_record_only",
+          "target": "libsqlite3.so.0.8.6"
+        }
+      ],
+      "libuci.so": [
+        {
+          "path": "lib/libuci.so",
+          "status": "file_present"
+        }
+      ],
+      "libubox.so": [
+        {
+          "path": "lib/libubox.so",
+          "status": "file_present"
+        }
+      ],
+      "librt.so.0": [
+        {
+          "path": "lib/librt.so.0",
+          "status": "symlink_record_only",
+          "target": "librt-0.9.33.so"
+        }
+      ],
+      "libjson-c.so.2": [
+        {
+          "path": "usr/lib/libjson-c.so.2",
+          "status": "symlink_record_only",
+          "target": "libjson-c.so.2.0.1"
+        }
+      ],
+      "libgnutls.so.28": [
+        {
+          "path": "usr/lib/libgnutls.so.28",
+          "status": "symlink_record_only",
+          "target": "libgnutls.so.28.41.8"
+        }
+      ],
+      "libgnutls-openssl.so.27": [
+        {
+          "path": "usr/lib/libgnutls-openssl.so.27",
+          "status": "symlink_record_only",
+          "target": "libgnutls-openssl.so.27.0.2"
+        }
+      ],
+      "libnettle.so.4": [
+        {
+          "path": "usr/lib/libnettle.so.4",
+          "status": "symlink_record_only",
+          "target": "libnettle.so.4.7"
+        }
+      ],
+      "libhogweed.so.2": [
+        {
+          "path": "usr/lib/libhogweed.so.2",
+          "status": "symlink_record_only",
+          "target": "libhogweed.so.2.5"
+        }
+      ],
+      "libgmp.so.10": [
+        {
+          "path": "usr/lib/libgmp.so.10",
+          "status": "symlink_record_only",
+          "target": "libgmp.so.10.2.0"
+        }
+      ],
+      "libdl.so.0": [
+        {
+          "path": "lib/libdl.so.0",
+          "status": "symlink_record_only",
+          "target": "libdl-0.9.33.so"
+        }
+      ],
+      "liblua.so.5.1.4": [
+        {
+          "path": "usr/lib/liblua.so.5.1.4",
+          "status": "file_present"
+        }
+      ],
+      "liblogger.so": [
+        {
+          "path": "usr/lib/liblogger.so",
+          "status": "file_present"
+        }
+      ],
+      "libfirmware.so": [
+        {
+          "path": "usr/lib/libfirmware.so",
+          "status": "file_present"
+        }
+      ],
+      "libnms_event_report_so.so": [
+        {
+          "path": "usr/lib/libnms_event_report_so.so",
+          "status": "file_present"
+        }
+      ],
+      "libjemalloc.so.2": [
+        {
+          "path": "usr/lib/libjemalloc.so.2",
+          "status": "file_present"
+        }
+      ],
+      "libz.so.1": [
+        {
+          "path": "usr/lib/libz.so.1",
+          "status": "symlink_record_only",
+          "target": "libz.so.1.2.7"
+        }
+      ],
+      "libiconv.so.2": [
+        {
+          "path": "usr/lib/libiconv.so.2",
+          "status": "symlink_record_only",
+          "target": "libiconv.so.2.4.0"
+        }
+      ],
+      "libresolv.so.0": [
+        {
+          "path": "lib/libresolv.so.0",
+          "status": "symlink_record_only",
+          "target": "libresolv-0.9.33.so"
+        }
+      ],
+      "libInfo_report.so": [
+        {
+          "path": "usr/lib/libInfo_report.so",
+          "status": "file_present"
+        }
+      ],
+      "libcyassl.so.5": [
+        {
+          "path": "usr/lib/libcyassl.so.5",
+          "status": "symlink_record_only",
+          "target": "libcyassl.so.5.0.1"
+        }
+      ],
+      "libcurl.so.4": [
+        {
+          "path": "usr/lib/libcurl.so.4",
+          "status": "symlink_record_only",
+          "target": "libcurl.so.4.3.0"
+        }
+      ],
+      "libzip.so.4": [
+        {
+          "path": "usr/lib/libzip.so.4",
+          "status": "symlink_record_only",
+          "target": "libzip.so.4.0.0"
+        }
+      ],
+      "libgcc_s.so.1": [
+        {
+          "path": "lib/libgcc_s.so.1",
+          "status": "file_present"
+        }
+      ],
+      "libc.so.0": [
+        {
+          "path": "lib/libc.so.0",
+          "status": "symlink_record_only",
+          "target": "libuClibc-0.9.33.so"
+        }
+      ],
+      "/lib/ld-uClibc.so.0": [
+        {
+          "path": "lib/ld-uClibc.so.0",
+          "status": "symlink_record_only",
+          "target": "ld-uClibc-0.9.33.so"
+        }
+      ]
+    },
+    "dependency_limit": "Direct dependencies only; record-only symlinks are not loader-ready. No startup or transitive dependency success is implied."
+  },
+  "verified_static_evidence": {
+    "dtls_prefixes": {
+      "send": {
+        "address": "0x3e65e8",
+        "value": "01000000"
+      },
+      "receive": {
+        "address": "0x403290",
+        "value": "01000000"
+      }
+    },
+    "cyassl_sha256": "0bb34bff756c0209e980fe69b348450eb1b357843c2248a2aeee2069d072cc83",
+    "dtls_method_version_constructor": {
+      "address": "0x9a9c",
+      "instruction_address": "0x9aa0",
+      "instruction": "0xe30f0ffe",
+      "in_memory_version_bytes": "feff",
+      "interpretation": "DTLS 1.0 method default; negotiated version not observed"
+    },
+    "mode_conversion": {
+      "address": "0x405900",
+      "values": [
+        5,
+        0,
+        1,
+        3,
+        6,
+        2,
+        4,
+        7,
+        12,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "fallback": 12
+    },
+    "bandwidth_conversion": {
+      "address": "0x40590e",
+      "values": [
+        1,
+        2,
+        0,
+        3,
+        8,
+        5,
+        6,
+        7
+      ],
+      "fallback": 8
+    }
+  },
+  "execution": {
+    "vendor_code_executed": false,
+    "firmware_pair_packets_observed": false,
+    "real_radio_configuration_verified": false
+  }
+}

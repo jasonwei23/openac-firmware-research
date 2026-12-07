@@ -1,0 +1,2579 @@
+{
+  "source": "rootfs/usr/sbin/uac",
+  "offset_kind": "file offsets inside extracted ELF; not function entry addresses",
+  "source_sha256": "e635cd688a975d5da4a74585c01fab28971ea8842444ac2a54f13169a1945a0f",
+  "private_handler_family_count": 125,
+  "private_handler_families": [
+    "cw_priv_11ax_feature_default_value",
+    "cw_priv_11ax_rate",
+    "cw_priv_ac_info",
+    "cw_priv_adv_rd_para",
+    "cw_priv_ap_11ac_rate",
+    "cw_priv_ap_base_para",
+    "cw_priv_ap_capacity",
+    "cw_priv_ap_checksum_result",
+    "cw_priv_ap_config_checksum",
+    "cw_priv_ap_extra_info",
+    "cw_priv_ap_firmware_id",
+    "cw_priv_ap_led_mode_ctrl",
+    "cw_priv_ap_led_op",
+    "cw_priv_ap_led_status",
+    "cw_priv_ap_log",
+    "cw_priv_ap_log_report_para",
+    "cw_priv_ap_mlo_switch",
+    "cw_priv_ap_offline_mngr",
+    "cw_priv_ap_res_info",
+    "cw_priv_ap_spectral",
+    "cw_priv_ap_statistics",
+    "cw_priv_ap_switch_link",
+    "cw_priv_ap_trunk",
+    "cw_priv_ap_tx_stat",
+    "cw_priv_ap_update_feature",
+    "cw_priv_ap_user",
+    "cw_priv_ap_web_account",
+    "cw_priv_ap_wire_vlan",
+    "cw_priv_ap_wire_vlan_2",
+    "cw_priv_ap_working_channel_list",
+    "cw_priv_apdb_info",
+    "cw_priv_arp_defend",
+    "cw_priv_bcast_storm_ctrl",
+    "cw_priv_bluetooth_config",
+    "cw_priv_bw_ctrl",
+    "cw_priv_capwap_retrans_para",
+    "cw_priv_ch_state",
+    "cw_priv_chnl_scan",
+    "cw_priv_chnl_scan_report",
+    "cw_priv_clr_stat",
+    "cw_priv_config_extension",
+    "cw_priv_config_type",
+    "cw_priv_cwver",
+    "cw_priv_data_tunnel_mode",
+    "cw_priv_delete_implicitly_leave_station",
+    "cw_priv_dhcp_defend",
+    "cw_priv_dhcpv6_defend",
+    "cw_priv_edca_set",
+    "cw_priv_except",
+    "cw_priv_fail_station",
+    "cw_priv_fit_fat_button_status",
+    "cw_priv_frame_stat",
+    "cw_priv_igmp_query_config",
+    "cw_priv_igmp_query_config_by_ssid",
+    "cw_priv_igmp_snooping_config",
+    "cw_priv_igmp_snooping_config_by_ssid",
+    "cw_priv_igmp_snooping_group_policy",
+    "cw_priv_image_update_result",
+    "cw_priv_join_request_transmit",
+    "cw_priv_lag_config",
+    "cw_priv_large_fireware_info",
+    "cw_priv_lldp",
+    "cw_priv_lldp_report",
+    "cw_priv_mac_filter",
+    "cw_priv_mesh2_join_type",
+    "cw_priv_mesh_private_control",
+    "cw_priv_mesh_public_control",
+    "cw_priv_nd_defend",
+    "cw_priv_ndp_para",
+    "cw_priv_port_info",
+    "cw_priv_portal_data",
+    "cw_priv_portal_syn",
+    "cw_priv_pwr_state",
+    "cw_priv_radio_role_table",
+    "cw_priv_radio_role_table_control",
+    "cw_priv_radio_role_table_control_tlv_ele",
+    "cw_priv_rate",
+    "cw_priv_region_config",
+    "cw_priv_region_list",
+    "cw_priv_reset_mask",
+    "cw_priv_roaming_calculate_result",
+    "cw_priv_roaming_control",
+    "cw_priv_roaming_trigger",
+    "cw_priv_rpt_para",
+    "cw_priv_rrm_neighs_list",
+    "cw_priv_rssi_statistics",
+    "cw_priv_set_silence_params",
+    "cw_priv_sn_md5",
+    "cw_priv_sniffing_control",
+    "cw_priv_sniffing_statistics",
+    "cw_priv_spec_msg_sw",
+    "cw_priv_spec_rssi",
+    "cw_priv_special_frame_rate_ctrl",
+    "cw_priv_sta_assoc_req",
+    "cw_priv_sta_assoc_req_new",
+    "cw_priv_sta_assoc_rslt",
+    "cw_priv_sta_assoc_rslt_new",
+    "cw_priv_sta_auth_req",
+    "cw_priv_sta_auth_rslt",
+    "cw_priv_sta_bind_info",
+    "cw_priv_sta_deassoc",
+    "cw_priv_sta_dis",
+    "cw_priv_sta_extra_info",
+    "cw_priv_sta_ip_list",
+    "cw_priv_sta_list",
+    "cw_priv_sta_pmk_req",
+    "cw_priv_sta_statistics",
+    "cw_priv_stat_prd",
+    "cw_priv_statistics_control",
+    "cw_priv_sub_device_report",
+    "cw_priv_sub_fireware_action",
+    "cw_priv_sub_fireware_info",
+    "cw_priv_tdcp_passthrough_send_info",
+    "cw_priv_telnet_config",
+    "cw_priv_time_sync",
+    "cw_priv_trans_data_request",
+    "cw_priv_two_way_passthrough_general_info_request",
+    "cw_priv_vap_info_list",
+    "cw_priv_wechat_iplist",
+    "cw_priv_wlan_list",
+    "cw_priv_wlan_rssi_orient",
+    "cw_priv_wsrv_enable_para",
+    "cw_priv_wsrv_para",
+    "cw_priv_wsrv_para_new",
+    "cw_priv_wtp_sub_capability"
+  ],
+  "strings": [
+    {
+      "offset": "0xae71",
+      "text": "gnutls_record_send"
+    },
+    {
+      "offset": "0xae84",
+      "text": "gnutls_record_recv"
+    },
+    {
+      "offset": "0xae97",
+      "text": "gnutls_global_init"
+    },
+    {
+      "offset": "0xaeaa",
+      "text": "gnutls_global_deinit"
+    },
+    {
+      "offset": "0xaebf",
+      "text": "gnutls_certificate_allocate_credentials"
+    },
+    {
+      "offset": "0xaee7",
+      "text": "gnutls_certificate_set_x509_key_file"
+    },
+    {
+      "offset": "0xaf0c",
+      "text": "gnutls_certificate_free_credentials"
+    },
+    {
+      "offset": "0xaf30",
+      "text": "gnutls_certificate_set_verify_function"
+    },
+    {
+      "offset": "0xaf57",
+      "text": "gnutls_init"
+    },
+    {
+      "offset": "0xaf63",
+      "text": "gnutls_credentials_set"
+    },
+    {
+      "offset": "0xaf7a",
+      "text": "gnutls_dtls_set_mtu"
+    },
+    {
+      "offset": "0xaf8e",
+      "text": "gnutls_set_default_priority"
+    },
+    {
+      "offset": "0xafaa",
+      "text": "gnutls_transport_set_ptr"
+    },
+    {
+      "offset": "0xafc3",
+      "text": "gnutls_transport_set_push_function"
+    },
+    {
+      "offset": "0xafe6",
+      "text": "gnutls_transport_set_pull_function"
+    },
+    {
+      "offset": "0xb009",
+      "text": "gnutls_transport_set_pull_timeout_function"
+    },
+    {
+      "offset": "0xb034",
+      "text": "gnutls_key_generate"
+    },
+    {
+      "offset": "0xb048",
+      "text": "gnutls_bye"
+    },
+    {
+      "offset": "0xb053",
+      "text": "gnutls_free"
+    },
+    {
+      "offset": "0xb05f",
+      "text": "gnutls_deinit"
+    },
+    {
+      "offset": "0xb06d",
+      "text": "gnutls_handshake"
+    },
+    {
+      "offset": "0xb07e",
+      "text": "gnutls_strerror"
+    },
+    {
+      "offset": "0xb08e",
+      "text": "gnutls_dtls_cookie_verify"
+    },
+    {
+      "offset": "0xb0a8",
+      "text": "gnutls_dtls_prestate_set"
+    },
+    {
+      "offset": "0xb0c1",
+      "text": "gnutls_dtls_cookie_send"
+    },
+    {
+      "offset": "0xb365",
+      "text": "GNUTLS_2_10"
+    },
+    {
+      "offset": "0xb371",
+      "text": "GNUTLS_3_0_0"
+    },
+    {
+      "offset": "0xb37e",
+      "text": "GNUTLS_1_4"
+    },
+    {
+      "offset": "0x2edad8",
+      "text": "[WPORTAL_INFO]%s()/%d Create WPORTAL_AP_EVENT_BUILD_CAPWAP buffer len: %d"
+    },
+    {
+      "offset": "0x3068ac",
+      "text": "[BALANCE_ERROR](%32s) %05d: register callback to capwap failed."
+    },
+    {
+      "offset": "0x306e34",
+      "text": "balance_capwap_callback_wtp_event_request_listen"
+    },
+    {
+      "offset": "0x306e68",
+      "text": "balance_capwap_callback_cfg_status_request_listen"
+    },
+    {
+      "offset": "0x306e9c",
+      "text": "balance_capwap_callback_balance_init"
+    },
+    {
+      "offset": "0x309300",
+      "text": "[BCAST_STORM_CTRL_ERROR]%s()/line %d : create capwap packet buffer failed."
+    },
+    {
+      "offset": "0x30a855",
+      "text": "[31;49m[%s]<%s():%d> capwap_packet_assemble() fail!"
+    },
+    {
+      "offset": "0x30fbe0",
+      "text": "[ARP_DEFEND_ERROR]%s()/%d arp_defend capwap_packet_assemble() failed."
+    },
+    {
+      "offset": "0x311f10",
+      "text": "[WSTA_ROAM_ERROR]%s()/%d capwap_packet_assemble failed"
+    },
+    {
+      "offset": "0x31c314",
+      "text": "ac_capwap"
+    },
+    {
+      "offset": "0x31d1e8",
+      "text": "[CLOUD_MNGT_ERROR]%s()/%d register callback to listen join-req capwap message event failed."
+    },
+    {
+      "offset": "0x31d248",
+      "text": "[CLOUD_MNGT_ERROR]%s()/%d unregister callback to listen join-req capwap message event failed."
+    },
+    {
+      "offset": "0x31e0e8",
+      "text": "[UAC_LLDP_ERROR]%s()/%d create capwap packet buffer failed."
+    },
+    {
+      "offset": "0x31e49c",
+      "text": "[UAC_LLDP_ERROR]%s()/%d register callback to listen join-req capwap message event failed."
+    },
+    {
+      "offset": "0x31e4f8",
+      "text": "[UAC_LLDP_ERROR]%s()/%d unregister callback to listen join-req capwap message event failed."
+    },
+    {
+      "offset": "0x320400",
+      "text": "[RRM_ERROR]%s()/%d capwap_packet_assemble failed"
+    },
+    {
+      "offset": "0x326340",
+      "text": "[MESH_ERROR]%s()/%d register callback to listen join-req capwap message event failed."
+    },
+    {
+      "offset": "0x326398",
+      "text": "[MESH_ERROR]%s()/%d register callback to listen wtp-event-req capwap message event failed."
+    },
+    {
+      "offset": "0x3263f4",
+      "text": "[MESH_ERROR]%s()/%d register callback to listen discover-req capwap message event failed."
+    },
+    {
+      "offset": "0x338d30",
+      "text": "[SENSOR_ERROR]%s()/%d register callback to listen wtp-event-req capwap message event failed."
+    },
+    {
+      "offset": "0x338d90",
+      "text": "[SENSOR_ERROR]%s()/%d register callback to listen join-req capwap message event failed."
+    },
+    {
+      "offset": "0x33ce40",
+      "text": "[AUDIT_ERR]%s()/%d capwap_packet_assemble failed"
+    },
+    {
+      "offset": "0x33e4ac",
+      "text": "[AC_PASSTHROUGH_ERROR]%s()/%d unregister callback to listen join-req capwap message event failed."
+    },
+    {
+      "offset": "0x33e5dc",
+      "text": "[AC_PASSTHROUGH_ERROR]%s()/%d register callback to listen join-req capwap message event failed."
+    },
+    {
+      "offset": "0x3536d8",
+      "text": "[APMNGR_ERROR]%s()/%d capwap_packet_assemble faild"
+    },
+    {
+      "offset": "0x353b70",
+      "text": "[RDMNGR_ERROR]%s()/%d capwap_packet_assemble() fail!"
+    },
+    {
+      "offset": "0x354124",
+      "text": "[APMNGR_ERROR]%s()/%d register callback to listen join-req capwap message event failed."
+    },
+    {
+      "offset": "0x354180",
+      "text": "[APMNGR_ERROR]%s()/%d register callback to listen wtp-event-req capwap message event failed."
+    },
+    {
+      "offset": "0x3541e0",
+      "text": "[APMNGR_ERROR]%s()/%d register callback to listen config status req capwap message event failed."
+    },
+    {
+      "offset": "0x3560e0",
+      "text": "capwap_plain_ipv6_packet_receive"
+    },
+    {
+      "offset": "0x356104",
+      "text": "capwap_socket_addr_in_same_subnet"
+    },
+    {
+      "offset": "0x356128",
+      "text": "capwap_plain_packet_receive"
+    },
+    {
+      "offset": "0x356144",
+      "text": "capwap_plain_ipv6_packet_send"
+    },
+    {
+      "offset": "0x356164",
+      "text": "capwap_plain_packet_send"
+    },
+    {
+      "offset": "0x356180",
+      "text": "capwap_socket_destroy"
+    },
+    {
+      "offset": "0x356198",
+      "text": "capwap_ipv6_socket_join_or_leave_group"
+    },
+    {
+      "offset": "0x3561c0",
+      "text": "capwap_netlink_socket_bind"
+    },
+    {
+      "offset": "0x3561dc",
+      "text": "capwap_ipv6_socket_bind"
+    },
+    {
+      "offset": "0x3561f4",
+      "text": "capwap_socket_bind"
+    },
+    {
+      "offset": "0x356208",
+      "text": "capwap_socket_sendbuffer_set"
+    },
+    {
+      "offset": "0x356228",
+      "text": "capwap_socket_recvbuffer_set"
+    },
+    {
+      "offset": "0x356248",
+      "text": "capwap_netlink_socket_init"
+    },
+    {
+      "offset": "0x356264",
+      "text": "capwap_ipv6_socket_init"
+    },
+    {
+      "offset": "0x35627c",
+      "text": "capwap_socket_init"
+    },
+    {
+      "offset": "0x356290",
+      "text": "capwap_socket_ifindex_to_addr"
+    },
+    {
+      "offset": "0x356308",
+      "text": "[CW_ERROR]%32s():%4d capwap message element(%d) doesn't have manager"
+    },
+    {
+      "offset": "0x3563ac",
+      "text": "[CW_ERROR]%32s():%4d failed to parsed capwap header"
+    },
+    {
+      "offset": "0x3563e4",
+      "text": "[CW_ERROR]%32s():%4d failed to parse capwap control header"
+    },
+    {
+      "offset": "0x356420",
+      "text": "[CW_ERROR]%32s():%4d total length of capwap message(%d) isn't equal to length of packet buffer(%d)"
+    },
+    {
+      "offset": "0x35656c",
+      "text": "[CW_ERROR]%32s():%4d failed to parse capwap message elements"
+    },
+    {
+      "offset": "0x3565dc",
+      "text": "******************* dump capwap message start *************************** "
+    },
+    {
+      "offset": "0x356660",
+      "text": "[CW_ERROR]%32s():%4d failed to dump capwap header"
+    },
+    {
+      "offset": "0x356694",
+      "text": "[CW_ERROR]%32s():%4d failed to dump capwap control header"
+    },
+    {
+      "offset": "0x356770",
+      "text": "******************* dump capwap message end *************************** "
+    },
+    {
+      "offset": "0x3567bc",
+      "text": "failed to dump capwap message element"
+    },
+    {
+      "offset": "0x356998",
+      "text": "[CW_ERROR]%32s():%4d failed to assemble capwap header"
+    },
+    {
+      "offset": "0x3569d0",
+      "text": "[CW_ERROR]%32s():%4d failed to assemble capwap control header"
+    },
+    {
+      "offset": "0x356a10",
+      "text": "[CW_ERROR]%32s():%4d capwap message type(%d) doesn't match manager's type(%d)"
+    },
+    {
+      "offset": "0x356ad0",
+      "text": "[CW_ERROR]%32s():%4d capwap message element doesn't match manager"
+    },
+    {
+      "offset": "0x356bac",
+      "text": "[CW_ERROR]%32s():%4d failed to assemble capwap message elements"
+    },
+    {
+      "offset": "0x356c78",
+      "text": "capwap_parsed_packet_dump"
+    },
+    {
+      "offset": "0x356c94",
+      "text": "capwap_parsed_packet_free"
+    },
+    {
+      "offset": "0x356cdc",
+      "text": "capwap_packet_assemble"
+    },
+    {
+      "offset": "0x356d08",
+      "text": "capwap_packet_parse"
+    },
+    {
+      "offset": "0x356d1c",
+      "text": "capwap_parsed_packet_check"
+    },
+    {
+      "offset": "0x35728c",
+      "text": "cw_vendor_specific_payload_parse"
+    },
+    {
+      "offset": "0x3572cc",
+      "text": "cw_vendor_specific_payload_assemble"
+    },
+    {
+      "offset": "0x357320",
+      "text": "cw_vendor_specific_payload_create"
+    },
+    {
+      "offset": "0x359590",
+      "text": "cw_priv_mesh_public_control_sub_ele_free"
+    },
+    {
+      "offset": "0x3595bc",
+      "text": "cw_priv_mesh_public_control_add"
+    },
+    {
+      "offset": "0x3595dc",
+      "text": "cw_priv_mesh_public_control_parse"
+    },
+    {
+      "offset": "0x359600",
+      "text": "cw_priv_mesh_public_control_assemble"
+    },
+    {
+      "offset": "0x359628",
+      "text": "cw_priv_mesh_public_control_create"
+    },
+    {
+      "offset": "0x35964c",
+      "text": "cw_priv_mesh_public_control_val_destroy"
+    },
+    {
+      "offset": "0x359674",
+      "text": "cw_priv_mesh_public_control_dump"
+    },
+    {
+      "offset": "0x359bb4",
+      "text": "[CW_ERROR]%32s():%4d count(%d) doesn't match capwap message element length(%d)"
+    },
+    {
+      "offset": "0x35ab48",
+      "text": "cw_priv_mesh_private_control_join_sub_ele_free"
+    },
+    {
+      "offset": "0x35ab78",
+      "text": "cw_priv_mesh_private_control_join_add"
+    },
+    {
+      "offset": "0x35aba0",
+      "text": "cw_priv_mesh_private_control_sub_ele_free"
+    },
+    {
+      "offset": "0x35abcc",
+      "text": "cw_priv_mesh_private_control_add"
+    },
+    {
+      "offset": "0x35abf0",
+      "text": "cw_priv_mesh_private_control_parse"
+    },
+    {
+      "offset": "0x35ac14",
+      "text": "cw_priv_mesh_private_control_assemble"
+    },
+    {
+      "offset": "0x35ac3c",
+      "text": "cw_priv_mesh_private_control_create"
+    },
+    {
+      "offset": "0x35ac60",
+      "text": "cw_priv_mesh_private_control_val_destroy"
+    },
+    {
+      "offset": "0x35ac8c",
+      "text": "cw_priv_mesh_private_control_dump"
+    },
+    {
+      "offset": "0x35ce62",
+      "text": "Type: (t=%d,l=%d) CAPWAP Local IPv6 Address "
+    },
+    {
+      "offset": "0x35ce97",
+      "text": "Type: CAPWAP Local IPv6 Address (%d) "
+    },
+    {
+      "offset": "0x35cec3",
+      "text": "CAPWAP Local IP Address: %s "
+    },
+    {
+      "offset": "0x35cee4",
+      "text": "capwap local ipv6 address"
+    },
+    {
+      "offset": "0x35cf00",
+      "text": "cw_capwap_local_ipv6_address_parse"
+    },
+    {
+      "offset": "0x35cf24",
+      "text": "cw_capwap_local_ipv6_address_create"
+    },
+    {
+      "offset": "0x35d492",
+      "text": "Type: (t=%d,l=%d) CAPWAP Local IPv4 Address "
+    },
+    {
+      "offset": "0x35d4c7",
+      "text": "Type: CAPWAP Local IPv4 Address (%d) "
+    },
+    {
+      "offset": "0x35d4f3",
+      "text": "CAPWAP Local IP Address: %s (%s) "
+    },
+    {
+      "offset": "0x35d518",
+      "text": "capwap local ipv4 address"
+    },
+    {
+      "offset": "0x35d540",
+      "text": "cw_capwap_local_ipv4_address_parse"
+    },
+    {
+      "offset": "0x35d564",
+      "text": "cw_capwap_local_ipv4_address_create"
+    },
+    {
+      "offset": "0x35e700",
+      "text": "cw_priv_radio_role_table_control_tlv_ele_create"
+    },
+    {
+      "offset": "0x35e730",
+      "text": "cw_priv_radio_role_table_control_tlv_ele_free"
+    },
+    {
+      "offset": "0x35e760",
+      "text": "cw_priv_radio_role_table_control_tlv_ele_get"
+    },
+    {
+      "offset": "0x35e790",
+      "text": "cw_priv_radio_role_table_control_parse"
+    },
+    {
+      "offset": "0x35e7b8",
+      "text": "cw_priv_radio_role_table_control_assemble"
+    },
+    {
+      "offset": "0x35e7e4",
+      "text": "cw_priv_radio_role_table_control_create"
+    },
+    {
+      "offset": "0x35e80c",
+      "text": "cw_priv_radio_role_table_control_val_destroy"
+    },
+    {
+      "offset": "0x35e83c",
+      "text": "cw_priv_radio_role_table_control_free"
+    },
+    {
+      "offset": "0x35e864",
+      "text": "cw_priv_radio_role_table_control_dump"
+    },
+    {
+      "offset": "0x35e88c",
+      "text": "cw_priv_radio_role_table_control_length"
+    },
+    {
+      "offset": "0x35ea80",
+      "text": "cw_priv_sub_device_report_parse"
+    },
+    {
+      "offset": "0x35eaa0",
+      "text": "cw_priv_sub_device_report_create"
+    },
+    {
+      "offset": "0x35eb90",
+      "text": "cw_priv_sub_fireware_action_parse"
+    },
+    {
+      "offset": "0x35ebb4",
+      "text": "cw_priv_sub_fireware_action_create"
+    },
+    {
+      "offset": "0x35ef54",
+      "text": "cw_priv_sta_assoc_rslt_new_parse"
+    },
+    {
+      "offset": "0x35ef78",
+      "text": "cw_priv_sta_assoc_rslt_new_assemble"
+    },
+    {
+      "offset": "0x35ef9c",
+      "text": "cw_priv_sta_assoc_rslt_new_create"
+    },
+    {
+      "offset": "0x35efc0",
+      "text": "cw_priv_sta_assoc_rslt_new_dump"
+    },
+    {
+      "offset": "0x35f150",
+      "text": "cw_priv_ap_config_checksum_parse"
+    },
+    {
+      "offset": "0x35f174",
+      "text": "cw_priv_ap_config_checksum_create"
+    },
+    {
+      "offset": "0x35f250",
+      "text": "cw_priv_time_sync_parse"
+    },
+    {
+      "offset": "0x35f268",
+      "text": "cw_priv_time_sync_create"
+    },
+    {
+      "offset": "0x35f8e0",
+      "text": "cw_priv_sta_assoc_req_parse"
+    },
+    {
+      "offset": "0x35f8fc",
+      "text": "cw_priv_sta_assoc_req_assemble"
+    },
+    {
+      "offset": "0x35f91c",
+      "text": "cw_priv_sta_assoc_req_create"
+    },
+    {
+      "offset": "0x35fa20",
+      "text": "cw_priv_tdcp_passthrough_send_info_parse"
+    },
+    {
+      "offset": "0x35fa4c",
+      "text": "cw_priv_tdcp_passthrough_send_info_create"
+    },
+    {
+      "offset": "0x35fc72",
+      "text": ",capwap"
+    },
+    {
+      "offset": "0x36026c",
+      "text": "capwap profile:"
+    },
+    {
+      "offset": "0x3608bc",
+      "text": "[CW_WARNING]%32s():%4d insert capwap packet to packet queue failed."
+    },
+    {
+      "offset": "0x360e4c",
+      "text": "NULL != this->capwap_queue"
+    },
+    {
+      "offset": "0x361794",
+      "text": "capwap_packet_bitmap to 00001100000000000000000011000000(0x0c0000c0)."
+    },
+    {
+      "offset": "0x36190d",
+      "text": "dump packet count in capwap queue of every thread."
+    },
+    {
+      "offset": "0x361b11",
+      "text": "capwap_debug_switch:"
+    },
+    {
+      "offset": "0x361b41",
+      "text": "capwap_warning_switch:"
+    },
+    {
+      "offset": "0x361b75",
+      "text": "capwap_err_switch:"
+    },
+    {
+      "offset": "0x361ba1",
+      "text": "capwap_packet_switch:"
+    },
+    {
+      "offset": "0x361bd5",
+      "text": "capwap_recv_packet_switch:"
+    },
+    {
+      "offset": "0x361c15",
+      "text": "capwap_send_packet_switch:"
+    },
+    {
+      "offset": "0x361c51",
+      "text": "capwap_buffer_switch:"
+    },
+    {
+      "offset": "0x361c8d",
+      "text": "capwap_recv_buffer_switch:"
+    },
+    {
+      "offset": "0x361cd5",
+      "text": "capwap_send_buffer_switch:"
+    },
+    {
+      "offset": "0x361d19",
+      "text": "capwap_dtls_enable_switch:"
+    },
+    {
+      "offset": "0x361d4d",
+      "text": "capwap_packet_rate_switch:"
+    },
+    {
+      "offset": "0x361d95",
+      "text": "capwap_fsm_debug_switch:"
+    },
+    {
+      "offset": "0x361dae",
+      "text": "capwap FSM's level[DEBUG] switch."
+    },
+    {
+      "offset": "0x361dd1",
+      "text": "capwap_fsm_err_switch:"
+    },
+    {
+      "offset": "0x361de8",
+      "text": "capwap FSM's level[ERROR] switch."
+    },
+    {
+      "offset": "0x361e0d",
+      "text": "capwap_packet_bitmap:"
+    },
+    {
+      "offset": "0x36233c",
+      "text": "cacert_file_path"
+    },
+    {
+      "offset": "0x362350",
+      "text": "privkey_file_path"
+    },
+    {
+      "offset": "0x3626e8",
+      "text": "capwap_manager_queue_"
+    },
+    {
+      "offset": "0x3628c8",
+      "text": "[CW_DEBUG]%32s():%4d init capwap packet queue"
+    },
+    {
+      "offset": "0x3628f8",
+      "text": "capwap_packet_queue_"
+    },
+    {
+      "offset": "0x362fb4",
+      "text": "[CW_WARNING]%32s():%4d send capwap non-DTLS packet failed"
+    },
+    {
+      "offset": "0x363018",
+      "text": "[CW_WARNING]%32s():%4d send capwap DTLS packet failed"
+    },
+    {
+      "offset": "0x3631d0",
+      "text": "capwap_packet_send"
+    },
+    {
+      "offset": "0x3631e4",
+      "text": "capwap_packet_decrypt"
+    },
+    {
+      "offset": "0x3631fc",
+      "text": "capwap_network_free"
+    },
+    {
+      "offset": "0x363210",
+      "text": "capwap_network_dump"
+    },
+    {
+      "offset": "0x363224",
+      "text": "capwap_network_session_init"
+    },
+    {
+      "offset": "0x363c08",
+      "text": "capwap_dtls_fsm_process"
+    },
+    {
+      "offset": "0x363c20",
+      "text": "capwap_dtls_data_create"
+    },
+    {
+      "offset": "0x363c38",
+      "text": "capwap_dtls_cfg_init"
+    },
+    {
+      "offset": "0x3642a4",
+      "text": "[CW_ERROR]%32s():%4d capwap packet queue is not inited."
+    },
+    {
+      "offset": "0x3642e0",
+      "text": "[CW_WARNING]%32s():%4d capwap packet queue is full, size is %d,capacity is %d,scale: %d-%d."
+    },
+    {
+      "offset": "0x364340",
+      "text": "[CW_ERROR]%32s():%4d capwap packet queue is not inited or result list is NULL."
+    },
+    {
+      "offset": "0x364390",
+      "text": "******************print capwap packet queue info**************"
+    },
+    {
+      "offset": "0x3643d0",
+      "text": "capwap packet queue capacity : %d."
+    },
+    {
+      "offset": "0x3643f4",
+      "text": "capwap packet queue size: %d."
+    },
+    {
+      "offset": "0x364414",
+      "text": "capwap packet queue header: %d."
+    },
+    {
+      "offset": "0x364438",
+      "text": "capwap packet queue tail: %d."
+    },
+    {
+      "offset": "0x364578",
+      "text": "[CW_ERROR]%32s():%4d malloc capwap timer failed"
+    },
+    {
+      "offset": "0x3645ac",
+      "text": "[CW_ERROR]%32s():%4d malloc capwap timer's timer list failed"
+    },
+    {
+      "offset": "0x364700",
+      "text": "[CW_ERROR]%32s():%4d malloc capwap timer node failed"
+    },
+    {
+      "offset": "0x3647a8",
+      "text": "-----------------capwap timer[%p]'s info----------------------"
+    },
+    {
+      "offset": "0x364e70",
+      "text": "cw_fsm_ac_process_event"
+    },
+    {
+      "offset": "0x364e88",
+      "text": "cw_fsm_ac_echo_interval_set"
+    },
+    {
+      "offset": "0x364ea4",
+      "text": "cw_fsm_ac_session_delete"
+    },
+    {
+      "offset": "0x364ec0",
+      "text": "cw_fsm_ac_teardown"
+    },
+    {
+      "offset": "0x364ed4",
+      "text": "cw_fsm_ac_enter_run"
+    },
+    {
+      "offset": "0x364ee8",
+      "text": "cw_fsm_ac_enter_reset"
+    },
+    {
+      "offset": "0x364f00",
+      "text": "cw_fsm_ac_setup"
+    },
+    {
+      "offset": "0x364f10",
+      "text": "cw_fsm_stat_dec"
+    },
+    {
+      "offset": "0x364f20",
+      "text": "cw_fsm_ac_timer_set"
+    },
+    {
+      "offset": "0x364f34",
+      "text": "cw_fsm_ac_timer_clear"
+    },
+    {
+      "offset": "0x364f4c",
+      "text": "cw_fsm_ac_timeout"
+    },
+    {
+      "offset": "0x364f60",
+      "text": "cw_fsm_ac_change_state"
+    },
+    {
+      "offset": "0x3652b0",
+      "text": "cw_fsm_ac_join_wait"
+    },
+    {
+      "offset": "0x3652c4",
+      "text": "cw_fsm_ac_join_wait_recv_pkt"
+    },
+    {
+      "offset": "0x3652e4",
+      "text": "cw_fsm_ac_join_wait_recv_pkt_check"
+    },
+    {
+      "offset": "0x3654a0",
+      "text": "cw_priv_sta_pmk_req_parse"
+    },
+    {
+      "offset": "0x3654bc",
+      "text": "cw_priv_sta_pmk_req_assemble"
+    },
+    {
+      "offset": "0x3654dc",
+      "text": "cw_priv_sta_pmk_req_create"
+    },
+    {
+      "offset": "0x365740",
+      "text": "cw_priv_ap_log_parse"
+    },
+    {
+      "offset": "0x365758",
+      "text": "cw_priv_ap_log_assemble"
+    },
+    {
+      "offset": "0x365770",
+      "text": "cw_priv_ap_log_create"
+    },
+    {
+      "offset": "0x365910",
+      "text": "cw_priv_rssi_statistics_parse"
+    },
+    {
+      "offset": "0x365930",
+      "text": "cw_priv_rssi_statistics_assemble"
+    },
+    {
+      "offset": "0x365954",
+      "text": "cw_priv_rssi_statistics_create"
+    },
+    {
+      "offset": "0x365a20",
+      "text": "cw_priv_ap_user_parse"
+    },
+    {
+      "offset": "0x365a38",
+      "text": "cw_priv_ap_user_create"
+    },
+    {
+      "offset": "0x365b80",
+      "text": "cw_priv_11ax_feature_default_value_parse"
+    },
+    {
+      "offset": "0x365bac",
+      "text": "cw_priv_11ax_feature_default_value_create"
+    },
+    {
+      "offset": "0x365ca0",
+      "text": "cw_priv_ap_wire_vlan_2_parse"
+    },
+    {
+      "offset": "0x365cc0",
+      "text": "cw_priv_ap_wire_vlan_2_create"
+    },
+    {
+      "offset": "0x365dd0",
+      "text": "cw_priv_large_fireware_info_parse"
+    },
+    {
+      "offset": "0x365df4",
+      "text": "cw_priv_large_fireware_info_create"
+    },
+    {
+      "offset": "0x365e23",
+      "text": "Type: (t=%d,l=%d) private capwap version "
+    },
+    {
+      "offset": "0x365e54",
+      "text": "Type: private capwap version (%d) "
+    },
+    {
+      "offset": "0x365e98",
+      "text": "private capwap version: %d.%d "
+    },
+    {
+      "offset": "0x365ebc",
+      "text": "private capwap version"
+    },
+    {
+      "offset": "0x365ee0",
+      "text": "cw_priv_cwver_parse"
+    },
+    {
+      "offset": "0x365ef4",
+      "text": "cw_priv_cwver_create"
+    },
+    {
+      "offset": "0x366210",
+      "text": "cw_priv_two_way_passthrough_general_info_request_parse"
+    },
+    {
+      "offset": "0x366248",
+      "text": "cw_priv_two_way_passthrough_general_info_request_assemble"
+    },
+    {
+      "offset": "0x366284",
+      "text": "cw_priv_two_way_passthrough_general_info_request_create"
+    },
+    {
+      "offset": "0x366b90",
+      "text": "cw_priv_fit_fat_button_status_parse"
+    },
+    {
+      "offset": "0x366bb4",
+      "text": "cw_priv_fit_fat_button_status_create"
+    },
+    {
+      "offset": "0x366da0",
+      "text": "cw_priv_mac_filter_parse"
+    },
+    {
+      "offset": "0x366dbc",
+      "text": "cw_priv_mac_filter_assemble"
+    },
+    {
+      "offset": "0x366dd8",
+      "text": "cw_priv_mac_filter_create"
+    },
+    {
+      "offset": "0x366f60",
+      "text": "cw_priv_wechat_iplist_parse"
+    },
+    {
+      "offset": "0x366f7c",
+      "text": "cw_priv_wechat_iplist_assemble"
+    },
+    {
+      "offset": "0x366f9c",
+      "text": "cw_priv_wechat_iplist_create"
+    },
+    {
+      "offset": "0x3673f0",
+      "text": "cw_priv_ap_base_para_parse"
+    },
+    {
+      "offset": "0x36740c",
+      "text": "cw_priv_ap_base_para_create"
+    },
+    {
+      "offset": "0x3674c0",
+      "text": "cw_priv_sn_md5_parse"
+    },
+    {
+      "offset": "0x3674d8",
+      "text": "cw_priv_sn_md5_create"
+    },
+    {
+      "offset": "0x3676c0",
+      "text": "cw_priv_igmp_snooping_group_policy_parse"
+    },
+    {
+      "offset": "0x3676ec",
+      "text": "cw_priv_igmp_snooping_group_policy_assemble"
+    },
+    {
+      "offset": "0x367718",
+      "text": "cw_priv_igmp_snooping_group_policy_create"
+    },
+    {
+      "offset": "0x36792e",
+      "text": ".... 0000 = Type: CAPWAP Header (%d) "
+    },
+    {
+      "offset": "0x368790",
+      "text": "cw_priv_ap_11ac_rate_parse"
+    },
+    {
+      "offset": "0x3687ac",
+      "text": "cw_priv_ap_11ac_rate_assemble"
+    },
+    {
+      "offset": "0x3687cc",
+      "text": "cw_priv_ap_11ac_rate_create"
+    },
+    {
+      "offset": "0x368920",
+      "text": "cw_priv_bcast_storm_ctrl_parse"
+    },
+    {
+      "offset": "0x368940",
+      "text": "cw_priv_bcast_storm_ctrl_assemble"
+    },
+    {
+      "offset": "0x368964",
+      "text": "cw_priv_bcast_storm_ctrl_create"
+    },
+    {
+      "offset": "0x368c90",
+      "text": "cw_priv_dhcpv6_defend_parse"
+    },
+    {
+      "offset": "0x368cac",
+      "text": "cw_priv_dhcpv6_defend_assemble"
+    },
+    {
+      "offset": "0x368ccc",
+      "text": "cw_priv_dhcpv6_defend_create"
+    },
+    {
+      "offset": "0x369020",
+      "text": "cw_priv_stat_prd_parse"
+    },
+    {
+      "offset": "0x369038",
+      "text": "cw_priv_stat_prd_create"
+    },
+    {
+      "offset": "0x3692b0",
+      "text": "cw_priv_ap_working_channel_list_parse"
+    },
+    {
+      "offset": "0x3692d8",
+      "text": "cw_priv_ap_working_channel_list_create"
+    },
+    {
+      "offset": "0x3698a8",
+      "text": "cw_priv_ndp_para_assemble"
+    },
+    {
+      "offset": "0x3698c4",
+      "text": "cw_priv_ndp_para_create"
+    },
+    {
+      "offset": "0x3699f0",
+      "text": "cw_priv_lag_config_parse"
+    },
+    {
+      "offset": "0x369a0c",
+      "text": "cw_priv_lag_config_assemble"
+    },
+    {
+      "offset": "0x369a28",
+      "text": "cw_priv_lag_config_create"
+    },
+    {
+      "offset": "0x369c40",
+      "text": "cw_priv_igmp_snooping_config_parse"
+    },
+    {
+      "offset": "0x369c64",
+      "text": "cw_priv_igmp_snooping_config_assemble"
+    },
+    {
+      "offset": "0x369c8c",
+      "text": "cw_priv_igmp_snooping_config_create"
+    },
+    {
+      "offset": "0x369d60",
+      "text": "cw_priv_mesh2_join_type_parse"
+    },
+    {
+      "offset": "0x369d80",
+      "text": "cw_priv_mesh2_join_type_create"
+    },
+    {
+      "offset": "0x369f00",
+      "text": "cw_priv_ap_firmware_id_parse"
+    },
+    {
+      "offset": "0x369f20",
+      "text": "cw_priv_ap_firmware_id_create"
+    },
+    {
+      "offset": "0x36a2b0",
+      "text": "cw_priv_roaming_calculate_result_parse"
+    },
+    {
+      "offset": "0x36a2d8",
+      "text": "cw_priv_roaming_calculate_result_assemble"
+    },
+    {
+      "offset": "0x36a304",
+      "text": "cw_priv_roaming_calculate_result_create"
+    },
+    {
+      "offset": "0x36a450",
+      "text": "cw_priv_join_request_transmit_parse"
+    },
+    {
+      "offset": "0x36a474",
+      "text": "cw_priv_join_request_transmit_create"
+    },
+    {
+      "offset": "0x36a720",
+      "text": "cw_priv_roaming_trigger_parse"
+    },
+    {
+      "offset": "0x36a740",
+      "text": "cw_priv_roaming_trigger_assemble"
+    },
+    {
+      "offset": "0x36a764",
+      "text": "cw_priv_roaming_trigger_create"
+    },
+    {
+      "offset": "0x36a792",
+      "text": "Type: (t=%d,l=%d) CAPWAP Control IPv6 Address "
+    },
+    {
+      "offset": "0x36a7c7",
+      "text": "Type: CAPWAP Control IPv6 Address (%d) "
+    },
+    {
+      "offset": "0x36a7f7",
+      "text": "CAPWAP Control IP Address: %s "
+    },
+    {
+      "offset": "0x36a81b",
+      "text": "CAPWAP Control WTP Count: %d "
+    },
+    {
+      "offset": "0x36a83c",
+      "text": "capwap control ipv6 address"
+    },
+    {
+      "offset": "0x36a860",
+      "text": "cw_capwap_control_ipv6_address_parse"
+    },
+    {
+      "offset": "0x36a888",
+      "text": "cw_capwap_control_ipv6_address_create"
+    },
+    {
+      "offset": "0x36ab40",
+      "text": "cw_priv_sta_dis_parse"
+    },
+    {
+      "offset": "0x36ab58",
+      "text": "cw_priv_sta_dis_assemble"
+    },
+    {
+      "offset": "0x36ab74",
+      "text": "cw_priv_sta_dis_create"
+    },
+    {
+      "offset": "0x36ac30",
+      "text": "cw_priv_ap_led_status_parse"
+    },
+    {
+      "offset": "0x36ac4c",
+      "text": "cw_priv_ap_led_status_create"
+    },
+    {
+      "offset": "0x36ad30",
+      "text": "cw_priv_spec_msg_sw_parse"
+    },
+    {
+      "offset": "0x36ad4c",
+      "text": "cw_priv_spec_msg_sw_create"
+    },
+    {
+      "offset": "0x36b010",
+      "text": "cw_priv_nd_defend_parse"
+    },
+    {
+      "offset": "0x36b028",
+      "text": "cw_priv_nd_defend_create"
+    },
+    {
+      "offset": "0x36b2b0",
+      "text": "cw_priv_ap_tx_stat_parse"
+    },
+    {
+      "offset": "0x36b2cc",
+      "text": "cw_priv_ap_tx_stat_create"
+    },
+    {
+      "offset": "0x36b8c0",
+      "text": "cw_priv_radio_role_table_parse"
+    },
+    {
+      "offset": "0x36b8e0",
+      "text": "cw_priv_radio_role_table_assemble"
+    },
+    {
+      "offset": "0x36b904",
+      "text": "cw_priv_radio_role_table_create"
+    },
+    {
+      "offset": "0x36b924",
+      "text": "cw_priv_radio_role_table_free"
+    },
+    {
+      "offset": "0x36b944",
+      "text": "cw_priv_radio_role_table_length"
+    },
+    {
+      "offset": "0x36bb30",
+      "text": "cw_priv_lldp_report_parse"
+    },
+    {
+      "offset": "0x36bb4c",
+      "text": "cw_priv_lldp_report_create"
+    },
+    {
+      "offset": "0x36bb72",
+      "text": "Type: (t=%d,l=%d) CAPWAP Control IPv4 Address "
+    },
+    {
+      "offset": "0x36bba7",
+      "text": "Type: CAPWAP Control IPv4 Address (%d) "
+    },
+    {
+      "offset": "0x36bbef",
+      "text": "CAPWAP Control IP Address: %s (%s) "
+    },
+    {
+      "offset": "0x36bc18",
+      "text": "capwap control ipv4 address"
+    },
+    {
+      "offset": "0x36bc40",
+      "text": "cw_capwap_control_ipv4_address_parse"
+    },
+    {
+      "offset": "0x36bc68",
+      "text": "cw_capwap_control_ipv4_address_create"
+    },
+    {
+      "offset": "0x36be40",
+      "text": "cw_priv_bw_ctrl_parse"
+    },
+    {
+      "offset": "0x36be58",
+      "text": "cw_priv_bw_ctrl_assemble"
+    },
+    {
+      "offset": "0x36be74",
+      "text": "cw_priv_bw_ctrl_create"
+    },
+    {
+      "offset": "0x36be8c",
+      "text": "cw_priv_bw_ctrl_len_get"
+    },
+    {
+      "offset": "0x36bfa0",
+      "text": "cw_priv_portal_syn_parse"
+    },
+    {
+      "offset": "0x36bfbc",
+      "text": "cw_priv_portal_syn_assemble"
+    },
+    {
+      "offset": "0x36bfd8",
+      "text": "cw_priv_portal_syn_create"
+    },
+    {
+      "offset": "0x36c1c0",
+      "text": "cw_priv_special_frame_rate_ctrl_parse"
+    },
+    {
+      "offset": "0x36c1e8",
+      "text": "cw_priv_special_frame_rate_ctrl_assemble"
+    },
+    {
+      "offset": "0x36c214",
+      "text": "cw_priv_special_frame_rate_ctrl_create"
+    },
+    {
+      "offset": "0x36c5a0",
+      "text": "cw_priv_adv_rd_para_parse"
+    },
+    {
+      "offset": "0x36c5bc",
+      "text": "cw_priv_adv_rd_para_assemble"
+    },
+    {
+      "offset": "0x36c5dc",
+      "text": "cw_priv_adv_rd_para_create"
+    },
+    {
+      "offset": "0x36c6f0",
+      "text": "cw_priv_spec_rssi_parse"
+    },
+    {
+      "offset": "0x36c708",
+      "text": "cw_priv_spec_rssi_create"
+    },
+    {
+      "offset": "0x36c880",
+      "text": "cw_priv_arp_defend_parse"
+    },
+    {
+      "offset": "0x36c89c",
+      "text": "cw_priv_arp_defend_create"
+    },
+    {
+      "offset": "0x36c9d3",
+      "text": "Type: (t=%d,l=%d) private capwap retransmit parameter "
+    },
+    {
+      "offset": "0x36ca10",
+      "text": "Type: private capwap retransmit parameter (%d) "
+    },
+    {
+      "offset": "0x36cad0",
+      "text": "private capwap retransmit parameter"
+    },
+    {
+      "offset": "0x36cb00",
+      "text": "cw_priv_capwap_retrans_para_parse"
+    },
+    {
+      "offset": "0x36cb24",
+      "text": "cw_priv_capwap_retrans_para_assemble"
+    },
+    {
+      "offset": "0x36cb4c",
+      "text": "cw_priv_capwap_retrans_para_create"
+    },
+    {
+      "offset": "0x36cc10",
+      "text": "cw_priv_bluetooth_config_parse"
+    },
+    {
+      "offset": "0x36cc30",
+      "text": "cw_priv_bluetooth_config_assemble"
+    },
+    {
+      "offset": "0x36cc54",
+      "text": "cw_priv_bluetooth_config_create"
+    },
+    {
+      "offset": "0x36ccd0",
+      "text": "cw_priv_portal_data_parse"
+    },
+    {
+      "offset": "0x36ccec",
+      "text": "cw_priv_portal_data_assemble"
+    },
+    {
+      "offset": "0x36cd0c",
+      "text": "cw_priv_portal_data_create"
+    },
+    {
+      "offset": "0x36d050",
+      "text": "cw_priv_ap_spectral_parse"
+    },
+    {
+      "offset": "0x36d06c",
+      "text": "cw_priv_ap_spectral_create"
+    },
+    {
+      "offset": "0x36d0f0",
+      "text": "cw_priv_clr_stat_parse"
+    },
+    {
+      "offset": "0x36d108",
+      "text": "cw_priv_clr_stat_create"
+    },
+    {
+      "offset": "0x36d682",
+      "text": "Type: (t=%d,l=%d) CAPWAP Timers "
+    },
+    {
+      "offset": "0x36d6ab",
+      "text": "Type: CAPWAP Timers (%d) "
+    },
+    {
+      "offset": "0x36d6cb",
+      "text": "CAPWAP Timers Discovery (Sec): %d "
+    },
+    {
+      "offset": "0x36d6f3",
+      "text": "CAPWAP Timers Echo Request (Sec): %d "
+    },
+    {
+      "offset": "0x36d71c",
+      "text": "capwap timers"
+    },
+    {
+      "offset": "0x36d730",
+      "text": "cw_capwap_timers_parse"
+    },
+    {
+      "offset": "0x36d748",
+      "text": "cw_capwap_timers_create"
+    },
+    {
+      "offset": "0x36dab0",
+      "text": "cw_priv_edca_set_parse"
+    },
+    {
+      "offset": "0x36dac8",
+      "text": "cw_priv_edca_set_assemble"
+    },
+    {
+      "offset": "0x36dae4",
+      "text": "cw_priv_edca_set_create"
+    },
+    {
+      "offset": "0x36dbb0",
+      "text": "cw_priv_ap_update_feature_parse"
+    },
+    {
+      "offset": "0x36dbd0",
+      "text": "cw_priv_ap_update_feature_create"
+    },
+    {
+      "offset": "0x36dcb0",
+      "text": "cw_priv_sub_fireware_info_parse"
+    },
+    {
+      "offset": "0x36dcd0",
+      "text": "cw_priv_sub_fireware_info_create"
+    },
+    {
+      "offset": "0x36dd90",
+      "text": "cw_priv_ap_capacity_parse"
+    },
+    {
+      "offset": "0x36ddac",
+      "text": "cw_priv_ap_capacity_create"
+    },
+    {
+      "offset": "0x36e2a0",
+      "text": "cw_priv_ap_extra_info_parse"
+    },
+    {
+      "offset": "0x36e2bc",
+      "text": "cw_priv_ap_extra_info_assemble"
+    },
+    {
+      "offset": "0x36e2dc",
+      "text": "cw_priv_ap_extra_info_create"
+    },
+    {
+      "offset": "0x36e2fc",
+      "text": "cw_priv_ap_extra_info_destroy"
+    },
+    {
+      "offset": "0x36e31c",
+      "text": "cw_priv_ap_extra_info_free"
+    },
+    {
+      "offset": "0x36e3e0",
+      "text": "cw_priv_sta_assoc_rslt_parse"
+    },
+    {
+      "offset": "0x36e400",
+      "text": "cw_priv_sta_assoc_rslt_assemble"
+    },
+    {
+      "offset": "0x36e420",
+      "text": "cw_priv_sta_assoc_rslt_create"
+    },
+    {
+      "offset": "0x36e580",
+      "text": "cw_priv_statistics_control_parse"
+    },
+    {
+      "offset": "0x36e5a4",
+      "text": "cw_priv_statistics_control_create"
+    },
+    {
+      "offset": "0x36e730",
+      "text": "cw_priv_fail_station_parse"
+    },
+    {
+      "offset": "0x36e74c",
+      "text": "cw_priv_fail_station_assemble"
+    },
+    {
+      "offset": "0x36e76c",
+      "text": "cw_priv_fail_station_create"
+    },
+    {
+      "offset": "0x36ea10",
+      "text": "cw_priv_sniffing_statistics_parse"
+    },
+    {
+      "offset": "0x36ea34",
+      "text": "cw_priv_sniffing_statistics_assemble"
+    },
+    {
+      "offset": "0x36ea5c",
+      "text": "cw_priv_sniffing_statistics_create"
+    },
+    {
+      "offset": "0x36ed54",
+      "text": "cw_priv_sta_extra_info_parse"
+    },
+    {
+      "offset": "0x36ed74",
+      "text": "cw_priv_sta_extra_info_assemble"
+    },
+    {
+      "offset": "0x36ed94",
+      "text": "cw_priv_sta_extra_info_create"
+    },
+    {
+      "offset": "0x36edb4",
+      "text": "cw_priv_sta_extra_info_destroy"
+    },
+    {
+      "offset": "0x36edd4",
+      "text": "cw_priv_sta_extra_info_free"
+    },
+    {
+      "offset": "0x36ee90",
+      "text": "cw_priv_set_silence_params_parse"
+    },
+    {
+      "offset": "0x36eeb4",
+      "text": "cw_priv_set_silence_params_create"
+    },
+    {
+      "offset": "0x36efa0",
+      "text": "cw_priv_igmp_query_config_parse"
+    },
+    {
+      "offset": "0x36efc0",
+      "text": "cw_priv_igmp_query_config_create"
+    },
+    {
+      "offset": "0x36f090",
+      "text": "cw_priv_telnet_config_parse"
+    },
+    {
+      "offset": "0x36f0ac",
+      "text": "cw_priv_telnet_config_create"
+    },
+    {
+      "offset": "0x36f180",
+      "text": "cw_priv_ch_state_parse"
+    },
+    {
+      "offset": "0x36f198",
+      "text": "cw_priv_ch_state_create"
+    },
+    {
+      "offset": "0x36f370",
+      "text": "cw_priv_igmp_query_config_by_ssid_parse"
+    },
+    {
+      "offset": "0x36f398",
+      "text": "cw_priv_igmp_query_config_by_ssid_assemble"
+    },
+    {
+      "offset": "0x36f3c4",
+      "text": "cw_priv_igmp_query_config_by_ssid_create"
+    },
+    {
+      "offset": "0x36f4f0",
+      "text": "cw_priv_sta_list_parse"
+    },
+    {
+      "offset": "0x36f508",
+      "text": "cw_priv_sta_list_assemble"
+    },
+    {
+      "offset": "0x36f524",
+      "text": "cw_priv_sta_list_create"
+    },
+    {
+      "offset": "0x36f5b0",
+      "text": "cw_priv_pwr_state_parse"
+    },
+    {
+      "offset": "0x36f5c8",
+      "text": "cw_priv_pwr_state_create"
+    },
+    {
+      "offset": "0x36f6c0",
+      "text": "cw_priv_ap_res_info_parse"
+    },
+    {
+      "offset": "0x36f6dc",
+      "text": "cw_priv_ap_res_info_assemble"
+    },
+    {
+      "offset": "0x36f6fc",
+      "text": "cw_priv_ap_res_info_create"
+    },
+    {
+      "offset": "0x36f7a0",
+      "text": "cw_priv_reset_mask_parse"
+    },
+    {
+      "offset": "0x36f7bc",
+      "text": "cw_priv_reset_mask_create"
+    },
+    {
+      "offset": "0x36fa60",
+      "text": "cw_priv_rrm_neighs_list_parse"
+    },
+    {
+      "offset": "0x36fa80",
+      "text": "cw_priv_rrm_neighs_list_assemble"
+    },
+    {
+      "offset": "0x36faa4",
+      "text": "cw_priv_rrm_neighs_list_create"
+    },
+    {
+      "offset": "0x36fb50",
+      "text": "cw_priv_11ax_rate_parse"
+    },
+    {
+      "offset": "0x36fb68",
+      "text": "cw_priv_11ax_rate_assemble"
+    },
+    {
+      "offset": "0x36fb84",
+      "text": "cw_priv_11ax_rate_create"
+    },
+    {
+      "offset": "0x36fc60",
+      "text": "cw_priv_ap_checksum_result_parse"
+    },
+    {
+      "offset": "0x36fc84",
+      "text": "cw_priv_ap_checksum_result_create"
+    },
+    {
+      "offset": "0x36fcd0",
+      "text": "cw_priv_delete_implicitly_leave_station_parse"
+    },
+    {
+      "offset": "0x36fd00",
+      "text": "cw_priv_delete_implicitly_leave_station_assemble"
+    },
+    {
+      "offset": "0x36fd34",
+      "text": "cw_priv_delete_implicitly_leave_station_create"
+    },
+    {
+      "offset": "0x36fde0",
+      "text": "cw_priv_ac_info_parse"
+    },
+    {
+      "offset": "0x36fdf8",
+      "text": "cw_priv_ac_info_create"
+    },
+    {
+      "offset": "0x37036c",
+      "text": "cw_priv_wsrv_para_new_assemble"
+    },
+    {
+      "offset": "0x37038c",
+      "text": "cw_priv_wsrv_para_new_create"
+    },
+    {
+      "offset": "0x3703ac",
+      "text": "cw_priv_wsrv_para_new_len_get"
+    },
+    {
+      "offset": "0x3704c0",
+      "text": "cw_priv_rate_parse"
+    },
+    {
+      "offset": "0x3704d4",
+      "text": "cw_priv_rate_assemble"
+    },
+    {
+      "offset": "0x3704ec",
+      "text": "cw_priv_rate_create"
+    },
+    {
+      "offset": "0x370660",
+      "text": "cw_priv_chnl_scan_report_parse"
+    },
+    {
+      "offset": "0x370680",
+      "text": "cw_priv_chnl_scan_report_assemble"
+    },
+    {
+      "offset": "0x3706a4",
+      "text": "cw_priv_chnl_scan_report_create"
+    },
+    {
+      "offset": "0x3707a0",
+      "text": "cw_priv_config_type_parse"
+    },
+    {
+      "offset": "0x3707bc",
+      "text": "cw_priv_config_type_create"
+    },
+    {
+      "offset": "0x3708b0",
+      "text": "cw_priv_data_tunnel_mode_parse"
+    },
+    {
+      "offset": "0x3708d0",
+      "text": "cw_priv_data_tunnel_mode_create"
+    },
+    {
+      "offset": "0x370970",
+      "text": "cw_priv_ap_led_op_parse"
+    },
+    {
+      "offset": "0x370988",
+      "text": "cw_priv_ap_led_op_create"
+    },
+    {
+      "offset": "0x370a50",
+      "text": "cw_priv_ap_led_mode_ctrl_parse"
+    },
+    {
+      "offset": "0x370a70",
+      "text": "cw_priv_ap_led_mode_ctrl_create"
+    },
+    {
+      "offset": "0x370c20",
+      "text": "cw_priv_wsrv_enable_para_assemble"
+    },
+    {
+      "offset": "0x370c44",
+      "text": "cw_priv_wsrv_enable_para_create"
+    },
+    {
+      "offset": "0x370c64",
+      "text": "cw_priv_wsrv_enable_para_len_get"
+    },
+    {
+      "offset": "0x370df0",
+      "text": "cw_priv_chnl_scan_parse"
+    },
+    {
+      "offset": "0x370e08",
+      "text": "cw_priv_chnl_scan_create"
+    },
+    {
+      "offset": "0x370f80",
+      "text": "cw_priv_rpt_para_parse"
+    },
+    {
+      "offset": "0x370f98",
+      "text": "cw_priv_rpt_para_create"
+    },
+    {
+      "offset": "0x371150",
+      "text": "cw_priv_ap_log_report_para_parse"
+    },
+    {
+      "offset": "0x371174",
+      "text": "cw_priv_ap_log_report_para_assemble"
+    },
+    {
+      "offset": "0x371198",
+      "text": "cw_priv_ap_log_report_para_create"
+    },
+    {
+      "offset": "0x371200",
+      "text": "cw_priv_apdb_info_parse"
+    },
+    {
+      "offset": "0x371218",
+      "text": "cw_priv_apdb_info_assemble"
+    },
+    {
+      "offset": "0x371234",
+      "text": "cw_priv_apdb_info_create"
+    },
+    {
+      "offset": "0x371370",
+      "text": "cw_priv_wtp_sub_capability_parse"
+    },
+    {
+      "offset": "0x371394",
+      "text": "cw_priv_wtp_sub_capability_assemble"
+    },
+    {
+      "offset": "0x3713b8",
+      "text": "cw_priv_wtp_sub_capability_create"
+    },
+    {
+      "offset": "0x371410",
+      "text": "cw_priv_lldp_parse"
+    },
+    {
+      "offset": "0x371424",
+      "text": "cw_priv_lldp_create"
+    },
+    {
+      "offset": "0x3714c0",
+      "text": "cw_priv_ap_trunk_parse"
+    },
+    {
+      "offset": "0x3714d8",
+      "text": "cw_priv_ap_trunk_create"
+    },
+    {
+      "offset": "0x371560",
+      "text": "cw_priv_ap_wire_vlan_parse"
+    },
+    {
+      "offset": "0x37157c",
+      "text": "cw_priv_ap_wire_vlan_create"
+    },
+    {
+      "offset": "0x371a20",
+      "text": "cw_priv_ap_statistics_parse"
+    },
+    {
+      "offset": "0x371a3c",
+      "text": "cw_priv_ap_statistics_assemble"
+    },
+    {
+      "offset": "0x371a5c",
+      "text": "cw_priv_ap_statistics_create"
+    },
+    {
+      "offset": "0x371b10",
+      "text": "cw_priv_sta_deassoc_parse"
+    },
+    {
+      "offset": "0x371b2c",
+      "text": "cw_priv_sta_deassoc_assemble"
+    },
+    {
+      "offset": "0x371b4c",
+      "text": "cw_priv_sta_deassoc_create"
+    },
+    {
+      "offset": "0x371c00",
+      "text": "cw_priv_sta_auth_rslt_parse"
+    },
+    {
+      "offset": "0x371c1c",
+      "text": "cw_priv_sta_auth_rslt_assemble"
+    },
+    {
+      "offset": "0x371c3c",
+      "text": "cw_priv_sta_auth_rslt_create"
+    },
+    {
+      "offset": "0x371d90",
+      "text": "cw_priv_sta_statistics_parse"
+    },
+    {
+      "offset": "0x371db0",
+      "text": "cw_priv_sta_statistics_assemble"
+    },
+    {
+      "offset": "0x371dd0",
+      "text": "cw_priv_sta_statistics_create"
+    },
+    {
+      "offset": "0x372150",
+      "text": "cw_priv_roaming_control_parse"
+    },
+    {
+      "offset": "0x372170",
+      "text": "cw_priv_roaming_control_create"
+    },
+    {
+      "offset": "0x372320",
+      "text": "cw_priv_config_extension_parse"
+    },
+    {
+      "offset": "0x372340",
+      "text": "cw_priv_config_extension_create"
+    },
+    {
+      "offset": "0x372710",
+      "text": "cw_priv_frame_stat_parse"
+    },
+    {
+      "offset": "0x37272c",
+      "text": "cw_priv_frame_stat_assemble"
+    },
+    {
+      "offset": "0x372748",
+      "text": "cw_priv_frame_stat_create"
+    },
+    {
+      "offset": "0x372840",
+      "text": "cw_priv_image_update_result_parse"
+    },
+    {
+      "offset": "0x372864",
+      "text": "cw_priv_image_update_result_create"
+    },
+    {
+      "offset": "0x372ec0",
+      "text": "cw_priv_igmp_snooping_config_by_ssid_parse"
+    },
+    {
+      "offset": "0x372eec",
+      "text": "cw_priv_igmp_snooping_config_by_ssid_assemble"
+    },
+    {
+      "offset": "0x372f1c",
+      "text": "cw_priv_igmp_snooping_config_by_ssid_create"
+    },
+    {
+      "offset": "0x372fc0",
+      "text": "cw_priv_dhcp_defend_parse"
+    },
+    {
+      "offset": "0x372fdc",
+      "text": "cw_priv_dhcp_defend_assemble"
+    },
+    {
+      "offset": "0x372ffc",
+      "text": "cw_priv_dhcp_defend_create"
+    },
+    {
+      "offset": "0x3730b0",
+      "text": "cw_priv_region_config_parse"
+    },
+    {
+      "offset": "0x3730cc",
+      "text": "cw_priv_region_config_create"
+    },
+    {
+      "offset": "0x3732b0",
+      "text": "cw_priv_vap_info_list_parse"
+    },
+    {
+      "offset": "0x3732cc",
+      "text": "cw_priv_vap_info_list_assemble"
+    },
+    {
+      "offset": "0x3732ec",
+      "text": "cw_priv_vap_info_list_create"
+    },
+    {
+      "offset": "0x37330c",
+      "text": "cw_priv_vap_info_free"
+    },
+    {
+      "offset": "0x373324",
+      "text": "cw_priv_vap_info_list_destroy"
+    },
+    {
+      "offset": "0x373344",
+      "text": "cw_priv_vap_info_list_free"
+    },
+    {
+      "offset": "0x373400",
+      "text": "cw_priv_sta_auth_req_parse"
+    },
+    {
+      "offset": "0x37341c",
+      "text": "cw_priv_sta_auth_req_assemble"
+    },
+    {
+      "offset": "0x37343c",
+      "text": "cw_priv_sta_auth_req_create"
+    },
+    {
+      "offset": "0x3735b0",
+      "text": "cw_priv_wlan_list_parse"
+    },
+    {
+      "offset": "0x3735c8",
+      "text": "cw_priv_wlan_list_assemble"
+    },
+    {
+      "offset": "0x3735e4",
+      "text": "cw_priv_wlan_list_create"
+    },
+    {
+      "offset": "0x3737f0",
+      "text": "cw_priv_region_list_parse"
+    },
+    {
+      "offset": "0x37380c",
+      "text": "cw_priv_region_list_assemble"
+    },
+    {
+      "offset": "0x37382c",
+      "text": "cw_priv_region_list_create"
+    },
+    {
+      "offset": "0x373848",
+      "text": "cw_priv_region_list_free"
+    },
+    {
+      "offset": "0x373884",
+      "text": "cw_priv_region_list_length"
+    },
+    {
+      "offset": "0x3738f0",
+      "text": "cw_priv_wsrv_para_parse"
+    },
+    {
+      "offset": "0x373908",
+      "text": "cw_priv_wsrv_para_assemble"
+    },
+    {
+      "offset": "0x373924",
+      "text": "cw_priv_wsrv_para_create"
+    },
+    {
+      "offset": "0x3739f0",
+      "text": "cw_priv_ap_mlo_switch_parse"
+    },
+    {
+      "offset": "0x373a0c",
+      "text": "cw_priv_ap_mlo_switch_create"
+    },
+    {
+      "offset": "0x373be8",
+      "text": "cw_priv_port_info_parse"
+    },
+    {
+      "offset": "0x373c00",
+      "text": "cw_priv_port_info_assemble"
+    },
+    {
+      "offset": "0x373c1c",
+      "text": "cw_priv_port_info_create"
+    },
+    {
+      "offset": "0x373d10",
+      "text": "cw_priv_except_parse"
+    },
+    {
+      "offset": "0x373d28",
+      "text": "cw_priv_except_create"
+    },
+    {
+      "offset": "0x373e00",
+      "text": "cw_priv_ap_offline_mngr_parse"
+    },
+    {
+      "offset": "0x373e20",
+      "text": "cw_priv_ap_offline_mngr_create"
+    },
+    {
+      "offset": "0x373f30",
+      "text": "cw_priv_trans_data_request_parse"
+    },
+    {
+      "offset": "0x373f54",
+      "text": "cw_priv_trans_data_request_assemble"
+    },
+    {
+      "offset": "0x373f78",
+      "text": "cw_priv_trans_data_request_create"
+    },
+    {
+      "offset": "0x3740b0",
+      "text": "cw_priv_wlan_rssi_orient_parse"
+    },
+    {
+      "offset": "0x3740d0",
+      "text": "cw_priv_wlan_rssi_orient_create"
+    },
+    {
+      "offset": "0x3743c0",
+      "text": "cw_priv_ap_web_account_parse"
+    },
+    {
+      "offset": "0x3743e0",
+      "text": "cw_priv_ap_web_account_assemble"
+    },
+    {
+      "offset": "0x374400",
+      "text": "cw_priv_ap_web_account_create"
+    },
+    {
+      "offset": "0x3745a0",
+      "text": "cw_priv_sta_assoc_req_new_parse"
+    },
+    {
+      "offset": "0x3745c0",
+      "text": "cw_priv_sta_assoc_req_new_assemble"
+    },
+    {
+      "offset": "0x3745e4",
+      "text": "cw_priv_sta_assoc_req_new_create"
+    },
+    {
+      "offset": "0x3748a0",
+      "text": "cw_priv_sta_bind_info_parse"
+    },
+    {
+      "offset": "0x3748bc",
+      "text": "cw_priv_sta_bind_info_create"
+    },
+    {
+      "offset": "0x3749c0",
+      "text": "cw_priv_sniffing_control_parse"
+    },
+    {
+      "offset": "0x3749e0",
+      "text": "cw_priv_sniffing_control_create"
+    },
+    {
+      "offset": "0x374b14",
+      "text": "cw_priv_ap_switch_link_parse"
+    },
+    {
+      "offset": "0x374b34",
+      "text": "cw_priv_ap_switch_link_create"
+    },
+    {
+      "offset": "0x374c30",
+      "text": "cw_priv_sta_ip_list_parse"
+    },
+    {
+      "offset": "0x374c4c",
+      "text": "cw_priv_sta_ip_list_assemble"
+    },
+    {
+      "offset": "0x374c6c",
+      "text": "cw_priv_sta_ip_list_create"
+    },
+    {
+      "offset": "0x374f3c",
+      "text": "[CW_ERROR]%32s():%4d failed to set capwap header"
+    },
+    {
+      "offset": "0x374f70",
+      "text": "[CW_ERROR]%32s():%4d failed to set capwap control header"
+    },
+    {
+      "offset": "0x37590c",
+      "text": "[CW_WARNING]%32s():%4d failed to handle capwap message"
+    },
+    {
+      "offset": "0x3759d9",
+      "text": "bn`capwap_ac_session_handle"
+    },
+    {
+      "offset": "0x375a54",
+      "text": "capwap_ac_discovery_handle"
+    },
+    {
+      "offset": "0x375d48",
+      "text": "capwap_ac_session_hash_obj"
+    },
+    {
+      "offset": "0x375d64",
+      "text": "capwap_ac_session_hash_key"
+    },
+    {
+      "offset": "0x375d80",
+      "text": "capwap_ac_session_hash_cmp"
+    },
+    {
+      "offset": "0x375d9c",
+      "text": "capwap_ac_session_hash_create"
+    },
+    {
+      "offset": "0x375dd4",
+      "text": "capwap_ac_session_create"
+    },
+    {
+      "offset": "0x375efc",
+      "text": "[CW_ERROR]%32s():%4d parsed capwap dtls header failed."
+    },
+    {
+      "offset": "0x376130",
+      "text": "cw_fsm_ac_dtls_teardown"
+    },
+    {
+      "offset": "0x3762a0",
+      "text": "cw_fsm_ac_configure"
+    },
+    {
+      "offset": "0x3762b4",
+      "text": "cw_fsm_ac_configure_recv_pkt_check"
+    },
+    {
+      "offset": "0x3762d8",
+      "text": "cw_fsm_ac_configure_recv_pkt"
+    },
+    {
+      "offset": "0x376450",
+      "text": "cw_fsm_ac_image_data"
+    },
+    {
+      "offset": "0x376468",
+      "text": "cw_fsm_ac_image_data_finished_notify"
+    },
+    {
+      "offset": "0x376490",
+      "text": "cw_fsm_ac_image_data_recv_pkt_check"
+    },
+    {
+      "offset": "0x3764b4",
+      "text": "cw_fsm_ac_image_data_recv_pkt"
+    },
+    {
+      "offset": "0x376630",
+      "text": "cw_fsm_ac_data_check"
+    },
+    {
+      "offset": "0x376648",
+      "text": "cw_fsm_ac_data_check_recv_pkt_check"
+    },
+    {
+      "offset": "0x37666c",
+      "text": "cw_fsm_ac_data_check_recv_pkt"
+    },
+    {
+      "offset": "0x376730",
+      "text": "cw_fsm_ac_run"
+    },
+    {
+      "offset": "0x376740",
+      "text": "cw_fsm_ac_run_recv_pkt_check"
+    },
+    {
+      "offset": "0x376760",
+      "text": "cw_fsm_ac_run_send_pkt"
+    },
+    {
+      "offset": "0x376778",
+      "text": "cw_fsm_ac_run_send_pkt_check"
+    },
+    {
+      "offset": "0x376798",
+      "text": "cw_fsm_ac_run_recv_pkt"
+    },
+    {
+      "offset": "0x3767b0",
+      "text": "cw_fsm_ac_dtls_setup"
+    },
+    {
+      "offset": "0x376820",
+      "text": "cw_fsm_ac_reset"
+    },
+    {
+      "offset": "0x376830",
+      "text": "cw_fsm_ac_reset_send_pkt"
+    },
+    {
+      "offset": "0x37684c",
+      "text": "cw_fsm_ac_reset_send_pkt_check"
+    },
+    {
+      "offset": "0x37686c",
+      "text": "cw_fsm_ac_reset_recv_pkt_check"
+    },
+    {
+      "offset": "0x37688c",
+      "text": "cw_fsm_ac_reset_recv_pkt"
+    },
+    {
+      "offset": "0x3768b0",
+      "text": "cw_fsm_ac_idle"
+    },
+    {
+      "offset": "0x3769d0",
+      "text": "cw_fsm_ac_join_finish"
+    },
+    {
+      "offset": "0x3769e8",
+      "text": "cw_fsm_ac_join_finish_recv_pkt_check"
+    },
+    {
+      "offset": "0x376a10",
+      "text": "cw_fsm_ac_join_finish_recv_pkt"
+    },
+    {
+      "offset": "0x37d55c",
+      "text": "<wserv>[error]%s(): %d  -> capwap_packet_assemble() fail!"
+    },
+    {
+      "offset": "0x388cc8",
+      "text": "_apdb_get_json_data"
+    },
+    {
+      "offset": "0x388cdc",
+      "text": "_apdb_load_json_db"
+    },
+    {
+      "offset": "0x38b13c",
+      "text": "[APDB_ERROR]%s()/line %d : register callback to listen join-req capwap message event failed."
+    },
+    {
+      "offset": "0x38b19c",
+      "text": "[APDB_ERROR]%s()/line %d : register callback to listen discover-req capwap message event failed."
+    },
+    {
+      "offset": "0x391f74",
+      "text": "[RDMNGR_DEBUG]%s()/%d enter rdmngr_capwap_callback_join_req_listen"
+    },
+    {
+      "offset": "0x392514",
+      "text": "[RDMNGR_ERROR]%s()/%d rdmngr capwap_packet_assemble() failed."
+    },
+    {
+      "offset": "0x393afc",
+      "text": "[RDMNGR_DEBUG]%s()/%d rdmngr_capwap_callback_wtp_event_request_listen() done."
+    },
+    {
+      "offset": "0x393edc",
+      "text": "[RDMNGR_ERROR]%s()/%d rdmngr_capwap_callback_rdmngr_init() failed."
+    },
+    {
+      "offset": "0x394074",
+      "text": "rdmngr_capwap_callback_wtp_event_request_listen"
+    },
+    {
+      "offset": "0x3940a4",
+      "text": "rdmngr_capwap_callback_join_req_listen"
+    },
+    {
+      "offset": "0x3940cc",
+      "text": "rdmngr_capwap_callback_rdmngr_init"
+    },
+    {
+      "offset": "0x39af68",
+      "text": "<wsta>[error]%s(): %d  -> capwap_packet_assemble failed"
+    },
+    {
+      "offset": "0x3a5bc8",
+      "text": "[APUPD_DEBUG]%32s() %05d: apupd_capwap_callback_join_request_listen"
+    },
+    {
+      "offset": "0x3a7860",
+      "text": "[APUPD_ERROR]%32s() %05d: register callbakc to capwap failed."
+    },
+    {
+      "offset": "0x3a7be8",
+      "text": "apupd_capwap_callback_config_update_response_listen"
+    },
+    {
+      "offset": "0x3a7c1c",
+      "text": "apupd_capwap_callback_image_response_listen"
+    },
+    {
+      "offset": "0x3a7c48",
+      "text": "apupd_capwap_callback_join_request_listen"
+    },
+    {
+      "offset": "0x3a7c74",
+      "text": "apupd_capwap_callback_image_request_listen"
+    },
+    {
+      "offset": "0x3a7ca0",
+      "text": "apupd_capwap_callback_init"
+    },
+    {
+      "offset": "0x3a8920",
+      "text": "[MULTI_LINK_ERROR]%s()/%d register callback to listen disc-req capwap message event failed."
+    },
+    {
+      "offset": "0x3a8980",
+      "text": "[MULTI_LINK_ERROR]%s()/%d register callback to listen wtp-event-req capwap message event failed."
+    },
+    {
+      "offset": "0x3a8fd8",
+      "text": "[ACPDT_ERROR] %32s() %05d: add capwap control ipv4 failed."
+    },
+    {
+      "offset": "0x3a9600",
+      "text": "[ACPDT_ERROR] %32s() %05d: resgister callback to capwap failed."
+    },
+    {
+      "offset": "0x3a96a0",
+      "text": "acpdt_capwap_callback_discovery_reqeust_listen"
+    },
+    {
+      "offset": "0x3a9718",
+      "text": "acpdt_capwap_control_ipv4_add"
+    },
+    {
+      "offset": "0x3a9738",
+      "text": "acpdt_capwap_local_ipv4_add"
+    },
+    {
+      "offset": "0x3a97b0",
+      "text": "acpdt_capwap_callback_join_reqeust_listen"
+    },
+    {
+      "offset": "0x3a9838",
+      "text": "acpdt_capwap_callback_configuration_status_reqeust_listen"
+    },
+    {
+      "offset": "0x3a9874",
+      "text": "acpdt_capwap_callback_init"
+    },
+    {
+      "offset": "0x3adb68",
+      "text": "[STATISTICS_ERROR]%s()/%d capwap_packet_assemble failed"
+    }
+  ]
+}

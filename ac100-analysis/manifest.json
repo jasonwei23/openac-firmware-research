@@ -1,0 +1,50 @@
+{
+  "analysis_date": "2026-12-07",
+  "input": {
+    "filename": "TL-AC100 V5.0_1.0.7_Build_260208_Rel.50128n.bin",
+    "size": 13033984,
+    "sha256": "7a05d71316f6ae3deda105415efea5680b90534ae1b529a2def5c221b6020793"
+  },
+  "kernel": {
+    "header_offset": "0x30800",
+    "data_offset": "0x30840",
+    "data_size": 2187374,
+    "header_crc32_valid": true,
+    "data_crc32_valid": true,
+    "compression": "LZMA",
+    "decompressed_size": 12096512,
+    "version": "4.4.140",
+    "image_timestamp_utc": "2026-02-08T05:55:21Z"
+  },
+  "rootfs": {
+    "offset": "0x270200",
+    "format": "SquashFS 4.0",
+    "compression": "XZ",
+    "bytes_used": 10057536,
+    "block_size": 262144,
+    "directory_entries": 1791,
+    "directories": 224,
+    "regular_files": 1272,
+    "symlink_records": 295,
+    "regular_file_bytes": 35085910
+  },
+  "core": {
+    "path": "/usr/sbin/uac",
+    "size": 4033592,
+    "elf": "ELF32 MIPS big endian",
+    "section_header_table_present": false
+  },
+  "private_handler_family_count": 125,
+  "validation_limits": [
+    "Static analysis only; no firmware executable was run.",
+    "DTLS runtime settings and AP trust requirements are not yet established.",
+    "Private handler string names do not establish numeric TLV IDs or wire layouts.",
+    "No independent controller or physical AP compatibility has been tested.",
+    "AP model database exists but has not been decrypted."
+  ],
+  "extractor_validation": {
+    "repeat_extraction": "passed",
+    "regular_files_sha256_compared": 1272,
+    "inventory_equal": true
+  }
+}
