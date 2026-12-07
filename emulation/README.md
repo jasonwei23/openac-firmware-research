@@ -6,6 +6,8 @@
 
 ## 已实际观察
 
+可复核的元数据摘要见 [local-observation.json](local-observation.json)，明确标注为本地执行结果。
+
 使用用户提供的、与 manifest 相符的两份镜像，已重新提取出 AC 1791 / AP 1293 项。
 AP 的 94 个描述对象重新解析后与仓库 JSON 完全一致，AC/AP 的直接依赖候选全部找到。
 在本地 Docker + Debian Bookworm 的 QEMU 7.2 中：

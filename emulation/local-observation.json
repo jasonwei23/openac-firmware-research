@@ -1,0 +1,110 @@
+{
+  "date": "2026-12-07",
+  "execution": "Local Cloud Docker experiments, not GitHub Actions",
+  "firmware_sha256": {
+    "ac": "7a05d71316f6ae3deda105415efea5680b90534ae1b529a2def5c221b6020793",
+    "ap": "1da564e60eb3402a3e9cd5f67515c7de00890448a5373dc77fae9302e49ec92a"
+  },
+  "binary_patches": [],
+  "hardware_stubs": [],
+  "experiments": [
+    {
+      "name": "baseline_90_seconds",
+      "processes": {
+        "ac": {
+          "seconds": 90,
+          "qemu_version": "qemu-mips version 7.2.22 (Debian 1:7.2+dfsg-7+deb12u18+b3)",
+          "parent_returncode": -7,
+          "parent_signal": "SIGBUS",
+          "live_vendor_processes_at_deadline": 0,
+          "trace_bytes": {
+            "saved": 32546,
+            "discarded": 0
+          },
+          "missing_vendor_devices": []
+        },
+        "ap": {
+          "seconds": 90,
+          "qemu_version": "qemu-arm version 7.2.22 (Debian 1:7.2+dfsg-7+deb12u18+b3)",
+          "parent_returncode": 0,
+          "parent_signal": null,
+          "live_vendor_processes_at_deadline": 1,
+          "trace_bytes": {
+            "saved": 33554432,
+            "discarded": 123710410
+          },
+          "missing_vendor_devices": [
+            "/dev/slp_flash_chrdev",
+            "/dev/slp_gpio_chrdev"
+          ]
+        }
+      },
+      "packet_stage": "no_capwap_packets",
+      "unique_capwap_datagrams": 0
+    },
+    {
+      "name": "validated_network_15_seconds",
+      "processes": {
+        "ac": {
+          "seconds": 15,
+          "qemu_version": "qemu-mips version 7.2.22 (Debian 1:7.2+dfsg-7+deb12u18+b3)",
+          "parent_returncode": -7,
+          "parent_signal": "SIGBUS",
+          "live_vendor_processes_at_deadline": 0,
+          "trace_bytes": {
+            "saved": 32546,
+            "discarded": 0
+          },
+          "missing_vendor_devices": [],
+          "network_preflight": {
+            "success": true,
+            "source": "native harness, not vendor firmware",
+            "port": 11546
+          }
+        },
+        "ap": {
+          "seconds": 15,
+          "qemu_version": "qemu-arm version 7.2.22 (Debian 1:7.2+dfsg-7+deb12u18+b3)",
+          "parent_returncode": 0,
+          "parent_signal": null,
+          "live_vendor_processes_at_deadline": 1,
+          "trace_bytes": {
+            "saved": 27423672,
+            "discarded": 0
+          },
+          "missing_vendor_devices": [
+            "/dev/slp_flash_chrdev",
+            "/dev/slp_gpio_chrdev"
+          ],
+          "network_preflight": {
+            "success": true,
+            "source": "native harness, not vendor firmware",
+            "port": 11546
+          }
+        }
+      },
+      "packet_stage": "no_capwap_packets",
+      "unique_capwap_datagrams": 0
+    }
+  ],
+  "ac_gdb": {
+    "separate_probe": true,
+    "elf_virtual_pc": "0x005763a4",
+    "instruction": "sw t8,16(s0)",
+    "signal": "SIGBUS",
+    "guest_fault_address": "0x3f21d092"
+  },
+  "ac_guard_head_probe": {
+    "seconds": 8,
+    "guest_environment": {
+      "MCHK_OVERFLOW_PROTECT_TYPE": "HEAD"
+    },
+    "parent_returncode": -7
+  },
+  "limits": [
+    "No vendor-to-vendor CAPWAP exchange observed.",
+    "No completed DTLS handshake or WLAN application verified.",
+    "AP parent exit is daemonization, not proof of protocol readiness.",
+    "Raw traces and packet files remain private."
+  ]
+}
