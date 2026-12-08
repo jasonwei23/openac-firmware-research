@@ -34,6 +34,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - name: Install GnuTLS for the DTLS interop test
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends gnutls-bin
       - name: Test all offline tools and protocol vectors
         run: python -W error run_tests.py
       - name: Compile Python sources

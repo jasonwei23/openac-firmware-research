@@ -181,6 +181,11 @@ Synthetic ELF, SquashFS and protocol vectors cover truncation, bad lengths,
 path traversal, directory loops, fragment and sparse files, both byte orders,
 capability extensions and secret redaction.
 
+`tests/test_interop_dtls.py` goes further: it starts the AC as a real process
+and drives the whole conversation with `gnutls-cli` over DTLS 1.0, asserting
+the four responses and the WLAN push. It skips when that binary is missing, so
+the suite still passes locally; CI installs `gnutls-bin` on Linux and runs it.
+
 Passing tests mean the tools match the recorded layouts and their boundaries.
 They do not prove the vendor firmware or a radio link works. Test counts inside
 the early reports, `test-results.txt` and `protocol_shapes.json` are snapshots;
@@ -212,7 +217,10 @@ treated as interoperability.
 
 ## Next steps
 
-- Connect a real AP and confirm it applies the pushed WLAN.
+- Connect a real AP and confirm it applies the pushed WLAN. The vendor `/bin/dms`
+  cannot run in public CI: it needs the firmware, which is never committed and
+  whose draft-release assets are still missing, so CI stops at an independent
+  DTLS peer rather than a simulated AP.
 - Verify the authType/encAlg enumerations and WLAN extension type 192.
 - Collect vendor-side captures, DTLS parameters and before/after configuration.
 - Once the control plane is complete, connect it to the Windows backend and the
