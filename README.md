@@ -142,6 +142,22 @@ python3 ap5100-analysis/deep/static_audit.py --help
 从未发布草稿 Release 读取镜像，在内部网络启动原厂程序、保存私有抓包和私有实验摘要。
 该实验默认必须观察到双向 Discovery 才通过，缺输入、程序崩溃或没有互发均不能视为兼容验证通过。
 
+## DTLS 试验实现（未接入）
+
+`openac_research/aes.py`、`crypto.py`、`dtls.py` 是纯标准库的 DTLS 1.0 试验实现，
+**不参与上面的 AC 运行时**，也尚未与任何真实对端完成握手。
+
+已用 LibreSSL 3.3.6 的 `openssl s_client -dtls1` 验证：
+
+- ClientHello 解析正常，ServerHello / Certificate / ServerHelloDone 被对端接受（对端读取了证书）；
+- RSA PKCS#1 v1.5 解出预主密钥，派生的密钥能把对端 Finished 记录解成合法的握手消息；
+- Finished `verify_data` 双向一致，等于验证了 TLS 1.0 PRF、master secret 与握手转录；
+- AES 有 FIPS-197 三组密钥长度与 NIST SP 800-38A CBC 向量，见 `tests/test_dtls.py`。
+
+**未完成**：记录层 MAC 目前与对端不一致，连接无法进入 established，因此不要把这一层
+当作可互通实现。下一步需用已知私钥解密一次真实 DTLS 1.0 会话以确定 MAC 输入，再接入
+`ac_service`。
+
 ## 后续工作
 
 - 用真实 AP 验证 `python3 -m openac_research.ac`：AP 应接受 Discovery Response 并开始 DTLS。
