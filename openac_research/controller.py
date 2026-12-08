@@ -160,6 +160,20 @@ class Controller:
                     + ac_name_element(self.ac_name))
         return capwap.encode_control(capwap.MSG_JOIN_RESPONSE, sequence, elements)
 
+    def _change_state_response(self, sequence):
+        """Change State Event Response (type 12) with the vendor length quirk.
+
+        CWParseChangeStateEventResponseMessage (0xa72b4) requires message type
+        12, an echoed sequence number and a declared element length of exactly
+        3, with no elements behind it. The vendor AC reaches that by writing
+        element_bytes + 3, which is why an empty block is encoded as 3 and not
+        as 0. The datagram is therefore the header plus the control header and
+        nothing else.
+        """
+        return (capwap.encode_header()
+                + struct.pack('!IBHB', capwap.MSG_CHANGE_STATE_RESPONSE,
+                              sequence, 3, 0))
+
     def _config_status_response(self, sequence):
         """Configuration Status Response (type 6) shaped for this AP.
 
@@ -213,8 +227,7 @@ class Controller:
             return self._config_status_response(sequence)
         if msg_type == capwap.MSG_CHANGE_STATE_REQUEST:
             record['state'] = STATE_RUN
-            return capwap.encode_control(capwap.MSG_CHANGE_STATE_RESPONSE, sequence,
-                                         result_code_element(RESULT_SUCCESS))
+            return self._change_state_response(sequence)
         if msg_type == capwap.MSG_WTP_EVENT_REQUEST:
             return capwap.encode_control(capwap.MSG_WTP_EVENT_RESPONSE, sequence,
                                          result_code_element(RESULT_SUCCESS))

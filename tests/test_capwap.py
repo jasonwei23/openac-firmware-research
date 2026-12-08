@@ -191,6 +191,16 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual([etype for etype, _ in message['elements']], [23])
         self.assertNotIn(33, [etype for etype, _ in message['elements']])
 
+    def test_change_state_response_declares_length_three_and_no_elements(self):
+        # CWParseChangeStateEventResponseMessage requires len-3 == 0, so the
+        # response is a bare header whose length field is 3.
+        controller = Controller()
+        reply = controller.handle(capwap.encode_control(capwap.MSG_CHANGE_STATE_REQUEST, 5),
+                                  PEER, trusted=True)
+        self.assertEqual(reply.hex(), '0010000000000000' '0000000c' '05' '0003' '00')
+        self.assertEqual(len(reply), 16)
+        self.assertEqual(controller.peer(PEER)['state'], 'run')
+
     def test_clear_text_control_other_than_discovery_is_dropped(self):
         controller = Controller()
         for msg_type in (capwap.MSG_JOIN_REQUEST, capwap.MSG_CONFIG_STATUS_REQUEST,
@@ -207,10 +217,16 @@ class ControllerTests(unittest.TestCase):
                  (capwap.MSG_CONFIG_STATUS_REQUEST, capwap.MSG_CONFIG_STATUS_RESPONSE, 'configured'),
                  (capwap.MSG_CHANGE_STATE_REQUEST, capwap.MSG_CHANGE_STATE_RESPONSE, 'run')]
         for index, (request, response, state) in enumerate(steps, start=1):
-            message = capwap.decode_control(controller.handle(
-                capwap.encode_control(request, index), PEER))
-            self.assertEqual(message['msg_type'], response)
-            self.assertEqual(message['sequence'], index)
+            reply = controller.handle(capwap.encode_control(request, index), PEER)
+            if response == capwap.MSG_CHANGE_STATE_RESPONSE:
+                # Declares element length 3 with no elements, so it cannot be
+                # decoded as a normal element block; see the dedicated test.
+                self.assertEqual(reply.hex(),
+                                 '0010000000000000' '0000000c' '%02x' '0003' '00' % index)
+            else:
+                message = capwap.decode_control(reply)
+                self.assertEqual(message['msg_type'], response)
+                self.assertEqual(message['sequence'], index)
             self.assertEqual(controller.peer(PEER)['state'], state)
         echo = capwap.decode_control(controller.handle(
             capwap.encode_control(capwap.MSG_ECHO_REQUEST, 9), PEER))

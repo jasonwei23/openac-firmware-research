@@ -43,6 +43,7 @@ inferred:
 | Private descriptor objects | 94 objects, 92 registered by the inspected initialiser. This does not mean 94 usable features |
 | Join Response content | the AP parser reads Result Code (33), AC Descriptor (1) and AC Name (4), skips Session ID (35), and requires message type 4 |
 | Control header length | the vendor AC stores the element length as `length + 3` and the AP subtracts 3 again; an RFC-shaped length parses identically |
+| Change State Response | requires message type 12 and a declared element length of exactly 3 with nothing behind it, which pins the vendor convention `element_bytes + 3` |
 | Configure Response content | `CWParseConfigureResponseMessage` accepts only element types 2, 3, 12, 16, 23, 32, 37 and 40 and raises on anything else, so Result Code (33) is rejected even though RFC 5415 requires it. Binding types 1024..2047 are claimed earlier by `CWBindingCheckType` |
 
 ## Offline tools
@@ -202,7 +203,6 @@ treated as interoperability.
 
 ## Next steps
 
-- Drive Change State until the AP reaches the Run state.
 - Push a WLAN through Configuration Update and confirm it is applied.
 - Verify the authType/encAlg enumerations and WLAN extension type 192.
 - Collect vendor-side captures, DTLS parameters and before/after configuration.
