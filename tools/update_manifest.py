@@ -15,7 +15,7 @@ def main():
         str(file.relative_to(root)).replace('\\', '/'): hashlib.sha256(file.read_bytes()).hexdigest()
         for file in sorted((root / 'openac_research').glob('*.py'))
     }
-    manifest['tooling_revision'] = 'offline-tools-ci-1'
+    manifest['tooling_revision'] = 'offline-tools-ci-2'
     path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 

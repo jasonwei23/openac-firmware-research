@@ -1,0 +1,87 @@
+"""UDP service that answers AP Discovery requests with a real AC identity.
+
+Only the clear text Discovery exchange is serviced (RFC 5415 4.1). A datagram
+carrying the CAPWAP DTLS header is reported and left unanswered: finishing the
+Join requires a DTLS server, and no TLS implementation is bundled here.
+
+Events never include datagram payloads, so captures stay private.
+"""
+import socket
+import time
+
+from . import capwap
+
+MAX_DATAGRAM = 65535
+
+
+def describe(peer):
+    return '%s:%d' % (peer[0], peer[1])
+
+
+def handle_datagram(controller, send, data, peer):
+    """Process one datagram; `send(reply)` delivers a reply if owed."""
+    address = describe(peer)
+    try:
+        kind = capwap.classify(data)
+    except ValueError as exc:
+        return dict(peer=address, bytes=len(data), event='ignored', reason=str(exc))
+    if kind == 'dtls':
+        return dict(peer=address, bytes=len(data), event='dtls',
+                    record_bytes=max(len(data) - len(capwap.DTLS_HEADER), 0),
+                    reason='DTLS channel needs a TLS backend; not implemented')
+    try:
+        message = capwap.decode_control(data)
+        reply = controller.handle(data, peer)
+    except ValueError as exc:
+        return dict(peer=address, bytes=len(data), event='malformed', reason=str(exc))
+    if reply is None:
+        return dict(peer=address, bytes=len(data), event='dropped',
+                    message=message['message'],
+                    reason='clear text control other than Discovery is dropped')
+    send(reply)
+    return dict(peer=address, bytes=len(data), event='replied',
+                message=message['message'], reply_bytes=len(reply),
+                state=controller.peer(peer)['state'])
+
+
+def serve(controller, bind='0.0.0.0', port=capwap.CONTROL_PORT, seconds=None,
+          max_datagrams=None, stop_after_reply=False, on_event=None, sock=None):
+    """Serve until a limit is reached; return the recorded events.
+
+    A caller-owned `sock` is not closed here, which lets tests drive a bound
+    socket directly.
+    """
+    owned = sock is None
+    if owned:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((bind, port))
+        except OSError:
+            sock.close()
+            raise
+    deadline = None if seconds is None else time.monotonic() + seconds
+    events = []
+    previous_timeout = sock.gettimeout()
+    sock.settimeout(0.2)
+    try:
+        while True:
+            if seconds is not None and time.monotonic() >= deadline:
+                break
+            if max_datagrams is not None and len(events) >= max_datagrams:
+                break
+            try:
+                data, peer = sock.recvfrom(MAX_DATAGRAM)
+            except socket.timeout:
+                continue
+            event = handle_datagram(controller, lambda reply: sock.sendto(reply, peer), data, peer)
+            events.append(event)
+            if on_event is not None:
+                on_event(event)
+            if stop_after_reply and event['event'] == 'replied':
+                break
+    finally:
+        sock.settimeout(previous_timeout)
+        if owned:
+            sock.close()
+    return events

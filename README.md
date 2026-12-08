@@ -2,7 +2,7 @@
 
 面向现有 TP-LINK AP 的开源软件控制器研究资料，当前分析对象为 **TL-AC100 V5** 与 **TL-7AP5100HC-PoE/DC 易展版 V1**。
 
-当前仓库保存固件结构分析、CAPWAP 私有元素映射、DTLS/WLAN 配置分析、离线工具与隔离 QEMU 实验。**提供原厂控制面隔离实验流程；互发、DTLS 和 WLAN 生效需逐轮实验验证。**
+当前仓库保存固件结构分析、CAPWAP 私有元素映射、DTLS/WLAN 配置分析、离线工具、可运行的 AC Discovery 控制面与隔离 QEMU 实验。**明文 Discovery 应答已实现并可运行；Join/Configure/DTLS 与 WLAN 生效需逐轮实验验证。**
 
 ## 阅读顺序
 
@@ -22,7 +22,7 @@
 | 项目 | 静态结果 | 验证边界 |
 | --- | --- | --- |
 | 私有消息描述对象 | 94 个，其中 92 个由检查的初始化函数注册 | 不等于 94 项实机功能 |
-| DTLS | CyaSSL 客户端方法默认值指向 DTLS 1.0；报文前缀 `01 00 00 00` | 未观察实际协商版本与密码套件 |
+| DTLS | CyaSSL 客户端方法默认值指向 DTLS 1.0；`01 00 00 00` 前缀即 RFC 5415 4.2 的 CAPWAP DTLS 头 | 未观察实际协商版本与密码套件 |
 | SSID 新增 | 元素 1024 配合私有安全类型 9/99，已定位应用路径 | 未进行真实设备测试 |
 | 私有类型 30 | AP 接收方向逐项删除 `(Radio ID, SSID)` | 不能当作新增 SSID 模板 |
 | 安全选项 | PSK、企业认证、WPA3-SAE 分支 | 部分枚举和扩展字段仍未命名 |
@@ -42,6 +42,7 @@
 | 射频 | 两个独立能力位选择的 16/20/22/26 字节布局，保留未知枚举名称 |
 | 固件提取 | SHA-256 白名单、XZ SquashFS、基本/扩展文件与目录、碎片和稀疏块；特殊文件仅记录 |
 | ELF 分析 | ARM 小端 / MIPS 大端 ELF32 元数据、直接依赖检查、AP 私有描述对象静态分析 |
+| 控制面 | CAPWAP 头、控制头、消息元素编解码；AC 状态机；UDP 5246 Discovery 应答与配置下发构造 |
 
 离线解码一个完整元素 37，输出 JSON：
 
@@ -75,6 +76,34 @@ assert encode_security(99, fields, secret=b'abc') == payload
 新增 WLAN 的 key 使用独立的 `key=` 参数，安全配置使用 `secret=`；默认均为空，
 与已记录长度不符会拒绝编码。编码器仅产生离线字节，不发送配置。
 
+## 控制面运行时
+
+`openac_research/capwap.py`、`controller.py`、`ac_service.py` 与 `ac.py` 把上述编码器
+接成可运行的 AC。它不再只是编解码库：
+
+```bash
+python3 -m openac_research.ac --bind 0.0.0.0 --ac-name OpenAC --control-ipv4 192.0.2.1
+```
+
+每收到一个数据报就输出一行 JSON（对端、报文名、序号、状态、回复字节数），
+不含负载、密钥或原厂配置。`--once` 处理第一个应答后退出，`--seconds` 限时运行。
+
+范围必须按 RFC 5415 4.1 理解：
+
+- **Discovery 已实现。** Discovery Request/Response 是 UDP 5246 上的明文报文，
+  AC 会回 AC Name 和可选的 CAPWAP Control IPv4 Address（元素 5、10），序号按请求回显。
+- **其余控制报文必须走 DTLS。** 明文接收方必须丢弃非 Discovery 报文，因此默认不响应
+  Join / Configuration。`--allow-plaintext-control` 只用于回环与模拟器实验。
+- **DTLS 未实现。** 仓库不绑定第三方 TLS 库；带 `01 00 00 00`（CAPWAP DTLS 头）的
+  数据报会被识别并记为该事件，不会应答，也不会误当成明文 CAPWAP 解析。
+- 因此“AP 收到合法 Discovery Response”是可验证的里程碑，而 Join、Configure、
+  WLAN 生效仍要以真实握手与抓包为准。
+
+`Controller.configuration_update()` / `wlan_elements()` 按元素 37 的已记录嵌套结构
+（`12345678 | vendor_type | private_type | length`）构造下发布局，元素 1024 与 9/99
+分别来自 `wlan.py` 的编码器；测试使用独立十六进制向量，不以往返自证。
+静态证据只覆盖一次请求一个 WLAN，多个 WLAN 需显式传 `allow_batch=True`。
+
 ## 运行离线测试与 CI
 
 需要 Python 3.9+，不需要第三方 Python 包：
@@ -83,7 +112,7 @@ assert encode_security(99, fields, secret=b'abc') == payload
 python3 -W error run_tests.py
 ```
 
-统一入口运行原有 15 个测试和 `tests/` 中新增的协议、CLI、固件提取、ELF 与资料一致性测试，
+统一入口运行原有 15 个测试和 `tests/` 中新增的协议、控制面、CLI、固件提取、ELF 与资料一致性测试，
 任何测试目录未发现用例都会失败。GitHub Actions 在 push、PR 和手动触发时运行
 Ubuntu / Windows × Python 3.9 / 3.12 / 3.14 六种组合，无需固件或第三方 Python 包。
 人工构造的 ELF / SquashFS / 协议向量覆盖截断、错误长度、路径穿越、目录循环、
@@ -113,10 +142,12 @@ python3 ap5100-analysis/deep/static_audit.py --help
 
 ## 后续工作
 
+- 用真实 AP 验证 `python3 -m openac_research.ac`：AP 应接受 Discovery Response 并开始 DTLS。
+- 取得一次真实 ClientHello 后补 DTLS 服务端（需要 TLS 后端或自实现握手），再接 Join。
 - 核对安全选项 authType/encAlg 枚举和 WLAN 扩展类型 192。
 - 在隔离 Linux 环境重宿主原厂 `uac`、`dms`，记录依赖替身与补丁。
 - 获得原厂双方 PCAP、DTLS 参数、配置前后差异。
-- 在有证据的基础上完善 Windows 后端与 Web 控制界面。
+- Join/Configure 打通后，把控制面接到 Windows 后端与 Web 控制界面。
 
 ## 内容范围与许可
 

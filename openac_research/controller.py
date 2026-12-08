@@ -1,0 +1,206 @@
+"""AC-side CAPWAP control state machine.
+
+This is the part that turns received messages into replies. It is transport
+agnostic: hand it one datagram and it returns the datagram to send back, or
+None when nothing is owed.
+
+Scope, stated plainly:
+
+  * Discovery Request/Response is clear text on UDP 5246 (RFC 5415 4.1) and is
+    implemented here in full.
+  * Every other control message must arrive over the DTLS channel; RFC 5415
+    4.1 requires a clear text receiver to drop it. `allow_plaintext_control`
+    exists for loopback and simulator experiments only.
+  * Configuration Updates are built from the element layouts in
+    ap5100-analysis/deep/protocol_shapes.json, but this module still cannot
+    complete a real Join: that needs the DTLS server, which is not implemented.
+"""
+from . import capwap
+from .vendor_codec import OBSERVED_VENDOR_FIELD, VendorElement, encode_element as encode_vendor
+from .wlan import encode_add_wlan, encode_radio, encode_security
+
+RESULT_SUCCESS = 0
+RESULT_FAILURE = 1
+RESULT_UNRECOGNIZED_REQUEST = 19
+
+STATE_DISCOVERED = 'discovered'
+STATE_JOINED = 'joined'
+STATE_CONFIGURED = 'configured'
+STATE_RUN = 'run'
+
+
+def result_code_element(code):
+    return capwap.encode_element(capwap.EL_RESULT_CODE, int(code).to_bytes(4, 'big'))
+
+
+def ac_name_element(name):
+    if isinstance(name, str):
+        name = name.encode('utf-8')
+    return capwap.encode_element(capwap.EL_AC_NAME, bytes(name))
+
+
+def control_ipv4_element(address):
+    return capwap.encode_element(capwap.EL_CAPWAP_CONTROL_IPV4, bytes(address))
+
+
+def private_element(private_type, payload, vendor_field=OBSERVED_VENDOR_FIELD, vendor_type=0):
+    """Wrap one private payload in the observed element-37 framing."""
+    return encode_vendor(VendorElement(vendor_field, vendor_type, private_type,
+                                       bytes(payload)))
+
+
+def add_wlan_fields(radio_id, wlan_id, ssid=b'', *, capability=0,
+                    key_index_and_status='0000', group_tsc='000000000000',
+                    qos=0, auth_type=0, mac_mode=0, tunnel_mode=0, suppress_ssid=1):
+    """Build the field dict expected by wlan.encode_add_wlan."""
+    fields = dict(radio_id=radio_id, wlan_id=wlan_id, capability=capability,
+                  key_index_and_status=key_index_and_status, group_tsc=group_tsc,
+                  qos=qos, auth_type=auth_type, mac_mode=mac_mode,
+                  tunnel_mode=tunnel_mode, suppress_ssid=suppress_ssid)
+    if isinstance(ssid, str):
+        ssid = ssid.encode('utf-8')
+    fields['ssid_hex'] = bytes(ssid).hex()
+    return fields
+
+
+def add_wlan_element(fields, key=b''):
+    return private_element(1024, encode_add_wlan(fields, key))
+
+
+def psk_security_fields(private_type, radio_id, wlan_id, *, auth_type,
+                        encryption_algorithm, vlan_candidate=1,
+                        key_update_interval=3600, mode=1, header_u16_4=0,
+                        header_u8_6=0, header_u8_7=0):
+    """Fields for security modes 1 (WPA-PSK) and 4 (WPA3-SAE, same shape).
+
+    auth_type and encryption_algorithm have no established enum names in the
+    static evidence, so both must be supplied explicitly rather than guessed.
+    """
+    return dict(radio_id=radio_id, wlan_id=wlan_id, vlan_candidate=vlan_candidate,
+                header_u16_4=header_u16_4, header_u8_6=header_u8_6,
+                header_u8_7=header_u8_7, security_mode=mode, auth_type=auth_type,
+                encryption_algorithm=encryption_algorithm,
+                key_update_interval=key_update_interval)
+
+
+def security_element(private_type, fields, secret=b''):
+    return private_element(private_type, encode_security(private_type, fields, secret))
+
+
+def radio_element(fields, capability_word0=0, capability_word2=0):
+    return private_element(8, encode_radio(fields, capability_word0, capability_word2))
+
+
+class Controller:
+    """One AC identity, one state record per peer address."""
+
+    def __init__(self, ac_name='openac', control_ipv4=None, vendor_field=OBSERVED_VENDOR_FIELD,
+                 vendor_type=0, allow_plaintext_control=False):
+        self.ac_name = ac_name
+        self.control_ipv4 = control_ipv4
+        self.vendor_field = vendor_field
+        self.vendor_type = vendor_type
+        self.allow_plaintext_control = allow_plaintext_control
+        self.peers = {}
+        self.tx_sequence = 0
+
+    def peer(self, peer):
+        return self.peers.setdefault(peer, dict(state='new', requests=0, last_sequence=None))
+
+    def next_sequence(self):
+        self.tx_sequence = (self.tx_sequence + 1) & 0xff
+        return self.tx_sequence
+
+    def _discovery_response(self, sequence):
+        elements = ac_name_element(self.ac_name)
+        if self.control_ipv4 is not None:
+            elements += control_ipv4_element(self.control_ipv4)
+        return capwap.encode_control(capwap.MSG_DISCOVERY_RESPONSE, sequence, elements)
+
+    def handle(self, datagram, peer):
+        """Handle one clear text datagram; return the reply to send, or None.
+
+        Raises ValueError for malformed input. DTLS datagrams must be unwrapped
+        by the caller first; they are rejected here, not silently ignored.
+        """
+        if capwap.classify(datagram) != 'clear':
+            raise ValueError('DTLS datagrams require a DTLS server')
+
+        message = capwap.decode_control(datagram)
+        record = self.peer(peer)
+        record['requests'] += 1
+        record['last_sequence'] = message['sequence']
+        msg_type = message['msg_type']
+
+        if msg_type == capwap.MSG_DISCOVERY_REQUEST:
+            record['state'] = STATE_DISCOVERED
+            return self._discovery_response(message['sequence'])
+
+        if not self.allow_plaintext_control:
+            # RFC 5415 4.1: drop every clear text control message except Discovery.
+            return None
+
+        sequence = message['sequence']
+        if msg_type == capwap.MSG_JOIN_REQUEST:
+            record['state'] = STATE_JOINED
+            return capwap.encode_control(capwap.MSG_JOIN_RESPONSE, sequence,
+                                         result_code_element(RESULT_SUCCESS))
+        if msg_type == capwap.MSG_CONFIG_STATUS_REQUEST:
+            record['state'] = STATE_CONFIGURED
+            return capwap.encode_control(capwap.MSG_CONFIG_STATUS_RESPONSE, sequence,
+                                         result_code_element(RESULT_SUCCESS))
+        if msg_type == capwap.MSG_CHANGE_STATE_REQUEST:
+            record['state'] = STATE_RUN
+            return capwap.encode_control(capwap.MSG_CHANGE_STATE_RESPONSE, sequence,
+                                         result_code_element(RESULT_SUCCESS))
+        if msg_type == capwap.MSG_WTP_EVENT_REQUEST:
+            return capwap.encode_control(capwap.MSG_WTP_EVENT_RESPONSE, sequence,
+                                         result_code_element(RESULT_SUCCESS))
+        if msg_type == capwap.MSG_ECHO_REQUEST:
+            return capwap.encode_control(capwap.MSG_ECHO_RESPONSE, sequence)
+        if msg_type == capwap.MSG_RESET_REQUEST:
+            return capwap.encode_control(capwap.MSG_RESET_RESPONSE, sequence,
+                                         result_code_element(RESULT_SUCCESS))
+        if msg_type == capwap.MSG_IMAGE_DATA_REQUEST:
+            return capwap.encode_control(capwap.MSG_IMAGE_DATA_RESPONSE, sequence,
+                                         result_code_element(RESULT_SUCCESS))
+        if msg_type % 2 == 1:
+            return capwap.encode_control(msg_type + 1, sequence,
+                                         result_code_element(RESULT_UNRECOGNIZED_REQUEST))
+        return None
+
+    # --- AC-initiated configuration -------------------------------------
+
+    def configuration_update(self, elements, sequence=None):
+        """Wrap a message element block in a Configuration Update Request."""
+        block = b''.join(bytes(element) for element in elements)
+        if sequence is None:
+            sequence = self.next_sequence()
+        return capwap.encode_control(capwap.MSG_CONFIG_UPDATE_REQUEST, sequence, block)
+
+    def wlan_elements(self, wlans, radio=None, allow_batch=False):
+        """Build the element block for a WLAN push.
+
+        Each entry accepts radio_id, wlan_id, ssid, capability, key,
+        suppress_ssid and an optional security dict with private_type,
+        fields and secret. The static evidence only shows one WLAN per
+        request, so several entries require allow_batch=True.
+        """
+        wlans = list(wlans)
+        if len(wlans) > 1 and not allow_batch:
+            raise ValueError('One WLAN per request; batching is not verified')
+        elements = []
+        if radio is not None:
+            elements.append(radio_element(**radio))
+        for wlan in wlans:
+            fields = add_wlan_fields(
+                wlan.get('radio_id', 1), wlan['wlan_id'], wlan.get('ssid', b''),
+                capability=wlan.get('capability', 0),
+                suppress_ssid=wlan.get('suppress_ssid', 1))
+            elements.append(add_wlan_element(fields, wlan.get('key', b'')))
+            security = wlan.get('security')
+            if security:
+                elements.append(security_element(security['private_type'],
+                                                 security['fields'],
+                                                 security.get('secret', b'')))
+        return elements

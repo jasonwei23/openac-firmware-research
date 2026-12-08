@@ -1,0 +1,286 @@
+import pathlib
+import socket
+import struct
+import subprocess
+import sys
+import unittest
+
+from openac_research import capwap
+from openac_research.ac_service import handle_datagram, serve
+from openac_research.controller import (Controller, add_wlan_element, add_wlan_fields,
+                                        ac_name_element, psk_security_fields,
+                                        security_element)
+from openac_research.vendor_codec import decode_element
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+PEER = ('192.0.2.10', 5246)
+
+
+def discovery_request(sequence=1, discovery_type=0):
+    return (bytes.fromhex('0010000000000000')
+            + struct.pack('!IBHB', capwap.MSG_DISCOVERY_REQUEST, sequence, 5, 0)
+            + struct.pack('!HHB', capwap.EL_DISCOVERY_TYPE, 1, discovery_type))
+
+
+class HeaderTests(unittest.TestCase):
+    def test_fixed_header_matches_explicit_vector(self):
+        self.assertEqual(capwap.encode_header(), bytes.fromhex('0010 0000 0000 0000'))
+        self.assertEqual(capwap.decode_header(bytes.fromhex('0010 0000 0000 0000')),
+                         dict(version=0, payload_type=0, hlen=2, header_bytes=8, rid=0,
+                              wbid=0, t=0, f=0, l=0, w=0, m=0, k=0, flags=0,
+                              fragment_id=0, fragment_offset=0))
+
+    def test_all_header_fields_roundtrip_with_explicit_value(self):
+        # hlen 3 because the M bit announces a four-byte Radio MAC header,
+        # which the caller appends after the fixed eight bytes.
+        raw = capwap.encode_header(rid=17, wbid=1, t=1, f=1, l=0, w=0, m=1, k=0,
+                                   flags=5, fragment_id=0x1234, fragment_offset=0x1abc,
+                                   hlen=3) + bytes.fromhex('aabbccdd')
+        self.assertEqual(raw.hex(), '001c43951234d5e0aabbccdd')
+        fields = capwap.decode_header(raw)
+        self.assertEqual((fields['rid'], fields['wbid'], fields['t'], fields['m']),
+                         (17, 1, 1, 1))
+        self.assertEqual((fields['fragment_id'], fields['fragment_offset']), (0x1234, 0x1abc))
+        self.assertEqual(fields['header_bytes'], 12)
+
+    def test_header_rejects_out_of_range_and_short_fields(self):
+        for keyword, value in [('rid', 32), ('wbid', 32), ('hlen', 1), ('hlen', 32),
+                               ('fragment_offset', 0x2000), ('fragment_id', 65536),
+                               ('flags', 8), ('t', 2)]:
+            with self.subTest(keyword=keyword), self.assertRaises(ValueError):
+                capwap.encode_header(**{keyword: value})
+        for raw in (bytes(7), bytes.fromhex('0010 0000 0000 0000')[:7],
+                    bytes.fromhex('0008 0000 0000 0000')):
+            with self.assertRaises(ValueError):
+                capwap.decode_header(raw)
+
+    def test_optional_headers_and_element_lengths_are_bounded(self):
+        with self.assertRaises(ValueError):
+            capwap.encode_header(m=1)
+        with self.assertRaises(ValueError):
+            capwap.encode_header(w=1)
+        self.assertEqual(len(capwap.encode_header(m=1, hlen=3)), 8)
+        hdr = capwap.decode_header(capwap.encode_header(m=1, hlen=3) + bytes(4))
+        self.assertEqual((hdr['m'], hdr['hlen'], hdr['header_bytes']), (1, 3, 12))
+        with self.assertRaises(ValueError):
+            capwap.encode_element(1, b'x' * 65536)
+        with self.assertRaises(ValueError):
+            capwap.encode_element(65536, b'')
+        with self.assertRaises(ValueError):
+            capwap.encode_element(1, 'not bytes')
+
+    def test_dtls_prefixed_bits_are_the_rfc_header_not_a_vendor_field(self):
+        self.assertEqual(capwap.DTLS_HEADER, bytes.fromhex('01000000'))
+        self.assertEqual(capwap.wrap_dtls(b'\x16\xfe\xff\x00'), bytes.fromhex('01000000') + b'\x16\xfe\xff\x00')
+        self.assertEqual(capwap.unwrap_dtls(bytes.fromhex('01000000') + b'\x16\xfe\xff'), b'\x16\xfe\xff')
+        self.assertEqual(capwap.classify(bytes.fromhex('01000000') + b'\x16'), 'dtls')
+        self.assertEqual(capwap.classify(bytes.fromhex('00100000000000000000000100')), 'clear')
+        # An empty datagram, an unknown payload type and a future version are
+        # all unusable; a two-byte DTLS datagram still classifies from its head.
+        for bad in (b'', bytes.fromhex('02'), bytes.fromhex('11')):
+            with self.assertRaises(ValueError):
+                capwap.classify(bad)
+        with self.assertRaises(ValueError):
+            capwap.unwrap_dtls(bytes.fromhex('00000000'))
+        with self.assertRaises(ValueError):
+            capwap.unwrap_dtls(b'\x01')
+
+
+class ControlMessageTests(unittest.TestCase):
+    def test_discovery_request_vector_parses(self):
+        message = capwap.decode_control(discovery_request(sequence=0x2a))
+        self.assertEqual(message['message'], 'Discovery Request')
+        self.assertEqual(message['sequence'], 0x2a)
+        self.assertEqual(message['header']['header_bytes'], 8)
+        self.assertEqual(message['elements'], [(capwap.EL_DISCOVERY_TYPE, b'\x00')])
+        self.assertEqual(message['trailing_bytes'], 0)
+
+    def test_trailing_bytes_are_strict_by_default(self):
+        raw = discovery_request() + b'\x00\x00'
+        with self.assertRaises(ValueError):
+            capwap.decode_control(raw)
+        self.assertEqual(capwap.decode_control(raw, strict=False)['trailing_bytes'], 2)
+
+    def test_truncations_and_element_overruns_are_rejected(self):
+        raw = discovery_request()
+        for length in range(len(raw)):
+            with self.subTest(length=length), self.assertRaises(ValueError):
+                capwap.decode_control(raw[:length])
+        overrun = (bytes.fromhex('0010000000000000')
+                   + struct.pack('!IBHB', capwap.MSG_DISCOVERY_REQUEST, 1, 4, 0)
+                   + struct.pack('!HH', capwap.EL_DISCOVERY_TYPE, 5))
+        with self.assertRaises(ValueError):
+            capwap.decode_control(overrun)
+
+    def test_dtls_datagram_is_not_parsed_as_control(self):
+        with self.assertRaises(ValueError):
+            capwap.decode_control(capwap.wrap_dtls(bytes.fromhex('16feff00')))
+
+
+class ControllerTests(unittest.TestCase):
+    def test_discovery_response_matches_explicit_vector(self):
+        controller = Controller(ac_name='openac')
+        reply = controller.handle(discovery_request(sequence=7), PEER)
+        self.assertEqual(reply.hex(),
+                         '0010000000000000' '00000002' '07' '000a' '00'
+                         '0005' '0006' '6f70656e6163')
+        self.assertEqual(controller.peer(PEER)['state'], 'discovered')
+
+    def test_control_ipv4_is_advertised_when_configured(self):
+        controller = Controller(ac_name='x', control_ipv4=b'\xc0\x00\x02\x01')
+        message = capwap.decode_control(controller.handle(discovery_request(), PEER))
+        types = [element_type for element_type, _ in message['elements']]
+        self.assertEqual(types, [capwap.EL_AC_NAME, capwap.EL_CAPWAP_CONTROL_IPV4])
+
+    def test_clear_text_control_other_than_discovery_is_dropped(self):
+        controller = Controller()
+        for msg_type in (capwap.MSG_JOIN_REQUEST, capwap.MSG_CONFIG_STATUS_REQUEST,
+                         capwap.MSG_ECHO_REQUEST):
+            raw = capwap.encode_control(msg_type, 1)
+            with self.subTest(msg_type=msg_type):
+                self.assertIsNone(controller.handle(raw, PEER))
+        self.assertEqual(controller.peer(PEER)['requests'], 3)
+
+    def test_lab_mode_runs_the_full_plaintext_state_machine(self):
+        controller = Controller(allow_plaintext_control=True)
+        steps = [(capwap.MSG_DISCOVERY_REQUEST, capwap.MSG_DISCOVERY_RESPONSE, 'discovered'),
+                 (capwap.MSG_JOIN_REQUEST, capwap.MSG_JOIN_RESPONSE, 'joined'),
+                 (capwap.MSG_CONFIG_STATUS_REQUEST, capwap.MSG_CONFIG_STATUS_RESPONSE, 'configured'),
+                 (capwap.MSG_CHANGE_STATE_REQUEST, capwap.MSG_CHANGE_STATE_RESPONSE, 'run')]
+        for index, (request, response, state) in enumerate(steps, start=1):
+            message = capwap.decode_control(controller.handle(
+                capwap.encode_control(request, index), PEER))
+            self.assertEqual(message['msg_type'], response)
+            self.assertEqual(message['sequence'], index)
+            self.assertEqual(controller.peer(PEER)['state'], state)
+        echo = capwap.decode_control(controller.handle(
+            capwap.encode_control(capwap.MSG_ECHO_REQUEST, 9), PEER))
+        self.assertEqual((echo['msg_type'], echo['sequence'], echo['elements']),
+                         (capwap.MSG_ECHO_RESPONSE, 9, []))
+
+    def test_unknown_odd_request_gets_unrecognized_result_code(self):
+        controller = Controller(allow_plaintext_control=True)
+        message = capwap.decode_control(
+            controller.handle(capwap.encode_control(101, 3), PEER))
+        self.assertEqual(message['msg_type'], 102)
+        self.assertEqual(message['elements'],
+                         [(capwap.EL_RESULT_CODE, struct.pack('!I', 19))])
+        self.assertIsNone(controller.handle(capwap.encode_control(102, 3), PEER))
+
+    def test_controller_refuses_dtls_datagrams(self):
+        controller = Controller()
+        with self.assertRaises(ValueError):
+            controller.handle(capwap.wrap_dtls(b'\x16\xfe\xff'), PEER)
+
+
+class ConfigurationUpdateTests(unittest.TestCase):
+    def elements(self):
+        fields = add_wlan_fields(1, 2, b'Test')
+        security = psk_security_fields(99, 1, 2, auth_type=2, encryption_algorithm=2,
+                                       vlan_candidate=100, header_u8_6=1)
+        return [add_wlan_element(fields, b'abc'), security_element(99, security, b'abc')]
+
+    def test_element_37_wrapping_matches_static_evidence(self):
+        wlan, security = self.elements()
+        self.assertEqual(wlan.hex(),
+                         '00250024' '12345678' '0000' '0400' '001a'
+                         '0102000000000003616263' '000000000000' '0000000001' '54657374')
+        self.assertEqual(security.hex(),
+                         '0025001e' '12345678' '0000' '0063' '0014'
+                         '01020064' '0000' '01' '00' '01' '02' '02' '00000e10' '0003' '616263')
+        self.assertEqual(decode_element(wlan).private_type, 1024)
+        self.assertEqual(decode_element(security).private_type, 99)
+
+    def test_configuration_update_frame_matches_explicit_vector(self):
+        raw = Controller(ac_name='openac').configuration_update(self.elements())
+        self.assertEqual(raw.hex(),
+                         '0010000000000000' '00000007' '01' '004a' '00'
+                         + self.elements()[0].hex() + self.elements()[1].hex())
+        message = capwap.decode_control(raw)
+        self.assertEqual(message['message'], 'Configuration Update Request')
+        self.assertEqual([len(body) for _, body in message['elements']], [36, 30])
+        self.assertEqual(sum(4 + len(body) for _, body in message['elements']), 74)
+
+    def test_wlan_builder_bounds_and_unestablished_shapes(self):
+        controller = Controller()
+        with self.assertRaises(ValueError):
+            controller.wlan_elements([dict(wlan_id=1, ssid='x' * 33)])
+        with self.assertRaises(ValueError):
+            controller.wlan_elements([dict(wlan_id=1, ssid=b'x', radio_id=256)])
+        unestablished = psk_security_fields(99, 1, 1, auth_type=1,
+                                           encryption_algorithm=1, mode=3)
+        with self.assertRaises(ValueError):
+            controller.wlan_elements([dict(wlan_id=1, ssid=b'x',
+                                           security=dict(private_type=99,
+                                                         fields=unestablished))])
+
+    def test_batching_requires_an_explicit_opt_in(self):
+        controller = Controller()
+        wlans = [dict(wlan_id=1, ssid=b'a'), dict(wlan_id=2, ssid=b'b')]
+        with self.assertRaises(ValueError):
+            controller.wlan_elements(wlans)
+        self.assertEqual(len(controller.wlan_elements(wlans, allow_batch=True)), 2)
+
+
+class ServiceTests(unittest.TestCase):
+    def test_handle_datagram_reports_dtls_without_replying(self):
+        sent = []
+        event = handle_datagram(Controller(), sent.append,
+                                capwap.wrap_dtls(bytes.fromhex('16feff00')), PEER)
+        self.assertEqual(event['event'], 'dtls')
+        self.assertEqual(event['record_bytes'], 4)
+        self.assertEqual(sent, [])
+        self.assertNotIn('payload', event)
+
+    def test_handle_datagram_reports_malformed_without_leaking_input(self):
+        sent = []
+        event = handle_datagram(Controller(), sent.append, b'NotCAPWAPsecret', PEER)
+        self.assertEqual(event['event'], 'ignored')
+        self.assertNotIn('NotCAPWAPsecret', repr(event))
+        self.assertEqual(sent, [])
+
+    def test_loopback_discovery_gets_a_response_from_the_socket(self):
+        server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            server.bind(('127.0.0.1', 0))
+            server.settimeout(2.0)
+            client.settimeout(2.0)
+            client.sendto(discovery_request(sequence=4), server.getsockname())
+            events = serve(Controller(ac_name='openac'), sock=server, max_datagrams=1)
+            self.assertEqual([event['event'] for event in events], ['replied'])
+            self.assertEqual(events[0]['message'], 'Discovery Request')
+            reply, _ = client.recvfrom(4096)
+            message = capwap.decode_control(reply)
+            self.assertEqual(message['message'], 'Discovery Response')
+            self.assertEqual(message['sequence'], 4)
+            self.assertEqual(message['elements'], [(capwap.EL_AC_NAME, b'openac')])
+        finally:
+            server.close()
+            client.close()
+
+    def test_unknown_peer_second_datagram_reuses_session(self):
+        controller = Controller()
+        sent = []
+        for _ in range(2):
+            handle_datagram(controller, sent.append, discovery_request(), PEER)
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(controller.peer(PEER)['requests'], 2)
+
+
+class CommandLineTests(unittest.TestCase):
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, '-m', 'openac_research.ac', *args],
+                              cwd=ROOT, capture_output=True, text=True)
+
+    def test_help_lists_the_runtime_and_its_limit(self):
+        result = self.run_cli('--help')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Discovery', result.stdout)
+
+    def test_invalid_address_and_port_are_rejected_without_traceback(self):
+        for args in [('--control-ipv4', '1.2.3.999'), ('--control-ipv4', '1.2.3'),
+                     ('--port', 'not-a-number')]:
+            result = self.run_cli(*args)
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn('Traceback', result.stderr)

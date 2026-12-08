@@ -1,0 +1,67 @@
+"""Run a CAPWAP AC that answers AP Discovery on UDP 5246.
+
+    python3 -m openac_research.ac --ac-name OpenAC --seconds 60
+
+Every received datagram is reported as one JSON line. Payloads and keys are
+never printed. Join and Configuration need the DTLS channel, which this tool
+does not implement; DTLS datagrams are reported instead of being answered.
+"""
+import argparse
+import json
+import sys
+
+from . import capwap
+from .ac_service import serve
+from .controller import Controller
+
+
+def ipv4(text):
+    parts = text.split('.')
+    if len(parts) != 4:
+        raise argparse.ArgumentTypeError('Expected a dotted IPv4 address')
+    try:
+        raw = bytes(int(part, 10) for part in parts)
+    except ValueError:
+        raise argparse.ArgumentTypeError('Expected a dotted IPv4 address') from None
+    if any(part > 255 for part in raw):
+        raise argparse.ArgumentTypeError('IPv4 octet outside 0..255')
+    return raw
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--bind', default='0.0.0.0', help='Local address (default 0.0.0.0)')
+    parser.add_argument('--port', type=int, default=capwap.CONTROL_PORT,
+                        help='UDP control port (default 5246)')
+    parser.add_argument('--ac-name', default='OpenAC', help='AC Name element value')
+    parser.add_argument('--control-ipv4', type=ipv4,
+                        help='Advertise this CAPWAP Control IPv4 Address in Discovery Response')
+    parser.add_argument('--seconds', type=float, help='Stop after this many seconds')
+    parser.add_argument('--once', action='store_true', help='Stop after the first reply')
+    parser.add_argument('--allow-plaintext-control', action='store_true',
+                        help='Lab only: answer Join/Configure outside DTLS')
+    args = parser.parse_args(argv)
+
+    controller = Controller(ac_name=args.ac_name, control_ipv4=args.control_ipv4,
+                            allow_plaintext_control=args.allow_plaintext_control)
+    print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
+          file=sys.stderr)
+    if not args.allow_plaintext_control:
+        print('Join and Configuration require DTLS and are not implemented; '
+              'only Discovery is answered.', file=sys.stderr)
+    try:
+        serve(controller, bind=args.bind, port=args.port, seconds=args.seconds,
+              stop_after_reply=args.once,
+              on_event=lambda event: print(json.dumps(event, sort_keys=True), flush=True))
+    except OSError as exc:
+        print('Cannot listen on %s:%d: %s' % (args.bind, args.port, exc.strerror),
+              file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 0
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
