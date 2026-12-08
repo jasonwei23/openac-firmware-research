@@ -55,6 +55,11 @@ def ac_descriptor_element(stations=0, limit=0, active_wtps=0, max_wtps=0,
     return capwap.encode_element(capwap.EL_AC_DESCRIPTOR, payload)
 
 
+def idle_timeout_element(seconds=300):
+    """Idle Timeout (element 23), u32 seconds. RFC 5415 4.7.8 defaults to 300."""
+    return capwap.encode_element(23, struct.pack('!I', seconds))
+
+
 def control_ipv4_element(address):
     return capwap.encode_element(capwap.EL_CAPWAP_CONTROL_IPV4, bytes(address))
 
@@ -155,6 +160,19 @@ class Controller:
                     + ac_name_element(self.ac_name))
         return capwap.encode_control(capwap.MSG_JOIN_RESPONSE, sequence, elements)
 
+    def _config_status_response(self, sequence):
+        """Configuration Status Response (type 6) shaped for this AP.
+
+        CWParseConfigureResponseMessage (0xa6600) raises on any element type
+        outside {2,3,12,16,23,32,37,40}, and CWBindingCheckType (0xb8864) only
+        claims 1024..2047. Result Code (33) is therefore rejected here, even
+        though RFC 5415 makes it mandatory, so the response carries Idle
+        Timeout instead. An empty element block also breaks the parser: it
+        subtracts 3 from the length and would then read past the buffer.
+        """
+        return capwap.encode_control(capwap.MSG_CONFIG_STATUS_RESPONSE, sequence,
+                                     idle_timeout_element())
+
     def _discovery_response(self, sequence):
         # Order follows what the AP parses: descriptor, name, then control address.
         elements = ac_descriptor_element() + ac_name_element(self.ac_name)
@@ -192,8 +210,7 @@ class Controller:
             return self._join_response(sequence)
         if msg_type == capwap.MSG_CONFIG_STATUS_REQUEST:
             record['state'] = STATE_CONFIGURED
-            return capwap.encode_control(capwap.MSG_CONFIG_STATUS_RESPONSE, sequence,
-                                         result_code_element(RESULT_SUCCESS))
+            return self._config_status_response(sequence)
         if msg_type == capwap.MSG_CHANGE_STATE_REQUEST:
             record['state'] = STATE_RUN
             return capwap.encode_control(capwap.MSG_CHANGE_STATE_RESPONSE, sequence,

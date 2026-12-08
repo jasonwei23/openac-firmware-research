@@ -178,6 +178,19 @@ class ControllerTests(unittest.TestCase):
             with self.subTest(sequence=sequence):
                 self.assertEqual(message['sequence'], sequence)
 
+    def test_config_status_response_omits_result_code(self):
+        # The AP raises on any element outside {2,3,12,16,23,32,37,40}, so the
+        # mandatory RFC Result Code is replaced by Idle Timeout here.
+        controller = Controller()
+        reply = controller.handle(capwap.encode_control(capwap.MSG_CONFIG_STATUS_REQUEST, 2),
+                                  PEER, trusted=True)
+        self.assertEqual(reply.hex(),
+                         '0010000000000000' '00000006' '02' '0008' '00'
+                         '0017' '0004' '0000012c')
+        message = capwap.decode_control(reply)
+        self.assertEqual([etype for etype, _ in message['elements']], [23])
+        self.assertNotIn(33, [etype for etype, _ in message['elements']])
+
     def test_clear_text_control_other_than_discovery_is_dropped(self):
         controller = Controller()
         for msg_type in (capwap.MSG_JOIN_REQUEST, capwap.MSG_CONFIG_STATUS_REQUEST,
