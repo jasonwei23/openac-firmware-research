@@ -6,6 +6,46 @@ Lengths are checked more strictly than in the vendor parser.
 """
 import struct
 
+# Security option values of the TL-AC100 v5.0 web UI (software 1.0.7 Build
+# 260208). They were read from the WLAN service editor on a live controller and
+# are the only recorded meaning for the `security_mode` numbers the AP decodes
+# in private 9/99.
+SECURITY_OPEN = 0
+SECURITY_WPA_PSK = 1
+SECURITY_WPA_ENTERPRISE = 2
+SECURITY_WPA3_SAE = 4
+
+# `auth_type`, as offered for the personal (1) and enterprise (2) rows above.
+AUTH_WPA = 1
+AUTH_WPA2 = 2
+AUTH_AUTO = 3
+
+# `encryption_algorithm`, as offered for every secured row.
+ENC_AUTO = 0
+ENC_TKIP = 1
+ENC_AES = 2
+
+SECURITY_MODE_NAMES = {
+    SECURITY_OPEN: 'off',
+    SECURITY_WPA_PSK: 'WPA-PSK/WPA2-PSK',
+    SECURITY_WPA_ENTERPRISE: 'WPA/WPA2',
+    SECURITY_WPA3_SAE: 'WPA2-PSK/WPA3-SAE',
+}
+AUTH_TYPE_NAMES = {AUTH_WPA: 'WPA', AUTH_WPA2: 'WPA2', AUTH_AUTO: 'auto'}
+ENCRYPTION_ALGORITHM_NAMES = {ENC_AUTO: 'auto', ENC_TKIP: 'TKIP', ENC_AES: 'AES'}
+
+
+def security_names(mode, auth_type=None, encryption_algorithm=None):
+    """Name the AC100 values of one security block.
+
+    An unrecorded number is returned as None instead of a guess. These names
+    come from the controller's own configuration model; whether the controller
+    copies the same numbers into private 9/99 unchanged is still untested.
+    """
+    return dict(security_mode=SECURITY_MODE_NAMES.get(mode),
+                auth_type=AUTH_TYPE_NAMES.get(auth_type),
+                encryption_algorithm=ENCRYPTION_ALGORITHM_NAMES.get(encryption_algorithm))
+
 
 def _number(value, bits):
     if type(value) is not int or not 0 <= value < 1 << bits:

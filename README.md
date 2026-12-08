@@ -9,8 +9,12 @@ map, DTLS/WLAN configuration analysis, offline codecs, a runnable AC control
 plane, and an isolated QEMU laboratory.
 
 **Status:** the AC answers the whole control-plane conversation over DTLS 1.0
-and pushes a WLAN once the AP reports Run. Whether the AP applies that WLAN is
-the one thing still unverified; it needs real hardware.
+and pushes a WLAN once the AP reports Run. A real AP has now been driven from
+this repository: it accepts only a vendor-shaped Discovery Response, then opens
+DTLS 1.0 and closes it with `close_notify` before any Join, in both flight
+layouts that were tried. Whether the AP applies a pushed WLAN is still
+unverified; the blocking point is now known and is written down in
+[the hardware session](ac100-analysis/hardware_interop.md).
 
 ## Reading order
 
@@ -18,11 +22,12 @@ the one thing still unverified; it needs real hardware.
 1. [Latest DTLS, WLAN and emulation analysis](ap5100-analysis/deep/DTLS_WLAN_Static_Analysis.txt)
 2. [AP/AC protocol comparison](ap5100-analysis/AP_AC_Analysis.txt)
 3. [AC100 initial analysis](ac100-analysis/analysis.txt)
-4. [AC300 element registry and private codecs](ac300-analysis/analysis.md) —
+4. [AC100 hardware session: real Discovery, real DTLS, where it stops](ac100-analysis/hardware_interop.md)
+5. [AC300 element registry and private codecs](ac300-analysis/analysis.md) —
    [221 element types](ac300-analysis/element_map.csv) / [JSON](ac300-analysis/element_map.json)
-5. [94 AP private descriptor objects](ap5100-analysis/ap_protocol_map.csv) / [JSON](ap5100-analysis/ap_protocol_map.json)
-6. [Protocol layouts and open fields](ap5100-analysis/deep/protocol_shapes.json)
-7. [Static constants and dependency checks](ap5100-analysis/deep/static_evidence.json)
+6. [94 AP private descriptor objects](ap5100-analysis/ap_protocol_map.csv) / [JSON](ap5100-analysis/ap_protocol_map.json)
+7. [Protocol layouts and open fields](ap5100-analysis/deep/protocol_shapes.json)
+8. [Static constants and dependency checks](ap5100-analysis/deep/static_evidence.json)
 
 Earlier reports keep the evidence boundary of their stage; prefer
 `ap5100-analysis/deep/` for current conclusions. The third-party AC100 V6
@@ -44,7 +49,7 @@ inferred:
 | DTLS default version | `libcyassl` `CyaDTLSv1_client_method` returns `0xfffe` from `0x9aa0`, i.e. the DTLS 1.0 bytes `FE FF` |
 | Private descriptor objects | 94 objects, 92 registered by the inspected initialiser. This does not mean 94 usable features |
 | Join Response content | the AP parser reads Result Code (33), AC Descriptor (1) and AC Name (4), skips Session ID (35), and requires message type 4 |
-| Control header length | the vendor AC stores the element length as `length + 3` and the AP subtracts 3 again; an RFC-shaped length parses identically |
+| Control header length | the vendor AC stores the element length as `length + 3` and the AP subtracts 3 again; an RFC-shaped length parses identically. Captured on hardware: a TL-7AP5100HC Discovery Request declares 488 for 485 element bytes, so the WTP uses the same convention |
 | Change State Response | requires message type 12 and a declared element length of exactly 3 with nothing behind it, which pins the vendor convention `element_bytes + 3` |
 | Configure Response content | `CWParseConfigureResponseMessage` accepts only element types 2, 3, 12, 16, 23, 32, 37 and 40 and raises on anything else, so Result Code (33) is rejected even though RFC 5415 requires it. Binding types 1024..2047 are claimed earlier by `CWBindingCheckType` |
 
@@ -126,6 +131,26 @@ through `key=` and a security block through `secret=`; both default to empty,
 and a length that disagrees with the recorded fields is rejected. The encoders
 only produce bytes offline; they never send configuration.
 
+### Security enumerations
+
+`openac_research/wlan.py` now carries the numbers the **TL-AC100 v5.0** web UI
+(software 1.0.7 Build 260208) offers in its WLAN service editor, read from a
+live controller rather than inferred:
+
+| Field | Values |
+| --- | --- |
+| security option | `0` off, `1` WPA-PSK/WPA2-PSK, `2` WPA/WPA2 (802.1X), `4` WPA2-PSK/WPA3-SAE |
+| authType | `1` WPA, `2` WPA2, `3` auto |
+| encAlg | `0` auto, `1` TKIP, `2` AES |
+
+The security option numbering matches the `security_mode` byte the AP decodes
+out of private 9/99. The same controller holds a working entry
+(`IOTWifi`: option 1, authType 3, encAlg 2), which is why `--auth-type 3` and
+`--enc-alg 2` are now the defaults for a pushed PSK network.
+`wlan.security_names()` maps a block to these names and leaves any other number
+unnamed. This is controller-side evidence: it does not yet show that the
+controller forwards these numbers into the CAPWAP elements unchanged.
+
 ## Control plane runtime
 
 `openac_research/capwap.py`, `controller.py`, `ac_service.py` and `ac.py` turn
@@ -144,6 +169,9 @@ The split follows RFC 5415 4.1:
 - **Discovery is clear text.** The AC answers a Discovery Request on UDP 5246
   with AC Descriptor and AC Name (elements 1 and 4) plus an optional CAPWAP
   Control IPv4 Address (element 10), echoing the request sequence number.
+  `--discovery-template FILE` replaces that answer with a recorded vendor
+  Discovery Response, patching only the sequence number: a real TL-7AP5100HC
+  ignores the RFC-shaped answer and only starts DTLS after the vendor bytes.
 - **Everything else belongs inside DTLS.** A clear text receiver has to drop
   every non-Discovery message, so Join and Configuration are ignored on the
   plain channel. `--allow-plaintext-control` exists for loopback and simulator
@@ -151,11 +179,17 @@ The split follows RFC 5415 4.1:
 - **DTLS datagrams** are recognised by the `01 00 00 00` CAPWAP DTLS header,
   decrypted, and their CAPWAP messages handled as trusted. They are never
   parsed as clear text.
+- **One handshake flight leaves in one datagram.** `OPENAC_DTLS_TRACE=1` prints
+  the offered cipher suites, the flight sizes and any alert bytes to stderr;
+  that is how the hardware session showed the AP answering `01 00`
+  (`close_notify`) after our flight.
 
 Passing `--ssid` and `--psk` makes the AC push one WLAN as soon as a peer
 reaches the Run state; `--vlan`, `--wlan-id`, `--radio-id`, `--auth-type` and
-`--enc-alg` tune it. The authType and encAlg meanings are unverified, so they
-are explicit options rather than treated as known enum names.
+`--enc-alg` tune it. The authType and encAlg numbers are the ones the TL-AC100
+web UI exposes for the same fields (see below), but whether the controller
+copies them into private 9/99 unchanged is still untested, so they stay
+explicit options instead of being inferred from a mode name.
 
 A DTLS record may carry several CAPWAP messages back to back, so decrypted
 payloads are split with `capwap.split_control_messages()` before they reach
@@ -259,13 +293,22 @@ treated as interoperability.
 
 ## Next steps
 
-- Connect a real AP and confirm it applies the pushed WLAN. The vendor `/bin/dms`
-  cannot run in public CI: it needs the firmware, which is never committed and
-  whose draft-release assets are still missing, so CI stops at an independent
-  DTLS peer rather than a simulated AP.
-- Verify the authType/encAlg enumerations. Type 192's span is settled but the
-  list it carries is not; deriving `cw_priv_config_extension_parse` and the
-  `wsrv_enable_para` variant dispatch (type 148) is the next static step.
+- Connect a real AP and confirm it applies the pushed WLAN. A first session did
+  that much and stopped one step earlier: the AP accepts a replayed vendor
+  Discovery Response, opens DTLS 1.0, and closes it with `close_notify` before
+  Join, in both flight layouts
+  ([details](ac100-analysis/hardware_interop.md)). The next step is to give the
+  controller the vendor AC's DTLS identity, extracted from the AC rootfs, and to
+  read how `/bin/dms` loads its trust store. The vendor `/bin/dms` cannot run in
+  public CI: it needs the firmware, which is never committed and whose
+  draft-release assets are still missing, so CI stops at an independent DTLS
+  peer rather than a simulated AP.
+- Verify the remaining authType/encAlg question on the wire. The AC100 web UI
+  numbers are now recorded, and the AC holds a working entry that uses option 1
+  with authType 3 and encAlg 2, but the UCI-to-CAPWAP copy is still unproven.
+  Type 192's span is settled while the list it carries is not; deriving
+  `cw_priv_config_extension_parse` and the `wsrv_enable_para` variant dispatch
+  (type 148) is the next static step.
 - Collect vendor-side captures, DTLS parameters and before/after configuration.
 - Once the control plane is complete, connect it to the Windows backend and the
   web interface.

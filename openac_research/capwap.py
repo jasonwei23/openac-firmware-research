@@ -85,6 +85,14 @@ _CONTROL_HEADER = struct.Struct('!IBHB')
 _ELEMENT_HEADER = struct.Struct('!HH')
 DTLS_HEADER = b'\x01\x00\x00\x00'
 
+# The vendor control header stores the element length as `element_bytes + 3`
+# where RFC 5415 4.2 asks for the element bytes alone. Both sides use it: the
+# AC reaches a declared length of 3 for the empty Change State Response, and a
+# captured TL-7AP5100HC Discovery Request declares 488 for 485 element bytes.
+# A receiver that trusts the field reads three bytes past the datagram, so the
+# difference is accepted only when it is exactly this constant.
+VENDOR_LENGTH_SKEW = 3
+
 
 def _uint(value, bits, name):
     if type(value) is not int or not 0 <= value < 1 << bits:
@@ -219,15 +227,22 @@ def decode_elements(block):
     return elements
 
 
-def encode_control(msg_type, sequence, elements=b'', flags=0, **header_fields):
-    """Encode one CAPWAP control message: header, control header, elements."""
+def encode_control(msg_type, sequence, elements=b'', flags=0, vendor_length=False,
+                   **header_fields):
+    """Encode one CAPWAP control message: header, control header, elements.
+
+    `vendor_length` declares the element length as `len(elements) + 3`, the
+    convention both vendor sides use; the RFC value is the default so offline
+    vectors keep their exact shape.
+    """
     elements = bytes(elements)
     if len(elements) > 0xffff:
         raise ValueError('Message element block exceeds the 16-bit length')
+    declared = len(elements) + (VENDOR_LENGTH_SKEW if vendor_length else 0)
     return (encode_header(**header_fields)
             + _CONTROL_HEADER.pack(_uint(msg_type, 32, 'message type'),
                                    _uint(sequence, 8, 'sequence number'),
-                                   len(elements), _uint(flags, 8, 'flags'))
+                                   declared, _uint(flags, 8, 'flags'))
             + elements)
 
 
@@ -247,17 +262,22 @@ def decode_control(datagram, strict=True):
         raise ValueError('Truncated CAPWAP control header')
     msg_type, sequence, element_length, flags = _CONTROL_HEADER.unpack_from(datagram, start)
     body = datagram[start + _CONTROL_HEADER.size:]
-    if len(body) < element_length:
+    if element_length == len(body) + VENDOR_LENGTH_SKEW:
+        # Vendor framing: the field carries the element bytes plus three.
+        scope = len(body)
+    elif element_length <= len(body):
+        scope = element_length
+    else:
         raise ValueError('Truncated message element block')
-    extra = len(body) - element_length
+    extra = len(body) - scope
     if extra and strict:
         raise ValueError('%d unexpected bytes after the message element block' % extra)
-    parsed = decode_elements(body[:element_length])
+    parsed = decode_elements(body[:scope])
     return dict(header=header, msg_type=msg_type, message=message_name(msg_type),
                 sequence=sequence, flags=flags, elements=parsed,
                 element_names=[element_name(kind) for kind, _ in parsed],
                 trailing_bytes=extra,
-                size=start + _CONTROL_HEADER.size + element_length)
+                size=start + _CONTROL_HEADER.size + scope)
 
 
 def split_control_messages(payload):

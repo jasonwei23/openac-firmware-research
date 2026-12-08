@@ -1,3 +1,4 @@
+import struct
 import unittest
 
 from openac_research import aes, capwap, crypto, dtls
@@ -123,6 +124,15 @@ class ClientHelloTests(unittest.TestCase):
         self.assertEqual(parsed['version'], b'\xfe\xff')
         self.assertEqual(parsed['random'], bytes(range(32)))
         self.assertEqual(parsed['cipher_suites'], [0x002f, 0x0035])
+
+    def test_client_hello_extensions_are_parsed_and_bounded(self):
+        body = self.hello(suites=(0x002f,))
+        extension = struct.pack('!HH', 0x000b, 3) + b'\x01\x00\x00'
+        parsed = dtls.parse_client_hello(body + struct.pack('!H', len(extension)) + extension)
+        self.assertEqual(parsed['extensions'], [(0x000b, b'\x01\x00\x00')])
+        self.assertEqual(dtls.parse_client_hello(body)['extensions'], [])
+        with self.assertRaises(ValueError):
+            dtls.parse_client_hello(body + struct.pack('!H', 40) + extension)
 
     def test_short_hello_rejected(self):
         with self.assertRaises(ValueError):

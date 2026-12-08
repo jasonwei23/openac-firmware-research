@@ -10,7 +10,7 @@ Events never include datagram payloads, so captures stay private.
 import socket
 import time
 
-from . import capwap
+from . import capwap, dtls
 
 MAX_DATAGRAM = 65535
 
@@ -27,8 +27,15 @@ def _handle_dtls(controller, send, data, peer, address):
         return dict(peer=address, bytes=len(data), event='malformed', reason=str(exc))
     session = controller.dtls_session(peer)
     replies = session.feed_datagram(record)
-    for reply in replies:
-        send(capwap.wrap_dtls(reply))
+    if replies:
+        # The AP's CyaSSL client advances its DTLS state machine only when a
+        # server flight arrives as one datagram: sent as three separate
+        # datagrams (ServerHello, Certificate, ServerHelloDone), the AP answers
+        # with `01 00` (warning close_notify) and abandons the handshake.
+        # Coalescing matches how CyaSSL's own server writes a flight.
+        datagram = capwap.wrap_dtls(b''.join(replies))
+        dtls.trace('sending', peer=address, bytes=len(datagram), records=len(replies))
+        send(datagram)
     answered = 0
     pending = []
     for payload in list(session.application_data):

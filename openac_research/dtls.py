@@ -30,9 +30,28 @@ import hashlib
 import hmac
 import os
 import struct
+import sys
 
 from . import crypto
 from .aes import Aes, cbc_decrypt, cbc_encrypt
+
+
+def trace(event, **fields):
+    """Print one greppable line when OPENAC_DTLS_TRACE is set.
+
+    Interop debugging needs the offered cipher suites, the handshake message
+    types and the alert level/description. Record contents and keys are never
+    printed, so a trace line is safe to paste into an issue.
+    """
+    if not os.environ.get('OPENAC_DTLS_TRACE'):
+        return
+    parts = []
+    for key in sorted(fields):
+        value = fields[key]
+        if isinstance(value, (bytes, bytearray)):
+            value = value.hex()
+        parts.append('%s=%s' % (key, value))
+    print('dtls-trace %s %s' % (event, ' '.join(parts)), file=sys.stderr, flush=True)
 
 VERSION = b'\xfe\xff'          # DTLS 1.0, what the AP's CyaSSL client speaks
 VERSION_12 = b'\xfe\xfd'       # DTLS 1.2, used only to cross-check the record MAC
@@ -136,9 +155,22 @@ def parse_client_hello(body):
     position += suite_length
     compression_length = body[position]
     compression = list(body[position + 1:position + 1 + compression_length])
+    position += 1 + compression_length
+    extensions = []
+    if position + 2 <= len(body):
+        total = struct.unpack('!H', body[position:position + 2])[0]
+        position += 2
+        end = position + total
+        if end > len(body):
+            raise ValueError('ClientHello extension block overruns the message')
+        while position + 4 <= end:
+            kind, size = struct.unpack('!HH', body[position:position + 4])
+            extensions.append((kind, body[position + 4:position + 4 + size]))
+            position += 4 + size
     session_id = body[34:34 + session_length]
     return dict(version=version, random=client_random, session_id=session_id,
-                cookie=cookie, cipher_suites=suites, compression=compression)
+                cookie=cookie, cipher_suites=suites, compression=compression,
+                extensions=extensions)
 
 
 def prf(version, secret, label, seed, length):
@@ -306,6 +338,7 @@ class DtlsServer:
         if content_type == CONTENT_ALERT:
             self.state = self.STATE_FAILED
             self.alert = ('received', fragment[1] if len(fragment) > 1 else None)
+            trace('alert-received', raw=fragment)
             return []
 
         if content_type == CONTENT_HANDSHAKE:
@@ -402,6 +435,9 @@ class DtlsServer:
         if self.cipher_suite not in hello['cipher_suites']:
             return self._fatal(ValueError('Peer does not offer %s'
                                           % CIPHER_SUITES[self.cipher_suite]['name']))
+        trace('client-hello', version=hello['version'], suites=hello['cipher_suites'],
+              compression=hello['compression'], cookie=hello['cookie'],
+              extensions=hello['extensions'], raw=message['raw'])
 
         self._client_random = hello['random']
         self._session_id = bytes([0])

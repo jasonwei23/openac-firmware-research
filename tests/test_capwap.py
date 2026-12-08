@@ -95,6 +95,55 @@ class ControlMessageTests(unittest.TestCase):
         self.assertEqual(message['elements'], [(capwap.EL_DISCOVERY_TYPE, b'\x00')])
         self.assertEqual(message['trailing_bytes'], 0)
 
+    def test_captured_discovery_request_uses_the_vendor_length_skew(self):
+        # Captured from a TL-7AP5100HC-PoE/DC (software 1.0.18) on a TL-AC100
+        # network: the control header declares 488 for 485 element bytes. The
+        # only change to the bytes is the WTP MAC, replaced with 02:00:00:00:00:01.
+        raw = bytes.fromhex(
+            '0010430000000000000000010201e80000140001020026002a12345678000000'
+            '040f7f1131000100103030303030323030303030303030303100040006020000'
+            '0000010027003402020101000012345678000000040001000012345678000100'
+            '0e00010000001207e903110000a8b812345678000200040012d688002900010e'
+            '041800050100000000041800050200000000002c0001000025000e1234567800'
+            '00000000040001000100250022123456780000001a0018000000000000000000'
+            '00000000000000000000000000000000250107123456780000005100fd010001'
+            '000f7f11310000000000000009011c544c2d3741503531303048432d506f452f'
+            '4443e69893e5b195e78988080101092042353436313043333631423446303836'
+            '453542313346363635434146434437330a0e4345494c494e474d4f554e544150'
+            '0c01010d0100100101072d000b00000102000702020100030200180402000305'
+            '0200180a01011501011001021101021201011304314630300760010e00000102'
+            '0007020201000302001b040200050502001b0601010a0101090101150101072b'
+            '33362c34302c34342c34382c35322c35362c36302c36342c3134392c3135332c'
+            '3135372c3136312c313635100103110103120101130431463030002500171234'
+            '567800000076000d00010010000700020000000001')
+        self.assertEqual(len(raw), 501)
+        message = capwap.decode_control(raw)
+        self.assertEqual((message['msg_type'], message['sequence']), (1, 2))
+        self.assertEqual(len(message['elements']), 11)
+        self.assertEqual(message['elements'][0], (capwap.EL_DISCOVERY_TYPE, b'\x02'))
+        self.assertEqual([kind for kind, _ in message['elements']].count(capwap.EL_VENDOR_PAYLOAD), 4)
+        self.assertEqual(message['trailing_bytes'], 0)
+        # The same bytes declared without the skew parse identically, and a
+        # datagram one byte short of the skew is still rejected.
+        rfc_shaped = raw[:13] + struct.pack('!H', len(raw) - 16) + raw[15:]
+        self.assertEqual(capwap.decode_control(rfc_shaped)['elements'], message['elements'])
+        with self.assertRaises(ValueError):
+            capwap.decode_control(raw[:-1])
+        with self.assertRaises(ValueError):
+            capwap.decode_control(raw + b'\x00')
+
+    def test_vendor_length_encoding_roundtrips(self):
+        block = capwap.encode_element(capwap.EL_AC_NAME, b'OpenAC')
+        raw = capwap.encode_control(capwap.MSG_DISCOVERY_RESPONSE, 1, block, vendor_length=True)
+        self.assertEqual(raw[13:15], struct.pack('!H', len(block) + capwap.VENDOR_LENGTH_SKEW))
+        message = capwap.decode_control(raw)
+        self.assertEqual(message['elements'], [(capwap.EL_AC_NAME, b'OpenAC')])
+        self.assertEqual(message['trailing_bytes'], 0)
+        # An empty block is still declared as 3, exactly as the vendor writes it.
+        empty = capwap.encode_control(capwap.MSG_ECHO_RESPONSE, 1, vendor_length=True)
+        self.assertEqual(empty[13:15], b'\x00\x03')
+        self.assertEqual(capwap.decode_control(empty)['elements'], [])
+
     def test_trailing_bytes_are_strict_by_default(self):
         raw = discovery_request() + b'\x00\x00'
         with self.assertRaises(ValueError):
@@ -142,9 +191,10 @@ class ControllerTests(unittest.TestCase):
     def test_discovery_response_matches_explicit_vector(self):
         controller = Controller(ac_name='openac')
         reply = controller.handle(discovery_request(sequence=7), PEER)
-        # AC Descriptor (1) with clear text data channel policy, then AC Name (4).
+        # AC Descriptor (1) with clear text data channel policy, then AC Name (4);
+        # the declared length is element_bytes + 3, as the vendor writes it.
         self.assertEqual(reply.hex(),
-                         '0010000000000000' '00000002' '07' '001a' '00'
+                         '0010000000000000' '00000002' '07' '001d' '00'
                          '0001' '000c' '00000000' '00000000' '00' '00' '00' '40'
                          '0004' '0006' '6f70656e6163')
         self.assertEqual(controller.peer(PEER)['state'], 'discovered')
@@ -156,6 +206,23 @@ class ControllerTests(unittest.TestCase):
                                   dtls_policy=capwap.DTLS_POLICY_DTLS))
         self.assertEqual(element[0][0], 1)
         self.assertEqual(element[0][1].hex(), '0003' '00c8' '0001' '0010' '02' '04' '00' '20')
+
+    def test_templated_discovery_response_patches_only_the_sequence(self):
+        elements = ac_descriptor_element() + ac_name_element('vendor')
+        template = (capwap.encode_header()
+                    + struct.pack('!IBHB', capwap.MSG_DISCOVERY_RESPONSE, 9,
+                                  len(elements) + capwap.VENDOR_LENGTH_SKEW, 0)
+                    + elements)
+        controller = Controller(discovery_template=template)
+        reply = controller.handle(discovery_request(sequence=0x42), PEER)
+        self.assertEqual(reply, template[:12] + b'\x42' + template[13:])
+        message = capwap.decode_control(reply)
+        self.assertEqual((message['msg_type'], message['sequence']),
+                         (capwap.MSG_DISCOVERY_RESPONSE, 0x42))
+        with self.assertRaises(ValueError):
+            Controller(discovery_template=discovery_request()).handle(discovery_request(), PEER)
+        with self.assertRaises(ValueError):
+            Controller(discovery_template=b'\x00' * 8).handle(discovery_request(), PEER)
 
     def test_control_ipv4_is_advertised_when_configured(self):
         controller = Controller(ac_name='x', control_ipv4=b'\xc0\x00\x02\x01')
@@ -171,7 +238,7 @@ class ControllerTests(unittest.TestCase):
         reply = controller.handle(capwap.encode_control(capwap.MSG_JOIN_REQUEST, 1),
                                   PEER, trusted=True)
         self.assertEqual(reply.hex(),
-                         '0010000000000000' '00000004' '01' '0022' '00'
+                         '0010000000000000' '00000004' '01' '0025' '00'
                          '0021' '0004' '00000000'
                          '0001' '000c' '00000000' '00000000' '00' '00' '00' '40'
                          '0004' '0006' '4f70656e4143')
@@ -194,7 +261,7 @@ class ControllerTests(unittest.TestCase):
         reply = controller.handle(capwap.encode_control(capwap.MSG_CONFIG_STATUS_REQUEST, 2),
                                   PEER, trusted=True)
         self.assertEqual(reply.hex(),
-                         '0010000000000000' '00000006' '02' '0008' '00'
+                         '0010000000000000' '00000006' '02' '000b' '00'
                          '0017' '0004' '0000012c')
         message = capwap.decode_control(reply)
         self.assertEqual([etype for etype, _ in message['elements']], [23])
@@ -278,7 +345,7 @@ class ConfigurationUpdateTests(unittest.TestCase):
     def test_configuration_update_frame_matches_explicit_vector(self):
         raw = Controller(ac_name='openac').configuration_update(self.elements())
         self.assertEqual(raw.hex(),
-                         '0010000000000000' '00000007' '01' '004a' '00'
+                         '0010000000000000' '00000007' '01' '004d' '00'
                          + self.elements()[0].hex() + self.elements()[1].hex())
         message = capwap.decode_control(raw)
         self.assertEqual(message['message'], 'Configuration Update Request')

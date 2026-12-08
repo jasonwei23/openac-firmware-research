@@ -41,15 +41,18 @@ def main(argv=None):
     parser.add_argument('--once', action='store_true', help='Stop after the first reply')
     parser.add_argument('--allow-plaintext-control', action='store_true',
                         help='Lab only: answer Join/Configure outside DTLS')
+    parser.add_argument('--discovery-template',
+                        help='Lab only: answer Discovery with a recorded Discovery Response, '
+                             'patching the sequence number')
     parser.add_argument('--ssid', help='Push this SSID once the AP reaches Run')
     parser.add_argument('--psk', default='', help='WPA passphrase for --ssid')
     parser.add_argument('--vlan', type=int, default=1, help='VLAN candidate (default 1)')
     parser.add_argument('--wlan-id', type=int, default=1, help='WLAN ID (default 1)')
     parser.add_argument('--radio-id', type=int, default=1, help='Radio ID (default 1)')
-    parser.add_argument('--auth-type', type=int, default=2,
-                        help='authType byte; the enum meanings are unverified (default 2)')
+    parser.add_argument('--auth-type', type=int, default=3,
+                        help='authType byte; AC100 UI: 1 WPA, 2 WPA2, 3 auto (default 3)')
     parser.add_argument('--enc-alg', type=int, default=2,
-                        help='encAlg byte; the enum meanings are unverified (default 2)')
+                        help='encAlg byte; AC100 UI: 0 auto, 1 TKIP, 2 AES (default 2)')
     args = parser.parse_args(argv)
 
     wlan_config = []
@@ -62,9 +65,18 @@ def main(argv=None):
                                 ssid=args.ssid.encode('utf-8'), key=b'',
                                 security=dict(private_type=99, fields=security,
                                               secret=args.psk.encode('utf-8'))))
+    template = None
+    if args.discovery_template:
+        try:
+            with open(args.discovery_template, 'rb') as handle:
+                template = handle.read()
+        except OSError as exc:
+            print('Cannot read %s: %s' % (args.discovery_template, exc.strerror),
+                  file=sys.stderr)
+            return 2
     controller = Controller(ac_name=args.ac_name, control_ipv4=args.control_ipv4,
                             allow_plaintext_control=args.allow_plaintext_control,
-                            wlan_config=wlan_config)
+                            wlan_config=wlan_config, discovery_template=template)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)
     if not args.allow_plaintext_control:

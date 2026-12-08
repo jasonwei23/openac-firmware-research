@@ -135,13 +135,15 @@ class Controller:
     """One AC identity, one state record per peer address."""
 
     def __init__(self, ac_name='openac', control_ipv4=None, vendor_field=OBSERVED_VENDOR_FIELD,
-                 vendor_type=0, allow_plaintext_control=False, wlan_config=None):
+                 vendor_type=0, allow_plaintext_control=False, wlan_config=None,
+                 discovery_template=None):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
         self.vendor_type = vendor_type
         self.allow_plaintext_control = allow_plaintext_control
         self.wlan_config = list(wlan_config or [])
+        self.discovery_template = None if discovery_template is None else bytes(discovery_template)
         self.peers = {}
         self.tx_sequence = 0
         self.dtls_key = None
@@ -175,7 +177,8 @@ class Controller:
         elements = (result_code_element(RESULT_SUCCESS)
                     + ac_descriptor_element()
                     + ac_name_element(self.ac_name))
-        return capwap.encode_control(capwap.MSG_JOIN_RESPONSE, sequence, elements)
+        return capwap.encode_control(capwap.MSG_JOIN_RESPONSE, sequence, elements,
+                                     vendor_length=True)
 
     def _change_state_response(self, sequence):
         """Change State Event Response (type 12) with the vendor length quirk.
@@ -189,7 +192,7 @@ class Controller:
         """
         return (capwap.encode_header()
                 + struct.pack('!IBHB', capwap.MSG_CHANGE_STATE_RESPONSE,
-                              sequence, 3, 0))
+                              sequence, capwap.VENDOR_LENGTH_SKEW, 0))
 
     def _config_status_response(self, sequence):
         """Configuration Status Response (type 6) shaped for this AP.
@@ -202,14 +205,32 @@ class Controller:
         subtracts 3 from the length and would then read past the buffer.
         """
         return capwap.encode_control(capwap.MSG_CONFIG_STATUS_RESPONSE, sequence,
-                                     idle_timeout_element())
+                                     idle_timeout_element(), vendor_length=True)
 
     def _discovery_response(self, sequence):
+        if self.discovery_template is not None:
+            return self._templated_discovery_response(sequence)
         # Order follows what the AP parses: descriptor, name, then control address.
         elements = ac_descriptor_element() + ac_name_element(self.ac_name)
         if self.control_ipv4 is not None:
             elements += control_ipv4_element(self.control_ipv4)
-        return capwap.encode_control(capwap.MSG_DISCOVERY_RESPONSE, sequence, elements)
+        return capwap.encode_control(capwap.MSG_DISCOVERY_RESPONSE, sequence, elements,
+                                     vendor_length=True)
+
+    def _templated_discovery_response(self, sequence):
+        """Answer Discovery with recorded vendor bytes, patching only the sequence.
+
+        A real AP may insist on elements this AC does not produce yet, so an
+        experiment can start from the vendor AC's own response and still run
+        our DTLS and state machine behind it. The template is validated as a
+        Discovery Response before it is used.
+        """
+        template = bytearray(self.discovery_template)
+        parsed = capwap.decode_control(bytes(template))
+        if parsed['msg_type'] != capwap.MSG_DISCOVERY_RESPONSE:
+            raise ValueError('Recorded template is not a Discovery Response')
+        template[12] = sequence & 0xff
+        return bytes(template)
 
     def handle(self, datagram, peer, trusted=False):
         """Handle one CAPWAP control message; return the reply to send, or None.
@@ -247,18 +268,23 @@ class Controller:
             return self._change_state_response(sequence)
         if msg_type == capwap.MSG_WTP_EVENT_REQUEST:
             return capwap.encode_control(capwap.MSG_WTP_EVENT_RESPONSE, sequence,
-                                         result_code_element(RESULT_SUCCESS))
+                                         result_code_element(RESULT_SUCCESS),
+                                         vendor_length=True)
         if msg_type == capwap.MSG_ECHO_REQUEST:
-            return capwap.encode_control(capwap.MSG_ECHO_RESPONSE, sequence)
+            return capwap.encode_control(capwap.MSG_ECHO_RESPONSE, sequence,
+                                         vendor_length=True)
         if msg_type == capwap.MSG_RESET_REQUEST:
             return capwap.encode_control(capwap.MSG_RESET_RESPONSE, sequence,
-                                         result_code_element(RESULT_SUCCESS))
+                                         result_code_element(RESULT_SUCCESS),
+                                         vendor_length=True)
         if msg_type == capwap.MSG_IMAGE_DATA_REQUEST:
             return capwap.encode_control(capwap.MSG_IMAGE_DATA_RESPONSE, sequence,
-                                         result_code_element(RESULT_SUCCESS))
+                                         result_code_element(RESULT_SUCCESS),
+                                         vendor_length=True)
         if msg_type % 2 == 1:
             return capwap.encode_control(msg_type + 1, sequence,
-                                         result_code_element(RESULT_UNRECOGNIZED_REQUEST))
+                                         result_code_element(RESULT_UNRECOGNIZED_REQUEST),
+                                         vendor_length=True)
         return None
 
     def wlan_update(self, peer):
@@ -283,7 +309,8 @@ class Controller:
         block = b''.join(bytes(element) for element in elements)
         if sequence is None:
             sequence = self.next_sequence()
-        return capwap.encode_control(capwap.MSG_CONFIG_UPDATE_REQUEST, sequence, block)
+        return capwap.encode_control(capwap.MSG_CONFIG_UPDATE_REQUEST, sequence, block,
+                                     vendor_length=True)
 
     def wlan_elements(self, wlans, radio=None, allow_batch=False):
         """Build the element block for a WLAN push.

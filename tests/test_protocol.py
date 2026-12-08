@@ -11,7 +11,7 @@ from openac_research.__main__ import decode
 from openac_research.vendor_codec import (VendorElement, decode_element, encode_element,
     decode_elements, encode_elements, encode_protocol_version, decode_protocol_version)
 from openac_research.wlan import (decode_add_wlan, decode_security, decode_wlan_list, decode_radio,
-    encode_add_wlan, encode_security, encode_wlan_list, encode_radio)
+    encode_add_wlan, encode_security, encode_wlan_list, encode_radio, security_names)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -133,6 +133,23 @@ class WLANCodecTests(unittest.TestCase):
             if suffix:
                 with self.assertRaises(ValueError):
                     encode_radio(fields)
+
+    def test_security_names_cover_known_values_and_leave_others_unnamed(self):
+        # Values as recorded from the TL-AC100 WLAN service editor.
+        self.assertEqual(security_names(1, 3, 2),
+                         dict(security_mode='WPA-PSK/WPA2-PSK',
+                              auth_type='auto', encryption_algorithm='AES'))
+        self.assertEqual(security_names(4, 3, 2)['security_mode'], 'WPA2-PSK/WPA3-SAE')
+        self.assertEqual(security_names(2, 2, 1),
+                         dict(security_mode='WPA/WPA2',
+                              auth_type='WPA2', encryption_algorithm='TKIP'))
+        self.assertEqual(security_names(0)['security_mode'], 'off')
+        # Numbers outside the recorded set stay unnamed instead of guessed.
+        self.assertIsNone(security_names(3)['security_mode'])
+        self.assertIsNone(security_names(5)['security_mode'])
+        self.assertIsNone(security_names(1, 0, 0)['auth_type'])
+        self.assertEqual(security_names(1, 1, 0)['encryption_algorithm'], 'auto')
+        self.assertIsNone(security_names(1, 1, 3)['encryption_algorithm'])
 
     def test_out_of_range_and_invalid_hex_fields(self):
         fields = decode_radio(bytes(16))
