@@ -72,6 +72,9 @@ def main(argv=None):
     parser.add_argument('--config-template',
                         help='Lab only: replay the Configuration Update Requests recorded by '
                              'tools/decode_capwap_session.py --templates')
+    parser.add_argument('--join-template',
+                        help='Lab only: answer Join with a recorded Join Response, patching the '
+                             'sequence number')
     parser.add_argument('--private-key',
                         help='Lab only: PEM PKCS#1 private key for the DTLS handshake')
     parser.add_argument('--certificate',
@@ -115,9 +118,19 @@ def main(argv=None):
             with open(args.config_template) as handle:
                 recorded = json.load(handle)
             config_template = [bytes.fromhex(message['hex'])
-                               for message in recorded['messages']]
+                               for message in recorded['messages']
+                               if message['type'] == capwap.MSG_CONFIG_UPDATE_REQUEST]
         except (OSError, ValueError, KeyError, TypeError) as exc:
             print('Cannot read %s: %s' % (args.config_template, exc), file=sys.stderr)
+            return 2
+    join_template = None
+    if args.join_template:
+        try:
+            with open(args.join_template) as handle:
+                recorded = json.load(handle)
+            join_template = bytes.fromhex(recorded['join_response'])
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print('Cannot read %s: %s' % (args.join_template, exc), file=sys.stderr)
             return 2
     private_key = certificate = None
     if bool(args.private_key) != bool(args.certificate):
@@ -132,7 +145,7 @@ def main(argv=None):
     controller = Controller(ac_name=args.ac_name, control_ipv4=args.control_ipv4,
                             allow_plaintext_control=args.allow_plaintext_control,
                             wlan_config=wlan_config, discovery_template=template,
-                            config_template=config_template,
+                            config_template=config_template, join_template=join_template,
                             private_key=private_key, certificate=certificate)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)

@@ -30,6 +30,10 @@ STATE_JOINED = 'joined'
 STATE_CONFIGURED = 'configured'
 STATE_RUN = 'run'
 
+# In a recorded AC message the control header starts after the 8-byte CAPWAP
+# header: type (4 bytes), sequence (1), element length (2), flags (1).
+JOIN_TEMPLATE_SEQUENCE = 12
+
 
 def result_code_element(code):
     return capwap.encode_element(capwap.EL_RESULT_CODE, int(code).to_bytes(4, 'big'))
@@ -142,7 +146,7 @@ class Controller:
     def __init__(self, ac_name='openac', control_ipv4=None, vendor_field=OBSERVED_VENDOR_FIELD,
                  vendor_type=0, allow_plaintext_control=False, wlan_config=None,
                  discovery_template=None, private_key=None, certificate=None,
-                 config_template=None):
+                 config_template=None, join_template=None):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
@@ -151,6 +155,7 @@ class Controller:
         self.wlan_config = list(wlan_config or [])
         self.discovery_template = None if discovery_template is None else bytes(discovery_template)
         self.config_template = [bytes(message) for message in config_template or []]
+        self.join_template = None if join_template is None else bytes(join_template)
         self.private_key = private_key
         self.certificate = None if certificate is None else bytes(certificate)
         self.peers = {}
@@ -183,7 +188,14 @@ class Controller:
 
         The AP's own parser reads Result Code (33), AC Descriptor (1) and
         AC Name (4) here, and ignores Session ID (35), so nothing else is sent.
+        A recorded vendor Join Response replaces it with `--join-template`; that
+        one also carries the two IEEE 802.11 WTP radio information elements,
+        which is where an AC tells the AP which radios it may run.
         """
+        if self.join_template is not None:
+            reply = bytearray(self.join_template)
+            reply[JOIN_TEMPLATE_SEQUENCE] = sequence & 0xff
+            return bytes(reply)
         elements = (result_code_element(RESULT_SUCCESS)
                     + ac_descriptor_element()
                     + ac_name_element(self.ac_name))

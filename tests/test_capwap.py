@@ -384,6 +384,20 @@ class ConfigurationUpdateTests(unittest.TestCase):
         self.assertEqual(private, [1024, 99])
         self.assertIsNone(controller.wlan_update(PEER))
 
+    def test_join_template_keeps_the_recorded_bytes_and_patches_the_sequence(self):
+        template = capwap.encode_control(
+            capwap.MSG_JOIN_RESPONSE, 1,
+            b'\x00\x21\x00\x04\x00\x00\x00\x00' + b'\x00\x01\x00\x04\x00\x00\x00\x00',
+            vendor_length=True)
+        controller = Controller(join_template=template)
+        controller.peer(PEER)['state'] = 'discovered'
+        reply = controller.handle(capwap.encode_control(capwap.MSG_JOIN_REQUEST, 7),
+                                  PEER, trusted=True)
+        self.assertEqual(len(reply), len(template))
+        self.assertEqual(capwap.decode_control(reply)['sequence'], 7)
+        self.assertEqual(reply[:12], template[:12])
+        self.assertEqual(reply[13:], template[13:])
+
     def test_config_template_replays_one_message_per_peer_datagram(self):
         # A recorded vendor push paces itself: the AP's response to one update
         # is what triggers the next, so only one message is handed out per call.

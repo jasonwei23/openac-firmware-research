@@ -192,8 +192,7 @@ def main(argv=None):
             print('%-6s %s' % (direction, describe(raw, msg_type)))
             if direction == 'AC->AP':
                 templates.setdefault(ap, []).append(
-                    dict(type=msg_type, id=message_id, hex=raw.hex()))
-    if args.templates:
+                    dict(type=msg_type, id=message_id, hex=raw.hex()))    if args.templates:
         pathlib.Path(args.templates).write_text(json.dumps(templates, indent=1) + '\n')
         print('wrote %s' % args.templates)
     return 0
