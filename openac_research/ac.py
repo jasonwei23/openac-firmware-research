@@ -13,7 +13,6 @@ import sys
 from . import capwap
 from .ac_service import serve
 from .controller import Controller, psk_security_fields
-from .webui import Telemetry, serve_dashboard
 
 
 def ipv4(text):
@@ -69,15 +68,22 @@ def main(argv=None):
                                 ssid=args.ssid.encode('utf-8'), key=b'',
                                 security=dict(private_type=99, fields=security,
                                               secret=args.psk.encode('utf-8'))))
-    telemetry = Telemetry()
-    if args.demo:
-        telemetry.fill_demo()
+    # The dashboard is imported only when asked for: it needs http.server, which
+    # minimal Python builds on embedded hosts (OpenWrt python3-light) leave out,
+    # and the control plane itself must still start there.
+    telemetry = None
+    if args.web_port is not None:
+        from .webui import Telemetry, serve_dashboard
+        telemetry = Telemetry()
+        if args.demo:
+            telemetry.fill_demo()
+        serve_dashboard(telemetry, port=args.web_port, host=args.web_host)
+        print('Dashboard: http://%s:%d/' % (args.web_host, args.web_port), file=sys.stderr)
+    elif args.demo:
+        parser.error('--demo only makes sense together with --web-port')
     controller = Controller(ac_name=args.ac_name, control_ipv4=args.control_ipv4,
                             allow_plaintext_control=args.allow_plaintext_control,
                             wlan_config=wlan_config, telemetry=telemetry)
-    if args.web_port is not None:
-        serve_dashboard(telemetry, port=args.web_port, host=args.web_host)
-        print('Dashboard: http://%s:%d/' % (args.web_host, args.web_port), file=sys.stderr)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)
     if not args.allow_plaintext_control:
