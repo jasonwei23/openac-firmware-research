@@ -22,7 +22,15 @@ from openac_research import capwap
 
 GNUTLS = shutil.which('gnutls-cli')
 CAPWAP_DTLS_HEADER = b'\x01\x00\x00\x00'
-DTLS_10_ONLY = 'NORMAL:-VERS-ALL:+VERS-DTLS1.0'
+# The server only speaks DTLS 1.0, so the peer is pinned to it. Which spelling
+# works depends on how the local GnuTLS was built: Ubuntu 24.04 ships a build
+# with DTLS 1.0 compiled out, where every one of these is accepted by the
+# parser but leaves an empty protocol set.
+PRIORITY_CANDIDATES = (
+    'NORMAL:-VERS-ALL:+VERS-DTLS1.0',
+    'NORMAL:-VERS-ALL:+VERS-DTLS1.0:+VERS-TLS1.0',
+    'NONE:+VERS-DTLS1.0:+AES-128-CBC:+SHA1:+SIGN-RSA-SHA1:+COMP-NULL:+CTYPE-X509',
+)
 
 
 def free_udp_port():
@@ -96,10 +104,22 @@ class DtlsInteropTests(unittest.TestCase):
                 capwap.encode_control(capwap.MSG_JOIN_REQUEST, 1),
                 capwap.encode_control(capwap.MSG_CONFIG_STATUS_REQUEST, 2),
                 capwap.encode_control(capwap.MSG_CHANGE_STATE_REQUEST, 3)])
-            client = subprocess.run(
-                [GNUTLS, '--udp', '-p', str(proxy_port), '--insecure',
-                 '--priority', DTLS_10_ONLY, '127.0.0.1'],
-                input=requests, capture_output=True, timeout=40)
+            client = None
+            rejected = []
+            for priority in PRIORITY_CANDIDATES:
+                candidate = subprocess.run(
+                    [GNUTLS, '--udp', '-p', str(proxy_port), '--insecure',
+                     '--priority', priority, '127.0.0.1'],
+                    input=requests, capture_output=True, timeout=40)
+                if b'Error in priorities' in candidate.stderr:
+                    rejected.append('%s -> %s'
+                                    % (priority, candidate.stderr.decode('utf-8', 'replace').strip()))
+                    continue
+                client = candidate
+                break
+            if client is None:
+                self.skipTest('this gnutls-cli cannot negotiate DTLS 1.0: %s'
+                              % '; '.join(rejected))
             missing = [
                 name for msg_type, name in (
                     (capwap.MSG_JOIN_RESPONSE, 'Join Response'),

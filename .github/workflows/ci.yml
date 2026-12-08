@@ -34,14 +34,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - name: Install GnuTLS for the DTLS interop test
-        if: runner.os == 'Linux'
-        run: |
-          # The runner image ships a stale apt index and pinned versions in it
-          # 404 once the archive replaces them, so refresh before installing.
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gnutls-bin
       - name: Test all offline tools and protocol vectors
         run: python -W error run_tests.py
       - name: Compile Python sources
         run: python -m compileall -q openac_research ac100-analysis ap5100-analysis emulation tests tools
+
+  dtls-interop:
+    name: DTLS interop against GnuTLS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Ubuntu ships GnuTLS built without DTLS 1.0, so this one test runs in a
+      # musl distribution instead, where the build keeps it -- the same way the
+      # OpenWrt router this stack was developed against does.
+      - name: Drive the AC with an independent DTLS peer
+        run: |
+          docker run --rm --network host -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$PWD:/src" -w /src alpine:latest \
+            sh -c 'apk add --no-cache python3 gnutls-utils >/dev/null && gnutls-cli --version && python3 -m unittest -v tests.test_interop_dtls'
