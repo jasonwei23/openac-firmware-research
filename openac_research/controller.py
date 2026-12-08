@@ -47,8 +47,8 @@ def ac_descriptor_element(stations=0, limit=0, active_wtps=0, max_wtps=0,
     """AC Descriptor (element 1), the 12-byte fixed part of RFC 5415 4.6.1.
 
     The AP parses this element in a Discovery Response. `dtls_policy` states
-    the data channel policy; this AC only speaks clear text today, so the
-    default declares the clear text option rather than DTLS it cannot serve.
+    the data channel policy. Nothing here implements the data channel, so the
+    default declares the clear text option instead of promising DTLS on it.
     """
     payload = struct.pack('!HHHHBBBB', stations, limit, active_wtps, max_wtps,
                           security, rmac_field, reserved1, dtls_policy)

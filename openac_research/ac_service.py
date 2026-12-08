@@ -1,8 +1,9 @@
-"""UDP service that answers AP Discovery requests with a real AC identity.
+"""UDP service that speaks CAPWAP to a real AP on one port.
 
-Only the clear text Discovery exchange is serviced (RFC 5415 4.1). A datagram
-carrying the CAPWAP DTLS header is reported and left unanswered: finishing the
-Join requires a DTLS server, and no TLS implementation is bundled here.
+Discovery Request/Response is clear text (RFC 5415 4.1). Every other control
+message is expected inside the DTLS 1.0 channel, which shares the same UDP
+port: a datagram carrying the CAPWAP DTLS header is decrypted, the control
+messages inside it are answered, and the replies go back encrypted.
 
 Events never include datagram payloads, so captures stay private.
 """
