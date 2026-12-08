@@ -19,7 +19,6 @@ TYPE_CLEAR = 0
 TYPE_DTLS = 1
 
 CONTROL_PORT = 5246
-DATA_PORT = 5247
 
 # RFC 5415 6.1: requests are odd, responses are the following even value.
 MSG_DISCOVERY_REQUEST = 1

@@ -10,10 +10,11 @@ Scope, stated plainly:
     implemented here in full.
   * Every other control message must arrive over the DTLS channel; RFC 5415
     4.1 requires a clear text receiver to drop it. `allow_plaintext_control`
-    exists for loopback and simulator experiments only.
+    exists for loopback and simulator experiments only, and messages decrypted
+    from a `dtls.DtlsServer` are passed in with `trusted=True`.
   * Configuration Updates are built from the element layouts in
-    ap5100-analysis/deep/protocol_shapes.json, but this module still cannot
-    complete a real Join: that needs the DTLS server, which is not implemented.
+    ap5100-analysis/deep/protocol_shapes.json. They are still unverified
+    against a real AP: nothing here knows yet what the AP accepts after Join.
 """
 from . import capwap, crypto, dtls
 from .vendor_codec import OBSERVED_VENDOR_FIELD, VendorElement, encode_element as encode_vendor
@@ -22,7 +23,6 @@ from .wlan import encode_add_wlan, encode_radio, encode_security
 import struct
 
 RESULT_SUCCESS = 0
-RESULT_FAILURE = 1
 RESULT_UNRECOGNIZED_REQUEST = 19
 
 STATE_DISCOVERED = 'discovered'
@@ -79,8 +79,8 @@ def add_wlan_fields(radio_id, wlan_id, ssid=b'', *, capability=0,
     return fields
 
 
-def add_wlan_element(fields, key=b''):
-    return private_element(1024, encode_add_wlan(fields, key))
+def add_wlan_element(fields, key=b'', vendor_field=OBSERVED_VENDOR_FIELD, vendor_type=0):
+    return private_element(1024, encode_add_wlan(fields, key), vendor_field, vendor_type)
 
 
 def psk_security_fields(private_type, radio_id, wlan_id, *, auth_type,
@@ -99,12 +99,16 @@ def psk_security_fields(private_type, radio_id, wlan_id, *, auth_type,
                 key_update_interval=key_update_interval)
 
 
-def security_element(private_type, fields, secret=b''):
-    return private_element(private_type, encode_security(private_type, fields, secret))
+def security_element(private_type, fields, secret=b'',
+                     vendor_field=OBSERVED_VENDOR_FIELD, vendor_type=0):
+    return private_element(private_type, encode_security(private_type, fields, secret),
+                           vendor_field, vendor_type)
 
 
-def radio_element(fields, capability_word0=0, capability_word2=0):
-    return private_element(8, encode_radio(fields, capability_word0, capability_word2))
+def radio_element(fields, capability_word0=0, capability_word2=0,
+                  vendor_field=OBSERVED_VENDOR_FIELD, vendor_type=0):
+    return private_element(8, encode_radio(fields, capability_word0, capability_word2),
+                           vendor_field, vendor_type)
 
 
 class Controller:
@@ -222,16 +226,19 @@ class Controller:
             raise ValueError('One WLAN per request; batching is not verified')
         elements = []
         if radio is not None:
-            elements.append(radio_element(**radio))
+            elements.append(radio_element(vendor_field=self.vendor_field,
+                                          vendor_type=self.vendor_type, **radio))
         for wlan in wlans:
             fields = add_wlan_fields(
                 wlan.get('radio_id', 1), wlan['wlan_id'], wlan.get('ssid', b''),
                 capability=wlan.get('capability', 0),
                 suppress_ssid=wlan.get('suppress_ssid', 1))
-            elements.append(add_wlan_element(fields, wlan.get('key', b'')))
+            elements.append(add_wlan_element(fields, wlan.get('key', b''),
+                                             self.vendor_field, self.vendor_type))
             security = wlan.get('security')
             if security:
                 elements.append(security_element(security['private_type'],
                                                  security['fields'],
-                                                 security.get('secret', b'')))
+                                                 security.get('secret', b''),
+                                                 self.vendor_field, self.vendor_type))
         return elements

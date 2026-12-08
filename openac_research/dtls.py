@@ -47,9 +47,7 @@ CONTENT_APPLICATION = 23
 
 HANDSHAKE_CLIENT_HELLO = 1
 HANDSHAKE_SERVER_HELLO = 2
-HANDSHAKE_HELLO_VERIFY_REQUEST = 3
 HANDSHAKE_CERTIFICATE = 11
-HANDSHAKE_SERVER_KEY_EXCHANGE = 12
 HANDSHAKE_SERVER_HELLO_DONE = 14
 HANDSHAKE_CLIENT_KEY_EXCHANGE = 16
 HANDSHAKE_FINISHED = 20
@@ -438,7 +436,6 @@ class DtlsServer:
         self._master_secret = prf(self.version, pre_master, b'master secret',
                                   self._client_random + self.server_random, 48)
         self._derive_keys()
-        self.pending_finished = message['message_seq'] + 1
         return []
 
     def _derive_keys(self):

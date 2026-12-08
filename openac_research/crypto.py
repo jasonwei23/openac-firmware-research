@@ -40,10 +40,6 @@ def prf12(secret, label, seed, length):
     return out[:length]
 
 
-def mac_sha1(key, message):
-    return hmac.new(bytes(key), bytes(message), hashlib.sha1).digest()
-
-
 # --- DER encoding ---------------------------------------------------------
 
 def der_length(length):
@@ -91,16 +87,8 @@ def der_null():
     return b'\x05\x00'
 
 
-def der_octet_string(value):
-    return der_tlv(0x04, bytes(value))
-
-
 def der_bit_string(value, unused_bits=0):
     return der_tlv(0x03, bytes([unused_bits]) + bytes(value))
-
-
-def der_boolean(value):
-    return der_tlv(0x01, b'\xff' if value else b'\x00')
 
 
 def der_utf8_string(text):

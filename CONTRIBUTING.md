@@ -1,11 +1,27 @@
-# 贡献分析证据
+# Contributing analysis evidence
 
-请注明设备型号、硬件版本、固件版本及 SHA-256，并区分：字符串线索、反汇编确认、模拟器观察、真实设备验证。
+State the device model, hardware revision, firmware version and SHA-256, and
+separate the evidence class: string clue, disassembly confirmation, emulator
+observation, or real hardware verification.
 
-协议字段请同时注明方向、外层元素号、私有类型、字节序、线缆偏移、条件能力位和函数虚拟地址。内存结构偏移不得直接当成线缆偏移。
+For protocol fields, give the direction, outer element number, private type,
+byte order, wire offset, the capability bits that gate them, and the function
+virtual address. Never treat a memory-structure offset as a wire offset.
 
-动态验证请给出可复现步骤、环境、日志摘要、脱敏报文、配置前后差异以及所有替身/补丁。未知字段保留中性名称。不要提交原厂镜像、提取程序、私钥、管理密码、Wi-Fi 密码或未经脱敏的抓包。
+For dynamic verification, give reproducible steps, the environment, a log
+summary, redacted packets, the before/after configuration difference, and the
+full list of stand-ins or patches. Keep neutral names for unknown fields. Do
+not commit vendor images, extracted programs, private keys, admin passwords,
+Wi-Fi passwords or unredacted captures.
 
-提交工具改动前运行 `python3 -W error run_tests.py`。新增用例使用人工数据，至少覆盖明确的正常向量与对应的损坏输入；协议编码必须与已有静态证据一致，不以往返测试代替独立向量。
+Run `python3 -W error run_tests.py` before committing a tool change. New cases
+use synthetic data and must cover at least one explicit good vector and the
+matching corrupted input. Protocol encoders must agree with the existing static
+evidence; a round trip is not a substitute for an independent vector.
 
-`ap5100-analysis/deep/manifest.json` 的 `files` 是该目录文件的 SHA-256，`shared_files` 是仓库根目录下共享实现的 SHA-256。修改被跟踪文件后运行 `python3 tools/update_manifest.py` 更新；CI 检查这些哈希及协议映射 CSV/JSON 一致性。原始固件哈希和历史研究结论不得随工具更新改写。
+In `ap5100-analysis/deep/manifest.json`, `files` holds the SHA-256 of the files
+in that directory and `shared_files` holds those of the shared implementation
+under the repository root. After changing a tracked file, run
+`python3 tools/update_manifest.py`. CI checks those hashes and the consistency
+of the protocol mapping CSV/JSON. The original firmware hashes and historical
+research conclusions must not be rewritten as a side effect of a tool update.
