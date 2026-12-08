@@ -8,14 +8,17 @@ The repository holds firmware structure analysis, the CAPWAP vendor element
 map, DTLS/WLAN configuration analysis, offline codecs, a runnable AC control
 plane, and an isolated QEMU laboratory.
 
-**Status:** the AC answers the whole control-plane conversation over DTLS 1.0
-and pushes a WLAN once the AP reports Run. A real AP has now been driven from
-this repository: it accepts only a vendor-shaped Discovery Response, then opens
-DTLS 1.0 and closes it with `close_notify` before any Join, in both flight
-layouts that were tried and with the vendor AC's own certificate and key. The
-certificate is therefore not what it checks. Whether the AP applies a pushed
-WLAN is still unverified; the blocking point and the next capture step are
-written down in [the hardware session](ac100-analysis/hardware_interop.md).
+**Status:** a real pair of APs is now driven end to end from this repository.
+With the AC's own layer-2 address in place (the AP ignores a HelloVerifyRequest
+from any other MAC), the stand-in AC completes the DTLS 1.0 handshake, answers
+Join, Configuration Status and Change State, pushes configuration and gets
+`result=0` back on every update, and the APs' radios come up: both SSIDs of the
+vendor configuration are broadcast under this controller while the real AC is
+off the wire. The remaining gap is that a brand-new SSID is accepted but not yet
+broadcast, because the private radio elements the vendor sends before it are not
+reproduced. Evidence, the A/B that isolated the MAC check, and the decrypted
+vendor conversation are in
+[the hardware session](ac100-analysis/hardware_interop.md).
 
 ## Reading order
 
@@ -181,9 +184,15 @@ The split follows RFC 5415 4.1:
   decrypted, and their CAPWAP messages handled as trusted. They are never
   parsed as clear text.
 - **One handshake flight leaves in one datagram.** `OPENAC_DTLS_TRACE=1` prints
-  the offered cipher suites, the flight sizes and any alert bytes to stderr;
-  that is how the hardware session showed the AP answering `01 00`
-  (`close_notify`) after our flight.
+  the offered cipher suites, the flight sizes and any alert bytes to stderr.
+- **The AP only listens to the AC's MAC.** A HelloVerifyRequest that is
+  byte-identical to the vendor's but sent from another Ethernet address is
+  ignored and the AP closes the handshake after 30 s. `--bind-device` pins the
+  socket to an interface that carries the AC's own address and MAC (a `macvlan`
+  in the lab), which is what makes a real AP complete the handshake.
+- **The AP keeps its CAPWAP header inside DTLS** with payload type DTLS, the AC
+  writes it with payload type clear, so decrypted payloads pass through
+  `capwap.as_control()` before they are split.
 
 Passing `--ssid` and `--psk` makes the AC push one WLAN as soon as a peer
 reaches the Run state; `--vlan`, `--wlan-id`, `--radio-id`, `--auth-type` and
@@ -191,6 +200,11 @@ reaches the Run state; `--vlan`, `--wlan-id`, `--radio-id`, `--auth-type` and
 web UI exposes for the same fields (see below), but whether the controller
 copies them into private 9/99 unchanged is still untested, so they stay
 explicit options instead of being inferred from a mode name.
+
+`--config-template FILE` instead replays a recorded vendor push: the file is
+what `tools/decode_capwap_session.py --templates` writes, and one recorded
+Configuration Update Request goes out per AP response, so the AP paces the
+conversation. That is the path that brings a real AP's radios up today.
 
 A DTLS record may carry several CAPWAP messages back to back, so decrypted
 payloads are split with `capwap.split_control_messages()` before they reach
@@ -217,7 +231,9 @@ Verified against **GnuTLS 3.8.10** running `gnutls-cli` on an OpenWrt 25.12.2
 aarch64 router, with DTLS 1.0 forced. GnuTLS is the library the vendor AC
 links, so it is the closest available peer:
 
-- the handshake completes as `(DTLS1.0)-(X.509)-(RSA)-(AES-128-CBC)-(SHA1)`,
+- the handshake completes as `(DTLS1.0)-(X.509)-(RSA)-(AES-256-CBC)-(SHA1)`,
+  the suite a real AC100 selects out of the AP's offer; AES-128 stays available
+  and is chosen when the peer does not offer AES-256,
 - application data round-trips in both directions,
 - a real CAPWAP Join Request sent as application data is answered with
   `0010000000000000 00000004 01 0008 00 0021 0004 00000000`, logged by the
@@ -294,24 +310,21 @@ treated as interoperability.
 
 ## Next steps
 
-- Connect a real AP and confirm it applies the pushed WLAN. A first session did
-  that much and stopped one step earlier: the AP accepts a replayed vendor
-  Discovery Response, opens DTLS 1.0, and closes it with `close_notify` before
-  Join, in both flight layouts and with the vendor AC's own certificate and key
-  ([details](ac100-analysis/hardware_interop.md)). The next step is to record
-  the vendor AC's handshake flight through a mirror port and diff it against
-  ours. The vendor `/bin/dms` cannot run in public CI: it needs the firmware,
-  which is never committed and whose draft-release assets are still missing, so
-  CI stops at an independent DTLS peer rather than a simulated AP.
+- Reproduce the private radio elements so a brand-new SSID reaches the air. The
+  vendor's recorded push brings the radios up and its own SSIDs are broadcast,
+  but the AC's private WLAN element alone (accepted with `result=0`) does not
+  create a BSS yet. The decrypted push in `--config-template` form is the
+  reference; tools/decode_capwap_session.py produces it from any capture.
 - Verify the remaining authType/encAlg question on the wire. The AC100 web UI
   numbers are now recorded, and the AC holds a working entry that uses option 1
   with authType 3 and encAlg 2, but the UCI-to-CAPWAP copy is still unproven.
   Type 192's span is settled while the list it carries is not; deriving
   `cw_priv_config_extension_parse` and the `wsrv_enable_para` variant dispatch
   (type 148) is the next static step.
-- Collect vendor-side captures, DTLS parameters and before/after configuration.
-- Once the control plane is complete, connect it to the Windows backend and the
-  web interface.
+- Connect it to the Windows backend and the web interface. The lab recipe the
+  hardware session settled on — the AC's MAC on a `macvlan`, `--bind-device`,
+  the replayed Discovery Response and the recorded configuration push — is what
+  the backend has to provide per managed AP.
 
 ## Scope and licence
 

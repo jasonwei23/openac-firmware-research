@@ -202,6 +202,21 @@ def unwrap_dtls(datagram):
     return datagram[len(DTLS_HEADER):]
 
 
+def as_control(payload):
+    """Clear the datagram payload type the AP leaves set inside the DTLS channel.
+
+    The AP encrypts the CAPWAP header it built for the datagram along with the
+    control message, so the plaintext starts with `01 10 43 00` instead of the
+    `00 10 43 00` an AC writes: version 0 with payload type DTLS on the wire
+    that is already decrypted. Clearing the payload type restores the message
+    shape decode_control expects; anything else is returned unchanged.
+    """
+    payload = bytes(payload)
+    if payload and payload[0] & 0x0f == TYPE_DTLS:
+        return bytes([payload[0] & 0xf0]) + payload[1:]
+    return payload
+
+
 def encode_element(element_type, value):
     if not isinstance(value, (bytes, bytearray, memoryview)):
         raise ValueError('Message element value must be bytes-like')

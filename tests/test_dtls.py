@@ -177,6 +177,36 @@ class ClientHelloTests(unittest.TestCase):
         self.assertEqual(wrong.feed(client_hello_record(cookie=b'\x00' * 16)), [])
         self.assertEqual(wrong.state, wrong.STATE_FAILED)
 
+    def test_cipher_suite_matches_the_vendor_choice(self):
+        # The AP offers 0039 0033 0035 002f 0005 0004 000a and a real AC100
+        # selects 0035 (AES-256), so a server without a fixed suite must do the
+        # same rather than settling on the 002f it happens to list first.
+        key = crypto.RsaKey.generate(512)
+        server = dtls.DtlsServer(key, 'x', server_random=b'\x00' * 32)
+        verify = dtls.decode_handshake(dtls.decode_record(server.feed(client_hello_record())[0])[4])
+        records = server.feed(client_hello_record(cookie=verify['body'][3:], message_seq=1))
+        body = dtls.decode_handshake(dtls.decode_record(records[0])[4])['body']
+        self.assertEqual(body[34], 32)
+        self.assertEqual(struct.unpack('!H', body[67:69])[0],
+                         dtls.TLS_RSA_WITH_AES_128_CBC_SHA)
+
+        ap = dtls.encode_handshake(dtls.HANDSHAKE_CLIENT_HELLO, 0,
+                                   b'\xfe\xff' + bytes(32) + b'\x00' + b'\x00'
+                                   + b'\x00\x0e' + bytes.fromhex('003900330035002f00050004000a')
+                                   + b'\x01\x00')
+        server = dtls.DtlsServer(key, 'x', server_random=b'\x00' * 32)
+        verify = dtls.decode_handshake(
+            dtls.decode_record(server.feed(dtls.encode_record(dtls.CONTENT_HANDSHAKE, 0, 0, ap))[0])[4])
+        ap = dtls.encode_handshake(dtls.HANDSHAKE_CLIENT_HELLO, 1,
+                                   b'\xfe\xff' + bytes(32) + b'\x00'
+                                   + bytes([len(verify['body'][3:])]) + verify['body'][3:]
+                                   + b'\x00\x0e' + bytes.fromhex('003900330035002f00050004000a')
+                                   + b'\x01\x00')
+        records = server.feed(dtls.encode_record(dtls.CONTENT_HANDSHAKE, 0, 1, ap))
+        body = dtls.decode_handshake(dtls.decode_record(records[0])[4])['body']
+        self.assertEqual(struct.unpack('!H', body[67:69])[0],
+                         dtls.TLS_RSA_WITH_AES_256_CBC_SHA)
+
     def test_short_hello_rejected(self):
         with self.assertRaises(ValueError):
             dtls.parse_client_hello(b'\xfe\xff' + bytes(10))

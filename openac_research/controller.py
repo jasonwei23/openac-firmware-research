@@ -136,7 +136,8 @@ class Controller:
 
     def __init__(self, ac_name='openac', control_ipv4=None, vendor_field=OBSERVED_VENDOR_FIELD,
                  vendor_type=0, allow_plaintext_control=False, wlan_config=None,
-                 discovery_template=None, private_key=None, certificate=None):
+                 discovery_template=None, private_key=None, certificate=None,
+                 config_template=None):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
@@ -144,6 +145,7 @@ class Controller:
         self.allow_plaintext_control = allow_plaintext_control
         self.wlan_config = list(wlan_config or [])
         self.discovery_template = None if discovery_template is None else bytes(discovery_template)
+        self.config_template = [bytes(message) for message in config_template or []]
         self.private_key = private_key
         self.certificate = None if certificate is None else bytes(certificate)
         self.peers = {}
@@ -151,6 +153,7 @@ class Controller:
         self.dtls_key = private_key
         self.dtls_sessions = {}
         self._wlan_sent = set()
+        self._template_queue = {}
 
     def dtls_session(self, peer):
         """Per-peer DTLS 1.0 session, created with a lazily generated key."""
@@ -290,15 +293,20 @@ class Controller:
         return None
 
     def wlan_update(self, peer):
-        """Configuration Update Request for the configured WLAN, sent once.
+        """Next Configuration Update Request owed to this peer.
 
         Only offered after the AP reached the Run state, which is the point in
-        RFC 5415 where the AC starts pushing configuration. Returns None when
-        there is nothing to send or the update already went out.
+        RFC 5415 where the AC starts pushing configuration. A recorded template
+        (from a capture of the vendor AC) is replayed one message at a time so
+        the AP's own responses pace the conversation; otherwise the configured
+        WLAN is pushed once. Returns None when there is nothing left to send.
         """
-        if not self.wlan_config or peer in self._wlan_sent:
-            return None
         if self.peer(peer)['state'] != STATE_RUN:
+            return None
+        if self.config_template:
+            queue = self._template_queue.setdefault(peer, list(self.config_template))
+            return queue.pop(0) if queue else None
+        if not self.wlan_config or peer in self._wlan_sent:
             return None
         self._wlan_sent.add(peer)
         update = self.configuration_update(self.wlan_elements(self.wlan_config))

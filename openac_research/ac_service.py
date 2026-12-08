@@ -14,6 +14,10 @@ from . import capwap, dtls
 
 MAX_DATAGRAM = 65535
 
+# Linux spells this SO_BINDTODEVICE (25); the constant is not exported on every
+# platform Python supports, so keep a literal fallback.
+_SO_BINDTODEVICE = getattr(socket, 'SO_BINDTODEVICE', 25)
+
 
 def describe(peer):
     return '%s:%d' % (peer[0], peer[1])
@@ -40,7 +44,7 @@ def _handle_dtls(controller, send, data, peer, address):
     pending = []
     for payload in list(session.application_data):
         try:
-            pending.extend(capwap.split_control_messages(payload))
+            pending.extend(capwap.split_control_messages(capwap.as_control(payload)))
         except ValueError as exc:
             session.application_data.clear()
             return dict(peer=address, bytes=len(data), event='dtls',
@@ -73,6 +77,7 @@ def _handle_dtls(controller, send, data, peer, address):
     return dict(peer=address, bytes=len(data), event='dtls',
                 dtls_state=session.state, records=len(replies),
                 answered=answered, wlan_pushed=pushed,
+                messages=[message['message'] for message, _raw in pending],
                 reason=session.alert[1] if session.alert else None)
 
 
@@ -101,17 +106,22 @@ def handle_datagram(controller, send, data, peer):
 
 
 def serve(controller, bind='0.0.0.0', port=capwap.CONTROL_PORT, seconds=None,
-          max_datagrams=None, stop_after_reply=False, on_event=None, sock=None):
+          max_datagrams=None, stop_after_reply=False, on_event=None, sock=None,
+          device=None):
     """Serve until a limit is reached; return the recorded events.
 
     A caller-owned `sock` is not closed here, which lets tests drive a bound
-    socket directly.
+    socket directly. `device` pins the socket to one interface, so a stand-in
+    AC answers with that interface's address and MAC.
     """
     owned = sock is None
     if owned:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if device is not None:
+                sock.setsockopt(socket.SOL_SOCKET, _SO_BINDTODEVICE,
+                                device.encode('ascii') + b'\0')
             sock.bind((bind, port))
         except OSError:
             sock.close()

@@ -225,28 +225,130 @@ Each side numbers its own messages from zero, so the ServerHello is 1 only
 because the HelloVerifyRequest took 0. `dtls.DtlsServer` now runs the same
 exchange, and the GnuTLS interop test still passes with it.
 
-Against a real AP it changes nothing in the end: the AP answers the
-HelloVerifyRequest with `01 00` and never sends the second ClientHello, so its
-CyaSSL client does not take part in the cookie exchange at all. That is why the
-first version, which answered the first ClientHello with a ServerHello straight
-away, got further along the same path.
+The AP does take part in the cookie exchange: recorded from a link that carries
+both directions, it answers the HelloVerifyRequest with a second ClientHello
+carrying the 16-byte cookie, exactly as the table above. The earlier "the AP
+never sends the second ClientHello" reading came from a controller that was not
+seen as the AC at all; see
+[the MAC address is the discriminator](#the-mac-address-is-the-discriminator).
 
-One further observation, from the retry side: with the vendor AC switched off an
-AP keeps sending Discovery every 10 to 15 s, and every one of them can be
-answered, but it opens DTLS only once per AC identity. Ten answered Discoveries
-over four minutes produced no second handshake attempt. `/bin/dms` carries an
-`/capwap/capwap/ac_info` flash path and messages such as `store RE ... join
-request` and `RE <mac> allowed join`, so the WTP remembers what it tried;
-iterating on flight variants therefore needs a fresh AP boot per variant.
+One observation from the retry side still holds: with the vendor AC gone, an AP
+keeps sending Discovery every 5 to 15 s and every one of them can be answered,
+but it opens DTLS rarely. `/bin/dms` carries an `/capwap/capwap/ac_info` flash
+path and messages such as `store RE ... join request` and `RE <mac> allowed
+join`, so the WTP remembers what it tried.
 
-The next step is therefore to record the vendor AC's own handshake flight and
-diff it against ours. Two attempts to do that from a host on the same L2 failed
-for a mechanical reason: an AP resolves the AC's address in the first
-milliseconds after boot, so the handshake is finished before an ARP redirect can
-take effect, and both directions of a bidirectional relay missed it. A mirror
-port on the switch that carries the AC would record it directly; so would a
-`dms` console log, which prints `sslConnect ok` or one of the errors above.
 
+## The MAC address is the discriminator
+
+The handshake stopped at the HelloVerifyRequest for a reason that is not in the
+DTLS bytes at all. Comparing what the controller sent with what the vendor AC
+sends, byte for byte, leaves only random values apart:
+
+```
+vendor HVR: 01000000 16feff 0000 000000000000 001f | 03 000013 0000 000000 000013 feff 10 <cookie>
+ours:       01000000 16feff 0000 000000000000 001f | 03 000013 0000 000000 000013 feff 10 <cookie>
+```
+
+Same record header, same epoch and sequence, same handshake type, same 16-byte
+cookie length, same datagram size (48 bytes). `strace` and an `iptables -t
+mangle` log showed the datagram leaving the host as `SRC=192.168.99.253
+SPT=5246` to the AP's port. The AP answered nothing and, exactly 30.0 s later,
+sent the warning `close_notify` — a timeout, not a rejection.
+
+The one thing that differed was the Ethernet source address. A/B run, same
+controller build, same replayed Discovery Response, one AP per variant:
+
+| AP | Source MAC of the HelloVerifyRequest | Result |
+| --- | --- | --- |
+| `74:39:89:ff:b8:ca` | the host's MAC | silence, `close_notify` after 30.0 s |
+| `74:39:89:ff:c1:ac` | the AC's MAC `24:5a:5f:46:d4:df` | second ClientHello with the cookie |
+
+So the AP's CyaSSL client only accepts a HelloVerifyRequest that arrives from
+the MAC address it has for the AC. With the AC's identity in place, the whole
+handshake completes:
+
+```
+AP   ClientHello, no cookie
+AC   HelloVerifyRequest
+AP   ClientHello, 16-byte cookie
+AC   ServerHello, Certificate, ServerHelloDone      (one datagram, 1014 bytes)
+AP   ClientKeyExchange, ChangeCipherSpec, Finished   (287 bytes)
+AC   ChangeCipherSpec, Finished                      (95 bytes)
+```
+
+For a stand-in AC this means it has to answer as the AC at layer 2, not just at
+layer 3. In this lab a `macvlan` in bridge mode on the LAN bridge carries the
+AC's MAC and address, and the controller binds its socket to that interface
+(`--bind-device`), which is what makes `SO_BINDTODEVICE` pick that MAC as the
+source of every reply.
+
+## The vendor's whole conversation, decrypted
+
+The RSA key exchange means the AC firmware's own key opens the sessions it
+negotiated. `tools/decode_capwap_session.py` takes a capture plus
+`/etc/privkey.pem`, unwraps the ClientKeyExchange, derives the TLS 1.0 keys and
+prints the CAPWAP conversation; `--templates` writes the AC's messages as JSON.
+
+Two framing details make the decrypted stream readable:
+
+- inside DTLS the vendor keeps the 8-byte CAPWAP header. The AC writes it with
+  payload type clear (`00 10 43 00 ...`), the AP writes the same header with
+  payload type DTLS (`01 10 43 00 ...`). `capwap.as_control()` clears that
+  nibble before parsing, which is what makes the AP's Join Request readable;
+- the per-message element length is the element bytes plus three, in both
+  directions, exactly like the Discovery messages.
+
+What the decrypted session shows for one join:
+
+| Direction | Message | Elements |
+| --- | --- | --- |
+| AP → AC | Join Request, 712 bytes | 50, 28, 38, 39, 30, 45, 35, 41, 1048 ×2, 44, element 37 ×10 |
+| AC → AP | Join Response, 268 bytes | 33 result, 4 name, 1 descriptor, 53, 30, 10, 1048 ×2, 50, 37 ×3, 5 |
+| AP → AC | Configuration Status Request, 183 bytes | 4, 5 ×2, 31 ×2, 36, 48, 37 |
+| AC → AP | Configuration Status Response, 381 bytes | 16, 40, 2, 37 ×2, 12, 37 |
+| AP → AC | Change State Event Request | 33 |
+| AC → AP | Change State Event Response | none (declared length 3) |
+| AC → AP | 54 Configuration Update Requests | private types 5, 38, 42, 60, 71, 72, 85, 97, 98, 102, 111, 118, 131, 157, 159, 164 |
+
+The SSIDs are **not** in that push. They arrive in the AP's Configuration Status
+Request as element 37, private type 30, with two fixed 32-byte fields:
+
+```
+00 25 00 54 | 12345678 0000 001e | 00000001 00000002 | 01 "IOTWifi"+25 zero bytes | 02 "RoomWifi"+24 zero bytes
+```
+
+so the AP reports the WLAN list it already holds, and the AC's updates address
+WLAN and radio identifiers. A brand-new SSID therefore has to be introduced with
+the AC's private WLAN element, which is what `--ssid` builds from the AP's
+parsers.
+
+## Driving a real AP from this controller
+
+With the AC's MAC, the replayed Discovery Response, the vendor identity and the
+vendor's own configuration push (`--config-template`, recorded per AP with the
+tool above), both APs walk the whole state machine and answer every step:
+
+| Step | AP sends | Controller answers | AP's verdict |
+| --- | --- | --- | --- |
+| 1 | Join Request, 769 bytes of DTLS | Join Response: result code, descriptor, name | joins |
+| 2 | Configuration Status Request | Configuration Status Response | accepted |
+| 3 | Change State Event Request | Change State Event Response | reaches Run |
+| 4 | Configuration Update Response | next recorded update, one per response | `result=0` |
+
+The controller's own WLAN push (`--ssid`) is accepted the same way
+(`result=0`), but an SSID that the AP did not already know does not appear in a
+scan yet: the private radio elements the vendor sends before it are what bring a
+BSS up, and reproducing those from the decrypted push is the remaining work.
+
+Sending the AP's own private-30 list back at it, with WLAN 1 renamed to
+`OpenAC-Lab`, is accepted with `result=0` and changes nothing on the air. So the
+AP treats private 30 in the AC→AP direction as a no-op report shape, and the BSS
+name has to arrive through whatever element builds the BSS in the first place.
+Capturing that would need a WLAN write on the AC itself: the write API asks for
+a different password envelope than the read path, and the AC's counter dropped
+to `max_time: 5` after two failed logins, so the experiment was dropped rather
+than risk locking the administrator account out of the device.
 
 ## How the capture was taken
 

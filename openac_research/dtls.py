@@ -82,6 +82,11 @@ CIPHER_SUITES = {
                                        key_bytes=32, key_hex='35'),
 }
 
+# A real AC100 answers the AP's offer with AES-256, so we ask for the same
+# suite before falling back to the AES-128 one the AP cannot tell apart
+# (both are RSA key exchange with a SHA-1 record MAC).
+SUITE_PREFERENCE = (TLS_RSA_WITH_AES_256_CBC_SHA, TLS_RSA_WITH_AES_128_CBC_SHA)
+
 _HANDSHAKE_HEADER = 12
 
 
@@ -251,9 +256,9 @@ class DtlsServer:
     STATE_ESTABLISHED = 'established'
     STATE_FAILED = 'failed'
 
-    def __init__(self, key, common_name='openac', cipher_suite=TLS_RSA_WITH_AES_128_CBC_SHA,
+    def __init__(self, key, common_name='openac', cipher_suite=None,
                  server_random=None, certificate=None):
-        if cipher_suite not in CIPHER_SUITES:
+        if cipher_suite is not None and cipher_suite not in CIPHER_SUITES:
             raise ValueError('Unsupported cipher suite %r' % (cipher_suite,))
         self.key = key
         self.cipher_suite = cipher_suite
@@ -453,6 +458,13 @@ class DtlsServer:
 
         self._start_transcript(hello['version'])
         self.record_version = hello['version']
+        if self.cipher_suite is None:
+            for suite in SUITE_PREFERENCE:
+                if suite in hello['cipher_suites']:
+                    self.cipher_suite = suite
+                    break
+            else:
+                return self._fatal(ValueError('Peer offers no supported cipher suite'))
         if self.cipher_suite not in hello['cipher_suites']:
             return self._fatal(ValueError('Peer does not offer %s'
                                           % CIPHER_SUITES[self.cipher_suite]['name']))

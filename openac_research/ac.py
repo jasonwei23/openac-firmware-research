@@ -56,6 +56,9 @@ def main(argv=None):
     parser.add_argument('--bind', default='0.0.0.0', help='Local address (default 0.0.0.0)')
     parser.add_argument('--port', type=int, default=capwap.CONTROL_PORT,
                         help='UDP control port (default 5246)')
+    parser.add_argument('--bind-device',
+                        help='Lab only: bind the UDP socket to this interface, which is how '
+                             'a stand-in AC answers as the real one at layer 2')
     parser.add_argument('--ac-name', default='OpenAC', help='AC Name element value')
     parser.add_argument('--control-ipv4', type=ipv4,
                         help='Advertise this CAPWAP Control IPv4 Address in Discovery Response')
@@ -66,6 +69,9 @@ def main(argv=None):
     parser.add_argument('--discovery-template',
                         help='Lab only: answer Discovery with a recorded Discovery Response, '
                              'patching the sequence number')
+    parser.add_argument('--config-template',
+                        help='Lab only: replay the Configuration Update Requests recorded by '
+                             'tools/decode_capwap_session.py --templates')
     parser.add_argument('--private-key',
                         help='Lab only: PEM PKCS#1 private key for the DTLS handshake')
     parser.add_argument('--certificate',
@@ -100,6 +106,16 @@ def main(argv=None):
             print('Cannot read %s: %s' % (args.discovery_template, exc.strerror),
                   file=sys.stderr)
             return 2
+    config_template = []
+    if args.config_template:
+        try:
+            with open(args.config_template) as handle:
+                recorded = json.load(handle)
+            config_template = [bytes.fromhex(message['hex'])
+                               for message in recorded['messages']]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print('Cannot read %s: %s' % (args.config_template, exc), file=sys.stderr)
+            return 2
     private_key = certificate = None
     if bool(args.private_key) != bool(args.certificate):
         print('--private-key and --certificate go together', file=sys.stderr)
@@ -113,6 +129,7 @@ def main(argv=None):
     controller = Controller(ac_name=args.ac_name, control_ipv4=args.control_ipv4,
                             allow_plaintext_control=args.allow_plaintext_control,
                             wlan_config=wlan_config, discovery_template=template,
+                            config_template=config_template,
                             private_key=private_key, certificate=certificate)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)
@@ -124,7 +141,7 @@ def main(argv=None):
               file=sys.stderr)
     try:
         serve(controller, bind=args.bind, port=args.port, seconds=args.seconds,
-              stop_after_reply=args.once,
+              device=args.bind_device, stop_after_reply=args.once,
               on_event=lambda event: print(json.dumps(event, sort_keys=True), flush=True))
     except OSError as exc:
         print('Cannot listen on %s:%d: %s' % (args.bind, args.port, exc.strerror),

@@ -371,6 +371,23 @@ class ConfigurationUpdateTests(unittest.TestCase):
         self.assertEqual(private, [1024, 99])
         self.assertIsNone(controller.wlan_update(PEER))
 
+    def test_config_template_replays_one_message_per_peer_datagram(self):
+        # A recorded vendor push paces itself: the AP's response to one update
+        # is what triggers the next, so only one message is handed out per call.
+        recorded = [capwap.encode_control(capwap.MSG_CONFIG_UPDATE_REQUEST, 1, b'\x00\x25\x00\x06'
+                                          b'\x00\x00\x00\x00\x00\x00\x00\x01', vendor_length=True),
+                    capwap.encode_control(capwap.MSG_CONFIG_UPDATE_REQUEST, 2, b'\x00\x25\x00\x06'
+                                          b'\x00\x00\x00\x00\x00\x00\x00\x02', vendor_length=True)]
+        controller = Controller(config_template=recorded)
+        self.assertIsNone(controller.wlan_update(PEER))
+        controller.peer(PEER)['state'] = 'run'
+        self.assertEqual(controller.wlan_update(PEER), recorded[0])
+        self.assertEqual(controller.wlan_update(PEER), recorded[1])
+        self.assertIsNone(controller.wlan_update(PEER))
+        other = ('198.51.100.7', 1)
+        controller.peer(other)['state'] = 'run'
+        self.assertEqual(controller.wlan_update(other), recorded[0])
+
     def test_wlan_builder_bounds_and_unestablished_shapes(self):
         controller = Controller()
         with self.assertRaises(ValueError):
@@ -418,6 +435,20 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(event['event'], 'ignored')
         self.assertNotIn('NotCAPWAPsecret', repr(event))
         self.assertEqual(sent, [])
+
+    def test_ap_keeps_its_datagram_header_inside_the_dtls_channel(self):
+        # The AP encrypts the CAPWAP header it built, so the plaintext carries
+        # payload type DTLS over a control message. as_control must undo that
+        # without touching a header that is already clear.
+        join = capwap.encode_control(capwap.MSG_JOIN_REQUEST, 7, b'')
+        self.assertEqual(join[0], 0x00)
+        as_sent_by_ap = b'\x01' + join[1:]
+        with self.assertRaises(ValueError):
+            capwap.decode_control(as_sent_by_ap)
+        message = capwap.decode_control(capwap.as_control(as_sent_by_ap))
+        self.assertEqual(message['msg_type'], capwap.MSG_JOIN_REQUEST)
+        self.assertEqual(capwap.as_control(join), join)
+        self.assertEqual(capwap.as_control(b''), b'')
 
     def test_loopback_discovery_gets_a_response_from_the_socket(self):
         server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
