@@ -139,28 +139,6 @@ configuration payload from the recorded element-37 nesting
 9/99 encoders. Tests use independent hex vectors rather than round trips. The
 static evidence covers one WLAN per request; several require `allow_batch=True`.
 
-## Dashboard
-
-`--web-port` serves a read-only page next to the control plane:
-
-```bash
-python3 -m openac_research.ac --web-port 8080 --demo
-```
-
-It shows device identity, per-radio counters, utilization/noise/retry history,
-recent events and associated stations, refreshing from `/api/state` every two
-seconds. There is no framework and no CDN: the page is one stdlib handler with
-inline CSS, JS and SVG charts.
-
-Data has two sources. When a real AP is connected, the state comes from the
-control plane and the event log records Discovery, Join, Run and the WLAN push.
-`--demo` fills the same structures with synthetic samples so the page can be
-inspected without hardware; the page then carries a `demo data, no AP` badge so
-a simulated reading is never mistaken for a vendor measurement.
-
-The dashboard only reads. It cannot change radio settings, and it shows nothing
-the AC has not actually received.
-
 ## DTLS 1.0 channel
 
 `openac_research/aes.py`, `crypto.py` and `dtls.py` implement DTLS 1.0 with the
