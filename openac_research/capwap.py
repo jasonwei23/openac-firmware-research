@@ -243,4 +243,24 @@ def decode_control(datagram, strict=True):
         raise ValueError('%d unexpected bytes after the message element block' % extra)
     return dict(header=header, msg_type=msg_type, message=message_name(msg_type),
                 sequence=sequence, flags=flags, elements=decode_elements(body[:element_length]),
-                trailing_bytes=extra)
+                trailing_bytes=extra,
+                size=start + _CONTROL_HEADER.size + element_length)
+
+
+def split_control_messages(payload):
+    """Split a payload carrying one or more clear text control messages.
+
+    A DTLS record may carry several CAPWAP messages back to back, and a peer
+    that batches Join, Configure and Change State would otherwise be seen as
+    one malformed message. Returns (parsed, raw bytes) pairs.
+    """
+    payload = bytes(payload)
+    messages, offset = [], 0
+    while offset < len(payload):
+        message = decode_control(payload[offset:], strict=False)
+        size = message['size']
+        if size <= 0 or size > len(payload) - offset:
+            raise ValueError('Control message length exceeds the payload')
+        messages.append((message, payload[offset:offset + size]))
+        offset += size
+    return messages

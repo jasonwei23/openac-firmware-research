@@ -29,9 +29,18 @@ def _handle_dtls(controller, send, data, peer, address):
     for reply in replies:
         send(capwap.wrap_dtls(reply))
     answered = 0
+    pending = []
     for payload in list(session.application_data):
         try:
-            answer = controller.handle(payload, peer, trusted=True)
+            pending.extend(capwap.split_control_messages(payload))
+        except ValueError as exc:
+            session.application_data.clear()
+            return dict(peer=address, bytes=len(data), event='dtls',
+                        dtls_state=session.state, records=len(replies),
+                        answered=0, wlan_pushed=False, reason=str(exc))
+    for _message, raw in pending:
+        try:
+            answer = controller.handle(raw, peer, trusted=True)
         except ValueError as exc:
             # One bad control message must not end the whole service.
             reason = str(exc)
@@ -45,9 +54,17 @@ def _handle_dtls(controller, send, data, peer, address):
                 send(capwap.wrap_dtls(record_out))
             answered += 1
     session.application_data.clear()
+
+    pushed = False
+    update = controller.wlan_update(peer)
+    if update is not None:
+        for record_out in session.send_application(update):
+            send(capwap.wrap_dtls(record_out))
+        pushed = True
+
     return dict(peer=address, bytes=len(data), event='dtls',
                 dtls_state=session.state, records=len(replies),
-                answered=answered,
+                answered=answered, wlan_pushed=pushed,
                 reason=session.alert[1] if session.alert else None)
 
 

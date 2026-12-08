@@ -112,6 +112,15 @@ class ControlMessageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             capwap.decode_control(overrun)
 
+    def test_batched_control_messages_are_split_back_to_back(self):
+        # A peer may put several messages in one DTLS record.
+        blob = (capwap.encode_control(capwap.MSG_JOIN_REQUEST, 1)
+                + capwap.encode_control(capwap.MSG_CONFIG_STATUS_REQUEST, 2)
+                + capwap.encode_control(capwap.MSG_CHANGE_STATE_REQUEST, 3))
+        parts = capwap.split_control_messages(blob)
+        self.assertEqual([message['msg_type'] for message, _ in parts], [3, 5, 11])
+        self.assertEqual(b''.join(raw for _, raw in parts), blob)
+
     def test_dtls_datagram_is_not_parsed_as_control(self):
         with self.assertRaises(ValueError):
             capwap.decode_control(capwap.wrap_dtls(bytes.fromhex('16feff00')))
@@ -275,6 +284,25 @@ class ConfigurationUpdateTests(unittest.TestCase):
         self.assertEqual(message['message'], 'Configuration Update Request')
         self.assertEqual([len(body) for _, body in message['elements']], [36, 30])
         self.assertEqual(sum(4 + len(body) for _, body in message['elements']), 74)
+
+    def test_wlan_update_waits_for_run_and_fires_once(self):
+        controller = Controller(wlan_config=[dict(
+            wlan_id=1, ssid=b'lab', key=b'',
+            security=dict(private_type=99,
+                          fields=psk_security_fields(99, 1, 1, auth_type=2,
+                                                     encryption_algorithm=2),
+                          secret=b'12345678'))])
+        self.assertIsNone(controller.wlan_update(PEER))
+        controller.peer(PEER)['state'] = 'configured'
+        self.assertIsNone(controller.wlan_update(PEER))
+        controller.peer(PEER)['state'] = 'run'
+        update = controller.wlan_update(PEER)
+        message = capwap.decode_control(update)
+        self.assertEqual(message['msg_type'], capwap.MSG_CONFIG_UPDATE_REQUEST)
+        private = [decode_element(capwap.encode_element(etype, value)).private_type
+                   for etype, value in message['elements']]
+        self.assertEqual(private, [1024, 99])
+        self.assertIsNone(controller.wlan_update(PEER))
 
     def test_wlan_builder_bounds_and_unestablished_shapes(self):
         controller = Controller()

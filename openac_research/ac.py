@@ -12,7 +12,7 @@ import sys
 
 from . import capwap
 from .ac_service import serve
-from .controller import Controller
+from .controller import Controller, psk_security_fields
 
 
 def ipv4(text):
@@ -41,15 +41,38 @@ def main(argv=None):
     parser.add_argument('--once', action='store_true', help='Stop after the first reply')
     parser.add_argument('--allow-plaintext-control', action='store_true',
                         help='Lab only: answer Join/Configure outside DTLS')
+    parser.add_argument('--ssid', help='Push this SSID once the AP reaches Run')
+    parser.add_argument('--psk', default='', help='WPA passphrase for --ssid')
+    parser.add_argument('--vlan', type=int, default=1, help='VLAN candidate (default 1)')
+    parser.add_argument('--wlan-id', type=int, default=1, help='WLAN ID (default 1)')
+    parser.add_argument('--radio-id', type=int, default=1, help='Radio ID (default 1)')
+    parser.add_argument('--auth-type', type=int, default=2,
+                        help='authType byte; the enum meanings are unverified (default 2)')
+    parser.add_argument('--enc-alg', type=int, default=2,
+                        help='encAlg byte; the enum meanings are unverified (default 2)')
     args = parser.parse_args(argv)
 
+    wlan_config = []
+    if args.ssid:
+        security = psk_security_fields(99, args.radio_id, args.wlan_id,
+                                       auth_type=args.auth_type,
+                                       encryption_algorithm=args.enc_alg,
+                                       vlan_candidate=args.vlan)
+        wlan_config.append(dict(radio_id=args.radio_id, wlan_id=args.wlan_id,
+                                ssid=args.ssid.encode('utf-8'), key=b'',
+                                security=dict(private_type=99, fields=security,
+                                              secret=args.psk.encode('utf-8'))))
     controller = Controller(ac_name=args.ac_name, control_ipv4=args.control_ipv4,
-                            allow_plaintext_control=args.allow_plaintext_control)
+                            allow_plaintext_control=args.allow_plaintext_control,
+                            wlan_config=wlan_config)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)
     if not args.allow_plaintext_control:
         print('Discovery is answered in clear text; Join and the rest are accepted '
               'over the DTLS 1.0 channel on the same port.', file=sys.stderr)
+    if wlan_config:
+        print('WLAN %r will be pushed after the AP reaches Run.' % args.ssid,
+              file=sys.stderr)
     try:
         serve(controller, bind=args.bind, port=args.port, seconds=args.seconds,
               stop_after_reply=args.once,

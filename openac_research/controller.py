@@ -120,16 +120,18 @@ class Controller:
     """One AC identity, one state record per peer address."""
 
     def __init__(self, ac_name='openac', control_ipv4=None, vendor_field=OBSERVED_VENDOR_FIELD,
-                 vendor_type=0, allow_plaintext_control=False):
+                 vendor_type=0, allow_plaintext_control=False, wlan_config=None):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
         self.vendor_type = vendor_type
         self.allow_plaintext_control = allow_plaintext_control
+        self.wlan_config = list(wlan_config or [])
         self.peers = {}
         self.tx_sequence = 0
         self.dtls_key = None
         self.dtls_sessions = {}
+        self._wlan_sent = set()
 
     def dtls_session(self, peer):
         """Per-peer DTLS 1.0 session, created with a lazily generated key."""
@@ -243,6 +245,20 @@ class Controller:
             return capwap.encode_control(msg_type + 1, sequence,
                                          result_code_element(RESULT_UNRECOGNIZED_REQUEST))
         return None
+
+    def wlan_update(self, peer):
+        """Configuration Update Request for the configured WLAN, sent once.
+
+        Only offered after the AP reached the Run state, which is the point in
+        RFC 5415 where the AC starts pushing configuration. Returns None when
+        there is nothing to send or the update already went out.
+        """
+        if not self.wlan_config or peer in self._wlan_sent:
+            return None
+        if self.peer(peer)['state'] != STATE_RUN:
+            return None
+        self._wlan_sent.add(peer)
+        return self.configuration_update(self.wlan_elements(self.wlan_config))
 
     # --- AC-initiated configuration -------------------------------------
 

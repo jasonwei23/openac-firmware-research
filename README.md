@@ -8,9 +8,9 @@ The repository holds firmware structure analysis, the CAPWAP vendor element
 map, DTLS/WLAN configuration analysis, offline codecs, a runnable AC control
 plane, and an isolated QEMU laboratory.
 
-**Status:** Discovery is answered, and the DTLS 1.0 channel answers Join.
-Configure, Change State and actually applying a WLAN still have to be verified
-against real hardware.
+**Status:** the AC answers the whole control-plane conversation over DTLS 1.0
+and pushes a WLAN once the AP reports Run. Whether the AP applies that WLAN is
+the one thing still unverified; it needs real hardware.
 
 ## Reading order
 
@@ -124,6 +124,15 @@ The split follows RFC 5415 4.1:
   decrypted, and their CAPWAP messages handled as trusted. They are never
   parsed as clear text.
 
+Passing `--ssid` and `--psk` makes the AC push one WLAN as soon as a peer
+reaches the Run state; `--vlan`, `--wlan-id`, `--radio-id`, `--auth-type` and
+`--enc-alg` tune it. The authType and encAlg meanings are unverified, so they
+are explicit options rather than treated as known enum names.
+
+A DTLS record may carry several CAPWAP messages back to back, so decrypted
+payloads are split with `capwap.split_control_messages()` before they reach
+the state machine.
+
 `Controller.configuration_update()` and `wlan_elements()` build the
 configuration payload from the recorded element-37 nesting
 (`12345678 | vendor_type | private_type | length`), reusing the element 1024 and
@@ -203,7 +212,7 @@ treated as interoperability.
 
 ## Next steps
 
-- Push a WLAN through Configuration Update and confirm it is applied.
+- Connect a real AP and confirm it applies the pushed WLAN.
 - Verify the authType/encAlg enumerations and WLAN extension type 192.
 - Collect vendor-side captures, DTLS parameters and before/after configuration.
 - Once the control plane is complete, connect it to the Windows backend and the
