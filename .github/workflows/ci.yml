@@ -36,7 +36,11 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Install GnuTLS for the DTLS interop test
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y --no-install-recommends gnutls-bin
+        run: |
+          # The runner image ships a stale apt index and pinned versions in it
+          # 404 once the archive replaces them, so refresh before installing.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gnutls-bin
       - name: Test all offline tools and protocol vectors
         run: python -W error run_tests.py
       - name: Compile Python sources
