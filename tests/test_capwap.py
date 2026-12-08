@@ -246,14 +246,24 @@ class ConfigurationUpdateTests(unittest.TestCase):
 
 
 class ServiceTests(unittest.TestCase):
-    def test_handle_datagram_reports_dtls_without_replying(self):
+    def test_dtls_datagram_opens_a_session_without_answering_garbage(self):
         sent = []
         event = handle_datagram(Controller(), sent.append,
                                 capwap.wrap_dtls(bytes.fromhex('16feff00')), PEER)
         self.assertEqual(event['event'], 'dtls')
-        self.assertEqual(event['record_bytes'], 4)
+        self.assertEqual(event['dtls_state'], 'await_client_hello')
         self.assertEqual(sent, [])
         self.assertNotIn('payload', event)
+
+    def test_dtls_message_is_trusted_so_join_is_answered(self):
+        # Inside DTLS the plaintext restriction of RFC 5415 4.1 does not apply.
+        controller = Controller(ac_name='openac')
+        controller.handle(capwap.encode_control(capwap.MSG_DISCOVERY_REQUEST, 1), PEER)
+        reply = controller.handle(capwap.encode_control(capwap.MSG_JOIN_REQUEST, 2),
+                                  PEER, trusted=True)
+        message = capwap.decode_control(reply)
+        self.assertEqual(message['msg_type'], capwap.MSG_JOIN_RESPONSE)
+        self.assertEqual(controller.peer(PEER)['state'], 'joined')
 
     def test_handle_datagram_reports_malformed_without_leaking_input(self):
         sent = []

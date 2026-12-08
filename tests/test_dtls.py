@@ -138,6 +138,27 @@ class FinishedTests(unittest.TestCase):
         self.assertNotEqual(client, server)
 
 
+class MacLayoutTests(unittest.TestCase):
+    """The MAC input order that cost a full debugging cycle to find."""
+
+    def test_header_is_epoch_then_sequence_then_type_then_version(self):
+        # epoch 1, seq 0, type 22 (handshake), version feff.
+        self.assertEqual(dtls.mac_header(1, 0, dtls.CONTENT_HANDSHAKE).hex(),
+                         '0001' '000000000000' '16' 'feff')
+        self.assertEqual(dtls.mac_header(0, 0x0102030405, 23, b'\xfe\xfd').hex(),
+                         '0000' '000102030405' '17' 'fefd')
+
+    def test_known_record_mac_vector(self):
+        # Independent vector: fixed key, fixed IV, so the whole record is pinned.
+        state = dtls.CipherState(aes.Aes(bytes(range(16))), bytes(range(20)))
+        sealed = state.seal(dtls.CONTENT_APPLICATION, 1, 0, b'abc', b'\xfe\xff',
+                            iv=bytes(range(16, 32)))
+        self.assertEqual(sealed.hex(),
+                         '101112131415161718191a1b1c1d1e1f'
+                         'd01656d4487ea57cf5b1d40a23e10c57d76b1618d94a9ce5cf7476a5d5744e0c')
+        self.assertEqual(state.open(dtls.CONTENT_APPLICATION, 1, 0, sealed, b'\xfe\xff'), b'abc')
+
+
 class CipherStateTests(unittest.TestCase):
     def test_seal_and_open_roundtrip(self):
         state = dtls.CipherState(aes.Aes(b'\x07' * 16), b'\x09' * 20)

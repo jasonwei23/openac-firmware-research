@@ -9,21 +9,22 @@ Record protection follows RFC 4347 4.1.2, which inherits TLS 1.1 behaviour:
 each record carries an explicit IV and the MAC covers the wire epoch and
 sequence number instead of a stream position.
 
-STATUS - experimental, not wired into the AC service.
+STATUS - interoperable with GnuTLS, the TLS library the vendor AC uses.
 
-Verified against a LibreSSL 3.3.6 `openssl s_client -dtls1` peer:
-  * the ClientHello parses and a well-formed ServerHello/Certificate/
-    ServerHelloDone flight is accepted (the peer reads our certificate),
-  * the premaster secret decrypts with RSA PKCS#1 v1.5 and the derived
-    keys decrypt the peer's Finished record into a valid handshake message,
-  * the Finished verify_data matches in both directions, which pins the
-    TLS 1.0 PRF, the master secret and the handshake transcript.
+Verified against gnutls-cli 3.8.10 on OpenWrt (DTLS 1.0 forced):
 
-Not yet working:
-  * the record MAC does not verify in either direction, so no session
-    reaches STATE_ESTABLISHED. `tests/test_dtls.py` covers the codecs and
-    the crypto with published vectors, but nothing here has completed a
-    handshake against a real peer, so do not treat it as interoperable.
+  * handshake completes as (DTLS1.0)-(X.509)-(RSA)-(AES-128-CBC)-(SHA1),
+  * application data round-trips in both directions,
+  * the peer parses the generated self-signed certificate and reads its key.
+
+The record MAC was the last bug: the MAC input is epoch||sequence first,
+then type, then version, then the plaintext length (RFC 4347 4.1.2.1). With
+type placed first, decryption still succeeds and only the MAC fails, which
+is why it looked like a key problem. `mac_header()` now pins that order and
+`tests/test_dtls.py` covers it with an explicit vector.
+
+Limits that remain: no certificate validation (matching the AP's verify mode
+0), no cookie exchange, no fragmentation, and RSA key exchange only.
 """
 import hashlib
 import hmac
@@ -33,7 +34,9 @@ import struct
 from . import crypto
 from .aes import Aes, cbc_decrypt, cbc_encrypt
 
-VERSION = b'\xfe\xff'
+VERSION = b'\xfe\xff'          # DTLS 1.0, what the AP's CyaSSL client speaks
+VERSION_12 = b'\xfe\xfd'       # DTLS 1.2, used only to cross-check the record MAC
+VERSIONS = (VERSION, VERSION_12)
 BLOCK = 16
 MAC_SIZE = 20
 
@@ -140,10 +143,30 @@ def parse_client_hello(body):
                 cookie=cookie, cipher_suites=suites, compression=compression)
 
 
-def finished_verify_data(master_secret, label, transcript_hashes):
+def prf(version, secret, label, seed, length):
+    """TLS 1.0/1.1 uses MD5+SHA1; TLS 1.2/DTLS 1.2 uses SHA-256."""
+    if version == VERSION_12:
+        return crypto.prf12(secret, label, seed, length)
+    return crypto.prf10(secret, label, seed, length)
+
+
+def finished_verify_data(master_secret, label, transcript_hashes, version=VERSION):
     """12-byte verify_data over the normalised handshake transcript."""
+    if version == VERSION_12:
+        return prf(version, master_secret, label, transcript_hashes, 12)
     md5, sha1 = transcript_hashes
-    return crypto.prf10(master_secret, label, md5 + sha1, 12)
+    return prf(version, master_secret, label, md5 + sha1, 12)
+
+
+def mac_header(epoch, sequence, content_type, version=VERSION):
+    """Input that precedes the plaintext in the record MAC (RFC 4347 4.1.2.1).
+
+    TLS 1.1 order: the 64-bit epoch||sequence number first, then the record
+    type, then the version, then the separate 2-byte length. Getting this
+    order wrong still decrypts correctly and only shows up as a MAC failure.
+    """
+    return (struct.pack('!H', epoch) + sequence.to_bytes(6, 'big')
+            + bytes([content_type]) + version)
 
 
 class CipherState:
@@ -153,16 +176,17 @@ class CipherState:
         self.cipher = cipher
         self.mac_key = mac_key
 
-    def seal(self, content_type, epoch, sequence, plaintext, version=VERSION):
-        header = bytes([content_type]) + version + struct.pack('!H', epoch) \
-            + sequence.to_bytes(6, 'big')
+    def seal(self, content_type, epoch, sequence, plaintext, version=VERSION, iv=None):
+        header = mac_header(epoch, sequence, content_type, version)
         mac = hmac.new(self.mac_key,
                        header + struct.pack('!H', len(plaintext)) + plaintext,
                        hashlib.sha1).digest()
         inner = plaintext + mac
         padding = BLOCK - (len(inner) + 1) % BLOCK
         inner += bytes([padding]) * (padding + 1)
-        iv = os.urandom(BLOCK)
+        iv = os.urandom(BLOCK) if iv is None else bytes(iv)
+        if len(iv) != BLOCK:
+            raise ValueError('Explicit IV must be 16 bytes')
         return iv + cbc_encrypt(self.cipher, iv, inner)
 
     def open(self, content_type, epoch, sequence, fragment, version=VERSION):
@@ -179,8 +203,7 @@ class CipherState:
         if len(inner) < MAC_SIZE:
             raise ValueError('Record is shorter than its MAC')
         plaintext, mac = inner[:-MAC_SIZE], inner[-MAC_SIZE:]
-        header = bytes([content_type]) + version + struct.pack('!H', epoch) \
-            + sequence.to_bytes(6, 'big')
+        header = mac_header(epoch, sequence, content_type, version)
         expected = hmac.new(self.mac_key,
                             header + struct.pack('!H', len(plaintext)) + plaintext,
                             hashlib.sha1).digest()
@@ -207,6 +230,7 @@ class DtlsServer:
         self.server_random = server_random or os.urandom(32)
         self.state = self.STATE_CLIENT_HELLO
 
+        self.version = VERSION
         self._transcript = hashlib.md5(), hashlib.sha1()
         self._session_id = b''
         self._client_random = b''
@@ -228,7 +252,14 @@ class DtlsServer:
             digest.update(message)
 
     def _digests(self):
+        if self.version == VERSION_12:
+            return self._transcript[0].copy().digest()
         return self._transcript[0].copy().digest(), self._transcript[1].copy().digest()
+
+    def _start_transcript(self, version):
+        self.version = version
+        self._transcript = ((hashlib.sha256(),) if version == VERSION_12
+                            else (hashlib.md5(), hashlib.sha1()))
 
     # --- record helpers -------------------------------------------------
 
@@ -295,6 +326,27 @@ class DtlsServer:
 
         return self._fatal(ValueError('Unsupported DTLS content type %d' % content_type))
 
+    def feed_datagram(self, datagram):
+        """Handle every DTLS record in one UDP datagram.
+
+        Peers coalesce a whole flight into a single datagram: GnuTLS, for
+        example, sends ClientKeyExchange + ChangeCipherSpec + Finished
+        together, so handling only the first record stalls the handshake.
+        """
+        datagram = bytes(datagram)
+        responses, offset = [], 0
+        while offset + 13 <= len(datagram):
+            length = int.from_bytes(datagram[offset + 11:offset + 13], 'big')
+            end = offset + 13 + length
+            if end > len(datagram):
+                self._fatal(ValueError('Record length exceeds the datagram'))
+                break
+            responses.extend(self.feed(datagram[offset:end]))
+            if self.state == self.STATE_FAILED:
+                break
+            offset = end
+        return responses
+
     def send_application(self, payload):
         payload = bytes(payload)
         if self.state != self.STATE_ESTABLISHED:
@@ -344,9 +396,10 @@ class DtlsServer:
             hello = parse_client_hello(message['body'])
         except ValueError as exc:
             return self._fatal(exc)
-        if hello['version'] != VERSION:
-            return self._fatal(ValueError('Peer offered DTLS version %s, need feff'
+        if hello['version'] not in VERSIONS:
+            return self._fatal(ValueError('Peer offered DTLS version %s, need feff or fefd'
                                           % hello['version'].hex()))
+        self._start_transcript(hello['version'])
         self.record_version = hello['version']
         if self.cipher_suite not in hello['cipher_suites']:
             return self._fatal(ValueError('Peer does not offer %s'
@@ -356,7 +409,7 @@ class DtlsServer:
         self._session_id = bytes([0])
         self._hash(message['raw'])
 
-        server_hello = (VERSION + self.server_random + self._session_id
+        server_hello = (self.version + self.server_random + self._session_id
                         + struct.pack('!H', self.cipher_suite) + b'\x00')
         certificate_list = (len(self.certificate).to_bytes(3, 'big') + self.certificate)
         certificate = len(certificate_list).to_bytes(3, 'big') + certificate_list
@@ -382,17 +435,17 @@ class DtlsServer:
         if len(pre_master) != 48:
             return self._fatal(ValueError('Premaster secret must be 48 bytes'))
         self._hash(message['raw'])
-        self._master_secret = crypto.prf10(
-            pre_master, b'master secret', self._client_random + self.server_random, 48)
+        self._master_secret = prf(self.version, pre_master, b'master secret',
+                                  self._client_random + self.server_random, 48)
         self._derive_keys()
         self.pending_finished = message['message_seq'] + 1
         return []
 
     def _derive_keys(self):
         size = CIPHER_SUITES[self.cipher_suite]['key_bytes']
-        block = crypto.prf10(self._master_secret, b'key expansion',
-                             self.server_random + self._client_random,
-                             2 * MAC_SIZE + 2 * size)
+        block = prf(self.version, self._master_secret, b'key expansion',
+                    self.server_random + self._client_random,
+                    2 * MAC_SIZE + 2 * size)
         client_mac = block[:MAC_SIZE]
         server_mac = block[MAC_SIZE:2 * MAC_SIZE]
         client_key = block[2 * MAC_SIZE:2 * MAC_SIZE + size]
@@ -404,14 +457,14 @@ class DtlsServer:
         if self._master_secret is None:
             return self._fatal(ValueError('Finished arrived before ClientKeyExchange'))
         expected = finished_verify_data(self._master_secret, b'client finished',
-                                        self._digests())
+                                        self._digests(), self.version)
         if not hmac.compare_digest(message['body'], expected):
             return self._fatal(ValueError('Client Finished did not verify'))
         self._hash(message['raw'])
 
         records = [self._record(CONTENT_CHANGE_CIPHER_SPEC, b'\x01')]
         verify = finished_verify_data(self._master_secret, b'server finished',
-                                      self._digests())
+                                      self._digests(), self.version)
         finished = encode_handshake(HANDSHAKE_FINISHED, 3, verify)
         self._hash(finished)
         records.append(self._record(CONTENT_HANDSHAKE, finished))

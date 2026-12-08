@@ -18,6 +18,39 @@ def describe(peer):
     return '%s:%d' % (peer[0], peer[1])
 
 
+def _handle_dtls(controller, send, data, peer, address):
+    """Decrypt a DTLS datagram, answer the CAPWAP message inside it."""
+    try:
+        record = capwap.unwrap_dtls(data)
+    except ValueError as exc:
+        return dict(peer=address, bytes=len(data), event='malformed', reason=str(exc))
+    session = controller.dtls_session(peer)
+    replies = session.feed_datagram(record)
+    for reply in replies:
+        send(capwap.wrap_dtls(reply))
+    answered = 0
+    for payload in list(session.application_data):
+        try:
+            answer = controller.handle(payload, peer, trusted=True)
+        except ValueError as exc:
+            # One bad control message must not end the whole service.
+            reason = str(exc)
+            answer = None
+            session.application_data.clear()
+            return dict(peer=address, bytes=len(data), event='dtls',
+                        dtls_state=session.state, records=len(replies),
+                        answered=0, reason=reason)
+        if answer is not None:
+            for record_out in session.send_application(answer):
+                send(capwap.wrap_dtls(record_out))
+            answered += 1
+    session.application_data.clear()
+    return dict(peer=address, bytes=len(data), event='dtls',
+                dtls_state=session.state, records=len(replies),
+                answered=answered,
+                reason=session.alert[1] if session.alert else None)
+
+
 def handle_datagram(controller, send, data, peer):
     """Process one datagram; `send(reply)` delivers a reply if owed."""
     address = describe(peer)
@@ -26,9 +59,7 @@ def handle_datagram(controller, send, data, peer):
     except ValueError as exc:
         return dict(peer=address, bytes=len(data), event='ignored', reason=str(exc))
     if kind == 'dtls':
-        return dict(peer=address, bytes=len(data), event='dtls',
-                    record_bytes=max(len(data) - len(capwap.DTLS_HEADER), 0),
-                    reason='DTLS channel needs a TLS backend; not implemented')
+        return _handle_dtls(controller, send, data, peer, address)
     try:
         message = capwap.decode_control(data)
         reply = controller.handle(data, peer)

@@ -3,8 +3,8 @@
     python3 -m openac_research.ac --ac-name OpenAC --seconds 60
 
 Every received datagram is reported as one JSON line. Payloads and keys are
-never printed. Join and Configuration need the DTLS channel, which this tool
-does not implement; DTLS datagrams are reported instead of being answered.
+never printed. Discovery is answered in clear text; everything else is
+accepted inside the DTLS 1.0 channel that shares the same UDP port.
 """
 import argparse
 import json
@@ -48,8 +48,8 @@ def main(argv=None):
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)
     if not args.allow_plaintext_control:
-        print('Join and Configuration require DTLS and are not implemented; '
-              'only Discovery is answered.', file=sys.stderr)
+        print('Discovery is answered in clear text; Join and the rest are accepted '
+              'over the DTLS 1.0 channel on the same port.', file=sys.stderr)
     try:
         serve(controller, bind=args.bind, port=args.port, seconds=args.seconds,
               stop_after_reply=args.once,

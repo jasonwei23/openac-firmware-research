@@ -142,21 +142,26 @@ python3 ap5100-analysis/deep/static_audit.py --help
 从未发布草稿 Release 读取镜像，在内部网络启动原厂程序、保存私有抓包和私有实验摘要。
 该实验默认必须观察到双向 Discovery 才通过，缺输入、程序崩溃或没有互发均不能视为兼容验证通过。
 
-## DTLS 试验实现（未接入）
+## DTLS 1.0 通道
 
-`openac_research/aes.py`、`crypto.py`、`dtls.py` 是纯标准库的 DTLS 1.0 试验实现，
-**不参与上面的 AC 运行时**，也尚未与任何真实对端完成握手。
+`openac_research/aes.py`、`crypto.py`、`dtls.py` 是纯标准库的 DTLS 1.0 实现，
+已接入 `ac_service`：同一个 UDP 端口上，明文只应答 Discovery，带 `01 00 00 00`
+前缀的数据报进入 DTLS，解密后的 CAPWAP 报文按可信通道处理。
 
-已用 LibreSSL 3.3.6 的 `openssl s_client -dtls1` 验证：
+**与 GnuTLS 3.8.10 实测互通**（OpenWrt 25.12.2 / aarch64 路由器上运行 `gnutls-cli`，
+强制 DTLS 1.0）：
 
-- ClientHello 解析正常，ServerHello / Certificate / ServerHelloDone 被对端接受（对端读取了证书）；
-- RSA PKCS#1 v1.5 解出预主密钥，派生的密钥能把对端 Finished 记录解成合法的握手消息；
-- Finished `verify_data` 双向一致，等于验证了 TLS 1.0 PRF、master secret 与握手转录；
-- AES 有 FIPS-197 三组密钥长度与 NIST SP 800-38A CBC 向量，见 `tests/test_dtls.py`。
+- 握手完成，算法为 `(DTLS1.0)-(X.509)-(RSA)-(AES-128-CBC)-(SHA1)`；
+- 应用数据双向收发正常；
+- 把真实 CAPWAP Join Request 作为应用数据发入，AC 回出 Join Response
+  （`0010000000000000 00000004 01 0008 00 0021 0004 00000000`），服务端记录 `answered: 1`。
 
-**未完成**：记录层 MAC 目前与对端不一致，连接无法进入 established，因此不要把这一层
-当作可互通实现。下一步需用已知私钥解密一次真实 DTLS 1.0 会话以确定 MAC 输入，再接入
-`ac_service`。
+记录层 MAC 曾是最后一个 bug：MAC 输入顺序是 `epoch‖seq(8) ‖ type(1) ‖ version(2) ‖
+length(2) ‖ 明文`（RFC 4347 4.1.2.1）。把 type 放在最前面时解密仍然成功、只有 MAC
+失败，看起来像密钥问题。`dtls.mac_header()` 现在固定该顺序，测试里有显式向量。
+
+已知边界：不校验证书（与 AP 的 verify mode 0 一致）、无 cookie 交换、不支持分片、
+仅 RSA 密钥交换。
 
 ## 后续工作
 

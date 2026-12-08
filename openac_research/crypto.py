@@ -29,6 +29,17 @@ def prf10(secret, label, seed, length):
     return bytes(a ^ b for a, b in zip(md5, sha1))[:length]
 
 
+def prf12(secret, label, seed, length):
+    """TLS 1.2 PRF: P_SHA256 over label + seed."""
+    secret, label, seed = bytes(secret), bytes(label), bytes(seed)
+    out = b''
+    block = hmac.new(secret, label + seed, hashlib.sha256).digest()
+    while len(out) < length:
+        out += hmac.new(secret, block + label + seed, hashlib.sha256).digest()
+        block = hmac.new(secret, block, hashlib.sha256).digest()
+    return out[:length]
+
+
 def mac_sha1(key, message):
     return hmac.new(bytes(key), bytes(message), hashlib.sha1).digest()
 

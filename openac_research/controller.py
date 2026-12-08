@@ -15,7 +15,7 @@ Scope, stated plainly:
     ap5100-analysis/deep/protocol_shapes.json, but this module still cannot
     complete a real Join: that needs the DTLS server, which is not implemented.
 """
-from . import capwap
+from . import capwap, crypto, dtls
 from .vendor_codec import OBSERVED_VENDOR_FIELD, VendorElement, encode_element as encode_vendor
 from .wlan import encode_add_wlan, encode_radio, encode_security
 
@@ -119,6 +119,19 @@ class Controller:
         self.allow_plaintext_control = allow_plaintext_control
         self.peers = {}
         self.tx_sequence = 0
+        self.dtls_key = None
+        self.dtls_sessions = {}
+
+    def dtls_session(self, peer):
+        """Per-peer DTLS 1.0 session, created with a lazily generated key."""
+        session = self.dtls_sessions.get(peer)
+        if session is None:
+            if self.dtls_key is None:
+                self.dtls_key = crypto.RsaKey.generate(2048)
+            name = self.ac_name if isinstance(self.ac_name, str) else 'openac'
+            session = dtls.DtlsServer(self.dtls_key, name)
+            self.dtls_sessions[peer] = session
+        return session
 
     def peer(self, peer):
         return self.peers.setdefault(peer, dict(state='new', requests=0, last_sequence=None))
@@ -134,11 +147,12 @@ class Controller:
             elements += control_ipv4_element(self.control_ipv4)
         return capwap.encode_control(capwap.MSG_DISCOVERY_RESPONSE, sequence, elements)
 
-    def handle(self, datagram, peer):
-        """Handle one clear text datagram; return the reply to send, or None.
+    def handle(self, datagram, peer, trusted=False):
+        """Handle one CAPWAP control message; return the reply to send, or None.
 
-        Raises ValueError for malformed input. DTLS datagrams must be unwrapped
-        by the caller first; they are rejected here, not silently ignored.
+        `trusted` marks a message that arrived inside the DTLS channel, which
+        RFC 5415 requires for everything but Discovery. Raises ValueError for
+        malformed input; DTLS records must be decrypted by the caller first.
         """
         if capwap.classify(datagram) != 'clear':
             raise ValueError('DTLS datagrams require a DTLS server')
@@ -153,7 +167,7 @@ class Controller:
             record['state'] = STATE_DISCOVERED
             return self._discovery_response(message['sequence'])
 
-        if not self.allow_plaintext_control:
+        if not trusted and not self.allow_plaintext_control:
             # RFC 5415 4.1: drop every clear text control message except Discovery.
             return None
 
