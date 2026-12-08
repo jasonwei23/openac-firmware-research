@@ -16,9 +16,9 @@ Scope, stated plainly:
     ap5100-analysis/deep/protocol_shapes.json. They are still unverified
     against a real AP: nothing here knows yet what the AP accepts after Join.
 """
-from . import capwap, crypto, dtls
+from . import capwap, crypto, dtls, elements as element_types
 from .vendor_codec import OBSERVED_VENDOR_FIELD, VendorElement, encode_element as encode_vendor
-from .wlan import encode_add_wlan, encode_radio, encode_security
+from .wlan import encode_add_wlan, encode_radio, encode_security, encode_wlan_list
 
 import struct
 
@@ -85,7 +85,22 @@ def add_wlan_fields(radio_id, wlan_id, ssid=b'', *, capability=0,
 
 
 def add_wlan_element(fields, key=b'', vendor_field=OBSERVED_VENDOR_FIELD, vendor_type=0):
-    return private_element(1024, encode_add_wlan(fields, key), vendor_field, vendor_type)
+    payload = encode_add_wlan(fields, key)
+    element_types.check_length(1024, len(payload))
+    return private_element(1024, payload, vendor_field, vendor_type)
+
+
+def wlan_list_element(entries, header_u32=1, vendor_field=OBSERVED_VENDOR_FIELD, vendor_type=0):
+    """Private 30, one (radio, SSID) per entry.
+
+    The AP-side handler removes each listed WLAN, so this is a removal list
+    rather than a configuration push. The AC300 registry bounds the payload to
+    8 + 33 * n with n <= 48, which is also the largest list the vendor encoder
+    can produce in one element.
+    """
+    payload = encode_wlan_list(dict(header_u32=header_u32, entries=entries))
+    element_types.check_length(30, len(payload), private=True)
+    return private_element(30, payload, vendor_field, vendor_type)
 
 
 def psk_security_fields(private_type, radio_id, wlan_id, *, auth_type,
@@ -275,27 +290,32 @@ class Controller:
 
         Each entry accepts radio_id, wlan_id, ssid, capability, key,
         suppress_ssid and an optional security dict with private_type,
-        fields and secret. The static evidence only shows one WLAN per
-        request, so several entries require allow_batch=True.
+        fields and secret. Every element is checked against the length range
+        recorded in elements.py, which is where a vendor parser would drop it.
+
+        The static evidence only shows one WLAN per request, so several
+        entries still require allow_batch=True: the AC300 registry proves a
+        type-30 list holds 48 entries and element 1024 up to 2048 bytes, but
+        it does not prove the AP accepts a batched push.
         """
         wlans = list(wlans)
         if len(wlans) > 1 and not allow_batch:
             raise ValueError('One WLAN per request; batching is not verified')
-        elements = []
+        block = []
         if radio is not None:
-            elements.append(radio_element(vendor_field=self.vendor_field,
-                                          vendor_type=self.vendor_type, **radio))
+            block.append(radio_element(vendor_field=self.vendor_field,
+                                       vendor_type=self.vendor_type, **radio))
         for wlan in wlans:
             fields = add_wlan_fields(
                 wlan.get('radio_id', 1), wlan['wlan_id'], wlan.get('ssid', b''),
                 capability=wlan.get('capability', 0),
                 suppress_ssid=wlan.get('suppress_ssid', 1))
-            elements.append(add_wlan_element(fields, wlan.get('key', b''),
-                                             self.vendor_field, self.vendor_type))
+            block.append(add_wlan_element(fields, wlan.get('key', b''),
+                                          self.vendor_field, self.vendor_type))
             security = wlan.get('security')
             if security:
-                elements.append(security_element(security['private_type'],
-                                                 security['fields'],
-                                                 security.get('secret', b''),
-                                                 self.vendor_field, self.vendor_type))
-        return elements
+                block.append(security_element(security['private_type'],
+                                              security['fields'],
+                                              security.get('secret', b''),
+                                              self.vendor_field, self.vendor_type))
+        return block

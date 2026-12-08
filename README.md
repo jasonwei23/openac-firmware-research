@@ -1,8 +1,8 @@
 # OpenAC Firmware Research
 
 Research notes and tooling for driving existing TP-LINK access points from an
-open-source controller. Current subjects: **TL-AC100 V5** (hardware AC) and
-**TL-7AP5100HC-PoE/DC EasyMesh V1** (AP).
+open-source controller. Current subjects: **TL-AC100 V5** and **TL-AC300 V5**
+(hardware ACs) and **TL-7AP5100HC-PoE/DC EasyMesh V1** (AP).
 
 The repository holds firmware structure analysis, the CAPWAP vendor element
 map, DTLS/WLAN configuration analysis, offline codecs, a runnable AC control
@@ -18,9 +18,11 @@ the one thing still unverified; it needs real hardware.
 1. [Latest DTLS, WLAN and emulation analysis](ap5100-analysis/deep/DTLS_WLAN_Static_Analysis.txt)
 2. [AP/AC protocol comparison](ap5100-analysis/AP_AC_Analysis.txt)
 3. [AC100 initial analysis](ac100-analysis/analysis.txt)
-4. [94 AP private descriptor objects](ap5100-analysis/ap_protocol_map.csv) / [JSON](ap5100-analysis/ap_protocol_map.json)
-5. [Protocol layouts and open fields](ap5100-analysis/deep/protocol_shapes.json)
-6. [Static constants and dependency checks](ap5100-analysis/deep/static_evidence.json)
+4. [AC300 element registry and private codecs](ac300-analysis/analysis.md) —
+   [221 element types](ac300-analysis/element_map.csv) / [JSON](ac300-analysis/element_map.json)
+5. [94 AP private descriptor objects](ap5100-analysis/ap_protocol_map.csv) / [JSON](ap5100-analysis/ap_protocol_map.json)
+6. [Protocol layouts and open fields](ap5100-analysis/deep/protocol_shapes.json)
+7. [Static constants and dependency checks](ap5100-analysis/deep/static_evidence.json)
 
 Earlier reports keep the evidence boundary of their stage; prefer
 `ap5100-analysis/deep/` for current conclusions. The third-party AC100 V6
@@ -46,6 +48,18 @@ inferred:
 | Change State Response | requires message type 12 and a declared element length of exactly 3 with nothing behind it, which pins the vendor convention `element_bytes + 3` |
 | Configure Response content | `CWParseConfigureResponseMessage` accepts only element types 2, 3, 12, 16, 23, 32, 37 and 40 and raises on anything else, so Result Code (33) is rejected even though RFC 5415 requires it. Binding types 1024..2047 are claimed earlier by `CWBindingCheckType` |
 
+The AC300 firmware (`3c8ab146...`) was not run either. Unlike the AP image it
+keeps a symbol list, so its CAPWAP element registry could be read directly:
+
+| Item | Evidence |
+| --- | --- |
+| Element registry | `/usr/sbin/uac` `.data` holds 0x30-byte records (`uint16 type`, name pointer, `uint16 min`, `uint16 max`, then parse/assemble/create/free/dump/length) covering 73 standard and 148 private types with length bounds. Nothing about this registry is inferred from RFC 5415 |
+| Element numbering | Control IPv4/IPv6 are 10/11, Local IPv4/IPv6 are 30/54 and ECN is 53; 9, 19, 42, 43 and 46 are unused, and the IEEE binding range starts at 1024. This agrees with the AP dispatcher evidence above |
+| Private 30 | `private wlan list` is bounded to `8 + 33 * n`, maximum 1592, so at most 48 entries — the same shape `wlan.encode_wlan_list` already produced |
+| Private 192 | `private config extension` spans 5..65255 bytes as `radio_id + uint32 length + payload`, so it is not fixed length |
+| Element 1024 | `ieee 802.11 add wlan`, 20..2048 bytes |
+| DTLS peer | the AC links `libgnutls.so.28`, which is the library the interop test uses |
+
 ## Offline tools
 
 Everything uses the Python standard library only and runs on Python 3.9+. The
@@ -55,7 +69,9 @@ and imports still work. Run the commands from the repository root.
 | Area | Supported |
 | --- | --- |
 | Element 37 | single and concatenated element codecs, length checks, two-uint16 protocol version |
+| Element registry | every recorded standard and private type with its name and length range, addressable from the CLI |
 | WLAN | offline codecs for element 1024 and private types 9/99, 30 and 8 |
+| Private | offline codecs for types 92, 93, 112, 113, 114, 115, 141, 182 and 192 |
 | Security | recorded layouts for modes 0/1/2/4; decoding redacts the secret, encoding requires it explicitly |
 | Radio | 16/20/22/26-byte layouts selected by two independent capability bits, unknown enum names preserved |
 | Firmware | SHA-256 allow-list, XZ SquashFS, base and extended files and directories, fragments and sparse blocks; special files are recorded only |
@@ -74,8 +90,19 @@ private payload, name the type explicitly, for example
 flags `--capability-word0 2 --capability-word2 64`. Element 1024 uses
 `--element 1024 --hex HEX`. The input is an element or a payload, never a whole
 CAPWAP packet. Unknown vendors and private types are reported by length only,
-so keys inside unrecognised bytes never reach a log. The span semantics of type
-192 are still unverified, so no encoder is offered.
+so keys inside unrecognised bytes never reach a log.
+
+`--list-elements` prints the whole registry with its bounds:
+
+```bash
+python3 -m openac_research --list-elements
+```
+
+Types outside the registry stay opaque; the ones with a derived layout decode
+directly, for example `--element 37 --private-type 141 --hex '0000002a0000000a'`.
+The nested payload of type 192 is still opaque because the vendor routine that
+parses it has not been derived, and types 148 and 201 are registered by name and
+bounds only.
 
 The Python API builds synthetic test vectors:
 
@@ -93,7 +120,8 @@ assert encode_security(99, fields, secret=b'abc') == payload
 ```
 
 `encode_add_wlan`, `encode_wlan_list` and `encode_radio` take the field
-dictionaries produced by the matching decoders. An added WLAN takes its key
+dictionaries produced by the matching decoders, as do the private codecs in
+`openac_research/private_elements.py`. An added WLAN takes its key
 through `key=` and a security block through `secret=`; both default to empty,
 and a length that disagrees with the recorded fields is rejected. The encoders
 only produce bytes offline; they never send configuration.
@@ -136,8 +164,13 @@ the state machine.
 `Controller.configuration_update()` and `wlan_elements()` build the
 configuration payload from the recorded element-37 nesting
 (`12345678 | vendor_type | private_type | length`), reusing the element 1024 and
-9/99 encoders. Tests use independent hex vectors rather than round trips. The
-static evidence covers one WLAN per request; several require `allow_batch=True`.
+9/99 encoders. Each element is checked against the length range in
+`openac_research/elements.py` before it is framed, because the vendor parsers
+drop an out-of-range element silently. `wlan_list_element()` builds a private-30
+removal list and enforces the recorded 48-entry ceiling. Tests use independent
+hex vectors rather than round trips. The static evidence still covers one WLAN
+per request, so several entries require `allow_batch=True`: the AC300 registry
+proves the capacity but not that the AP accepts a batched push.
 
 ## DTLS 1.0 channel
 
@@ -179,7 +212,9 @@ regressions. No firmware and no third-party package is needed.
 
 Synthetic ELF, SquashFS and protocol vectors cover truncation, bad lengths,
 path traversal, directory loops, fragment and sparse files, both byte orders,
-capability extensions and secret redaction.
+capability extensions and secret redaction. `tests/test_elements.py` keeps
+`openac_research/elements.py` in step with `ac300-analysis/element_map.json` and
+checks every private codec against a hand-written vector and every truncation.
 
 `tests/test_interop_dtls.py` goes further: it starts the AC as a real process
 and drives the whole conversation with `gnutls-cli` over DTLS 1.0, asserting
@@ -228,7 +263,9 @@ treated as interoperability.
   cannot run in public CI: it needs the firmware, which is never committed and
   whose draft-release assets are still missing, so CI stops at an independent
   DTLS peer rather than a simulated AP.
-- Verify the authType/encAlg enumerations and WLAN extension type 192.
+- Verify the authType/encAlg enumerations. Type 192's span is settled but the
+  list it carries is not; deriving `cw_priv_config_extension_parse` and the
+  `wsrv_enable_para` variant dispatch (type 148) is the next static step.
 - Collect vendor-side captures, DTLS parameters and before/after configuration.
 - Once the control plane is complete, connect it to the Windows backend and the
   web interface.

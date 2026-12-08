@@ -175,7 +175,8 @@ class CommandLineTests(unittest.TestCase):
         self.assertNotIn(secret.hex(), result.stdout + result.stderr)
 
     def test_unknown_vendor_and_private_payloads_are_opaque(self):
-        for vendor, vendor_type, kind in [(0x12345678, 0, 192), (123, 0, 99), (0x12345678, 1, 99)]:
+        # 192 is a known type now; 4095 is outside the observed table entirely.
+        for vendor, vendor_type, kind in [(0x12345678, 0, 4095), (123, 0, 99), (0x12345678, 1, 99)]:
             raw = encode_element(VendorElement(vendor, vendor_type, kind, b'SECRET'))
             result = self.run_cli('--element', '37', '--hex', raw.hex())
             self.assertEqual(result.returncode, 0, result.stderr)

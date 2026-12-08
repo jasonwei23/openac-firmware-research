@@ -1,0 +1,75 @@
+{
+  "analysis_date": "2026-12-08",
+  "input": {
+    "filename": "TL-AC300 V5.0_1.0.3_Build_260811_Rel.67178n.bin",
+    "size": 22938112,
+    "sha256": "3c8ab146a78785912be96afc66df641ed3116f04f7ad2f3637d23e2bd8494ae1"
+  },
+  "container": {
+    "vendor_header_offsets": [
+      "0x0",
+      "0x40000"
+    ],
+    "first_stage": {
+      "offset": "0x200",
+      "compression": "LZMA",
+      "decompressed_size": 469480,
+      "userspace_elf": "ELF32 MIPS big endian"
+    },
+    "kernel": {
+      "header_offset": "0x60200",
+      "data_offset": "0x60240",
+      "data_size": 3251890,
+      "compression": "LZMA",
+      "version": "5.10.70",
+      "image_timestamp_utc": "2026-08-11"
+    },
+    "rootfs": {
+      "offset": "0x5c0200",
+      "format": "SquashFS 4.0",
+      "compression": "XZ",
+      "bytes_used": 12203366,
+      "block_size": 262144,
+      "directory_entries": 1816
+    }
+  },
+  "core": {
+    "path": "/usr/sbin/uac",
+    "size": 5089916,
+    "elf": "ELF32 MIPS big endian",
+    "section_header_table_present": false,
+    "symbol_list": {
+      "path": "/usr/sbin/uac_symbol_fun",
+      "entries": 7955,
+      "size": 372197
+    }
+  },
+  "element_registry": {
+    "location": ".data 0x8dc490..0x8e05c0",
+    "record_size": 48,
+    "standard_entries": 73,
+    "private_entries": 148,
+    "artifact": [
+      "element_map.json",
+      "element_map.csv"
+    ]
+  },
+  "codecs_derived": [
+    92,
+    93,
+    112,
+    113,
+    114,
+    115,
+    141,
+    182,
+    192
+  ],
+  "validation_limits": [
+    "Static analysis only; no firmware executable was run.",
+    "Handlers and bounds are read from uac; no capture confirms which of them the AP accepts.",
+    "The standard/private discriminator inside the registry is not established: both sets register the same numbers.",
+    "Types 148, 201 and the nested payload of 192 are registered by name and bounds only.",
+    "The AP model database (/etc/apdb.bin) is encrypted and was not decrypted."
+  ]
+}

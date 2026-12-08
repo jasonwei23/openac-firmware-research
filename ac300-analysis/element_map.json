@@ -1,0 +1,2235 @@
+{
+  "source": {
+    "firmware": "TL-AC300 V5.0_1.0.3_Build_260811_Rel.67178n.bin",
+    "size": 22938112,
+    "sha256": "3c8ab146a78785912be96afc66df641ed3116f04f7ad2f3637d23e2bd8494ae1",
+    "rootfs_offset": "0x5c0200",
+    "rootfs_format": "SquashFS 4.0 / XZ / 262144-byte blocks",
+    "core": "/usr/sbin/uac (ELF32 MIPS big endian)",
+    "symbols": "/usr/sbin/uac_symbol_fun (7955 text symbols)",
+    "registry_location": ".data 0x8dc490..0x8e05c0, 0x30-byte records"
+  },
+  "record_layout": {
+    "type": "uint16 at +0x00",
+    "name_pointer": "uint32 at +0x04 (NUL-terminated string)",
+    "min_length": "uint16 at +0x08",
+    "max_length": "uint16 at +0x0a",
+    "handlers": "parse +0x0c, assemble +0x10, create +0x14, free +0x18, dump +0x1c, length +0x20"
+  },
+  "counts": {
+    "standard": 73,
+    "private": 148
+  },
+  "elements": [
+    {
+      "namespace": "standard",
+      "element_type": 1,
+      "name": "ac descriptor",
+      "min_length": 12,
+      "max_length": 2076,
+      "create": "cw_ac_descriptor_create",
+      "assemble": "cw_ac_descriptor_assemble",
+      "parse": "cw_ac_descriptor_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 2,
+      "name": "ac ipv4 list",
+      "min_length": 4,
+      "max_length": 4096,
+      "create": "cw_ac_ipv4_list_create",
+      "assemble": "cw_ac_ipv4_list_assemble",
+      "parse": "cw_ac_ipv4_list_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 3,
+      "name": "ac ipv6 list",
+      "min_length": 16,
+      "max_length": 4096,
+      "create": "cw_ac_ipv6_list_create",
+      "assemble": "cw_ac_ipv6_list_assemble",
+      "parse": "cw_ac_ipv6_list_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 4,
+      "name": "ac name",
+      "min_length": 1,
+      "max_length": 512,
+      "create": "cw_ac_name_create",
+      "assemble": "cw_ac_name_assemble",
+      "parse": "cw_ac_name_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 5,
+      "name": "ac name with priority",
+      "min_length": 2,
+      "max_length": 513,
+      "create": "cw_ac_name_with_priority_create",
+      "assemble": "cw_ac_name_with_priority_assemble",
+      "parse": "cw_ac_name_with_priority_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 6,
+      "name": "ac timestamp",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_ac_timestamp_create",
+      "assemble": "cw_ac_timestamp_assemble",
+      "parse": "cw_ac_timestamp_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 7,
+      "name": "add mac acl entry",
+      "min_length": 8,
+      "max_length": 2042,
+      "create": "cw_add_mac_acl_entry_create",
+      "assemble": "cw_add_mac_acl_entry_assemble",
+      "parse": "cw_add_mac_acl_entry_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 8,
+      "name": "add station",
+      "min_length": 8,
+      "max_length": 522,
+      "create": "cw_add_station_create",
+      "assemble": "cw_add_station_assemble",
+      "parse": "cw_add_station_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 10,
+      "name": "capwap control ipv4 address",
+      "min_length": 6,
+      "max_length": 6,
+      "create": "cw_capwap_control_ipv4_address_create",
+      "assemble": "cw_capwap_control_ipv4_address_assemble",
+      "parse": "cw_capwap_control_ipv4_address_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 11,
+      "name": "capwap control ipv6 address",
+      "min_length": 18,
+      "max_length": 18,
+      "create": "cw_capwap_control_ipv6_address_create",
+      "assemble": "cw_capwap_control_ipv6_address_assemble",
+      "parse": "cw_capwap_control_ipv6_address_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 12,
+      "name": "capwap timers",
+      "min_length": 2,
+      "max_length": 2,
+      "create": "cw_capwap_timers_create",
+      "assemble": "cw_capwap_timers_assemble",
+      "parse": "cw_capwap_timers_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 13,
+      "name": "data transfer data",
+      "min_length": 5,
+      "max_length": 4096,
+      "create": "cw_data_transfer_data_create",
+      "assemble": "cw_data_transfer_data_assemble",
+      "parse": "cw_data_transfer_data_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 14,
+      "name": "data transfer mode",
+      "min_length": 1,
+      "max_length": 1,
+      "create": "cw_data_transfer_mode_create",
+      "assemble": "cw_data_transfer_mode_assemble",
+      "parse": "cw_data_transfer_mode_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 15,
+      "name": "decryption error report",
+      "min_length": 9,
+      "max_length": 2043,
+      "create": "cw_decryption_error_report_create",
+      "assemble": "cw_decryption_error_report_assemble",
+      "parse": "cw_decryption_error_report_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 16,
+      "name": "decryption error report period",
+      "min_length": 3,
+      "max_length": 3,
+      "create": "cw_decryption_error_report_period_create",
+      "assemble": "cw_decryption_error_report_period_assemble",
+      "parse": "cw_decryption_error_report_period_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 17,
+      "name": "delete mac acl entry",
+      "min_length": 8,
+      "max_length": 2042,
+      "create": "cw_delete_mac_acl_entry_create",
+      "assemble": "cw_delete_mac_acl_entry_assemble",
+      "parse": "cw_delete_mac_acl_entry_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 18,
+      "name": "delete station",
+      "min_length": 8,
+      "max_length": 10,
+      "create": "cw_delete_station_create",
+      "assemble": "cw_delete_station_assemble",
+      "parse": "cw_delete_station_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 20,
+      "name": "discovery type",
+      "min_length": 1,
+      "max_length": 1,
+      "create": "cw_discovery_type_create",
+      "assemble": "cw_discovery_type_assemble",
+      "parse": "cw_discovery_type_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 21,
+      "name": "duplicate ipv4 address",
+      "min_length": 12,
+      "max_length": 14,
+      "create": "cw_duplicate_ipv4_address_create",
+      "assemble": "cw_duplicate_ipv4_address_assemble",
+      "parse": "cw_duplicate_ipv4_address_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 22,
+      "name": "duplicate ipv6 address",
+      "min_length": 24,
+      "max_length": 26,
+      "create": "cw_duplicate_ipv6_address_create",
+      "assemble": "cw_duplicate_ipv6_address_assemble",
+      "parse": "cw_duplicate_ipv6_address_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 23,
+      "name": "idle timeout",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_idle_timeout_create",
+      "assemble": "cw_idle_timeout_assemble",
+      "parse": "cw_idle_timeout_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 24,
+      "name": "image data",
+      "min_length": 1,
+      "max_length": 1025,
+      "create": "cw_image_data_create",
+      "assemble": "cw_image_data_assemble",
+      "parse": "cw_image_data_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 25,
+      "name": "image identifier",
+      "min_length": 5,
+      "max_length": 1028,
+      "create": "cw_image_identifier_create",
+      "assemble": "cw_image_identifier_assemble",
+      "parse": "cw_image_identifier_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 26,
+      "name": "image information",
+      "min_length": 20,
+      "max_length": 20,
+      "create": "cw_image_information_create",
+      "assemble": "cw_image_information_assemble",
+      "parse": "cw_image_information_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 27,
+      "name": "initiate download",
+      "min_length": 0,
+      "max_length": 0,
+      "create": "cw_initiate_download_create",
+      "assemble": "cw_initiate_download_assemble",
+      "parse": "cw_initiate_download_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 28,
+      "name": "location data",
+      "min_length": 1,
+      "max_length": 1024,
+      "create": "cw_location_data_create",
+      "assemble": "cw_location_data_assemble",
+      "parse": "cw_location_data_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 29,
+      "name": "maximum message length",
+      "min_length": 2,
+      "max_length": 2,
+      "create": "cw_maximum_message_length_create",
+      "assemble": "cw_maximum_message_length_assemble",
+      "parse": "cw_maximum_message_length_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 30,
+      "name": "capwap local ipv4 address",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_capwap_local_ipv4_address_create",
+      "assemble": "cw_capwap_local_ipv4_address_assemble",
+      "parse": "cw_capwap_local_ipv4_address_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 31,
+      "name": "radio administrative state",
+      "min_length": 2,
+      "max_length": 2,
+      "create": "cw_radio_administrative_state_create",
+      "assemble": "cw_radio_administrative_state_assemble",
+      "parse": "cw_radio_administrative_state_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 32,
+      "name": "radio operational state",
+      "min_length": 3,
+      "max_length": 3,
+      "create": "cw_radio_operational_state_create",
+      "assemble": "cw_radio_operational_state_assemble",
+      "parse": "cw_radio_operational_state_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 33,
+      "name": "result code",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_result_code_create",
+      "assemble": "cw_result_code_assemble",
+      "parse": "cw_result_code_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 34,
+      "name": "returned message element",
+      "min_length": 3,
+      "max_length": 257,
+      "create": "cw_returned_message_element_create",
+      "assemble": "cw_returned_message_element_assemble",
+      "parse": "cw_returned_message_element_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 35,
+      "name": "session id",
+      "min_length": 16,
+      "max_length": 16,
+      "create": "cw_session_id_create",
+      "assemble": "cw_session_id_assemble",
+      "parse": "cw_session_id_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 36,
+      "name": "statistics timer",
+      "min_length": 2,
+      "max_length": 2,
+      "create": "cw_statistics_timer_create",
+      "assemble": "cw_statistics_timer_assemble",
+      "parse": "cw_statistics_timer_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 37,
+      "name": "vendor specific payload",
+      "min_length": 7,
+      "max_length": 65535,
+      "create": "cw_vendor_specific_payload_create",
+      "assemble": "cw_vendor_specific_payload_assemble",
+      "parse": "cw_vendor_specific_payload_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 38,
+      "name": "wtp board data",
+      "min_length": 14,
+      "max_length": 6172,
+      "create": "cw_wtp_board_data_create",
+      "assemble": "cw_wtp_board_data_assemble",
+      "parse": "cw_wtp_board_data_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 39,
+      "name": "wtp descriptor",
+      "min_length": 33,
+      "max_length": 4096,
+      "create": "cw_wtp_descriptor_create",
+      "assemble": "cw_wtp_descriptor_assemble",
+      "parse": "cw_wtp_descriptor_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 40,
+      "name": "wtp fallback",
+      "min_length": 1,
+      "max_length": 1,
+      "create": "cw_wtp_fallback_create",
+      "assemble": "cw_wtp_fallback_assemble",
+      "parse": "cw_wtp_fallback_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 41,
+      "name": "frame tunnel mode",
+      "min_length": 1,
+      "max_length": 1,
+      "create": "cw_wtp_frame_tunnel_mode_create",
+      "assemble": "cw_wtp_frame_tunnel_mode_assemble",
+      "parse": "cw_wtp_frame_tunnel_mode_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 44,
+      "name": "wtp mac type",
+      "min_length": 1,
+      "max_length": 1,
+      "create": "cw_wtp_mac_type_create",
+      "assemble": "cw_wtp_mac_type_assemble",
+      "parse": "cw_wtp_mac_type_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 45,
+      "name": "wtp name",
+      "min_length": 1,
+      "max_length": 512,
+      "create": "cw_wtp_name_create",
+      "assemble": "cw_wtp_name_assemble",
+      "parse": "cw_wtp_name_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 47,
+      "name": "wtp radio statistics",
+      "min_length": 20,
+      "max_length": 20,
+      "create": "cw_wtp_radio_statistics_create",
+      "assemble": "cw_wtp_radio_statistics_assemble",
+      "parse": "cw_wtp_radio_statistics_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 48,
+      "name": "wtp reboot statistics",
+      "min_length": 15,
+      "max_length": 15,
+      "create": "cw_wtp_reboot_statistics_create",
+      "assemble": "cw_wtp_reboot_statistics_assemble",
+      "parse": "cw_wtp_reboot_statistics_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 49,
+      "name": "wtp static ip address information",
+      "min_length": 13,
+      "max_length": 13,
+      "create": "cw_wtp_static_ip_address_information_create",
+      "assemble": "cw_wtp_static_ip_address_information_assemble",
+      "parse": "cw_wtp_static_ip_address_information_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 50,
+      "name": "wtp capability flag",
+      "min_length": 16,
+      "max_length": 16,
+      "create": "cw_wtp_capability_flag_create",
+      "assemble": "cw_wtp_capability_flag_assemble",
+      "parse": "cw_wtp_capability_flag_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 51,
+      "name": "station rssi",
+      "min_length": 5,
+      "max_length": 1024,
+      "create": "cw_sta_rssi_create",
+      "assemble": "cw_sta_rssi_assemble",
+      "parse": "cw_sta_rssi_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 52,
+      "name": "station information list",
+      "min_length": 9,
+      "max_length": 1409,
+      "create": "cw_sta_info_list_create",
+      "assemble": "cw_sta_info_list_assemble",
+      "parse": "cw_sta_info_list_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 53,
+      "name": "ecn support",
+      "min_length": 1,
+      "max_length": 1,
+      "create": "cw_ecn_support_create",
+      "assemble": "cw_ecn_support_assemble",
+      "parse": "cw_ecn_support_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 54,
+      "name": "capwap local ipv6 address",
+      "min_length": 16,
+      "max_length": 16,
+      "create": "cw_capwap_local_ipv6_address_create",
+      "assemble": "cw_capwap_local_ipv6_address_assemble",
+      "parse": "cw_capwap_local_ipv6_address_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1024,
+      "name": "ieee 802.11 add wlan",
+      "min_length": 20,
+      "max_length": 2048,
+      "create": "cw_80211_add_wlan_create",
+      "assemble": "cw_80211_add_wlan_assemble",
+      "parse": "cw_80211_add_wlan_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1025,
+      "name": "ieee 802.11 antenna",
+      "min_length": 5,
+      "max_length": 259,
+      "create": "cw_80211_antenna_create",
+      "assemble": "cw_80211_antenna_assemble",
+      "parse": "cw_80211_antenna_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1026,
+      "name": "ieee 802.11 assigned wtp bssid",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_80211_assigned_wtp_bssid_create",
+      "assemble": "cw_80211_assigned_wtp_bssid_assemble",
+      "parse": "cw_80211_assigned_wtp_bssid_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1027,
+      "name": "ieee 802.11 delete wlan",
+      "min_length": 2,
+      "max_length": 2,
+      "create": "cw_80211_delete_wlan_create",
+      "assemble": "cw_80211_delete_wlan_assemble",
+      "parse": "cw_80211_delete_wlan_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1028,
+      "name": "ieee 802.11 direct sequence control",
+      "min_length": 8,
+      "max_length": 19,
+      "create": "cw_80211_direct_sequence_control_create",
+      "assemble": "cw_80211_direct_sequence_control_assemble",
+      "parse": "cw_80211_direct_sequence_control_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1029,
+      "name": "ieee 802.11 information element",
+      "min_length": 4,
+      "max_length": 2048,
+      "create": "cw_80211_information_element_create",
+      "assemble": "cw_80211_information_element_assemble",
+      "parse": "cw_80211_information_element_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1030,
+      "name": "ieee 802.11 mac operation",
+      "min_length": 16,
+      "max_length": 16,
+      "create": "cw_80211_mac_operation_create",
+      "assemble": "cw_80211_mac_operation_assemble",
+      "parse": "cw_80211_mac_operation_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1031,
+      "name": "ieee 802.11 mic countermeasures",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_80211_mic_countermeasures_create",
+      "assemble": "cw_80211_mic_countermeasures_assemble",
+      "parse": "cw_80211_mic_countermeasures_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1032,
+      "name": "ieee 802.11 multidomain capability",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_80211_multidomain_capability_create",
+      "assemble": "cw_80211_multidomain_capability_assemble",
+      "parse": "cw_80211_multidomain_capability_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1033,
+      "name": "ieee 802.11 ofdm control",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_80211_ofdm_control_create",
+      "assemble": "cw_80211_ofdm_control_assemble",
+      "parse": "cw_80211_ofdm_control_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1034,
+      "name": "ieee 802.11 rate set",
+      "min_length": 3,
+      "max_length": 9,
+      "create": "cw_80211_rate_set_create",
+      "assemble": "cw_80211_rate_set_assemble",
+      "parse": "cw_80211_rate_set_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1035,
+      "name": "ieee 802.11 rsna error report",
+      "min_length": 40,
+      "max_length": 40,
+      "create": "cw_80211_rsna_error_report_create",
+      "assemble": "cw_80211_rsna_error_report_assemble",
+      "parse": "cw_80211_rsna_error_report_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1036,
+      "name": "ieee 802.11 station",
+      "min_length": 14,
+      "max_length": 139,
+      "create": "cw_80211_station_create",
+      "assemble": "cw_80211_station_assemble",
+      "parse": "cw_80211_station_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1037,
+      "name": "ieee 802.11 station qos",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_80211_station_qos_create",
+      "assemble": "cw_80211_station_qos_assemble",
+      "parse": "cw_80211_station_qos_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1038,
+      "name": "ieee 802.11 station session key",
+      "min_length": 25,
+      "max_length": 1024,
+      "create": "cw_80211_station_session_key_create",
+      "assemble": "cw_80211_station_session_key_assemble",
+      "parse": "cw_80211_station_session_key_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1040,
+      "name": "ieee 802.11 supported rates",
+      "min_length": 3,
+      "max_length": 9,
+      "create": "cw_80211_supported_rates_create",
+      "assemble": "cw_80211_supported_rates_assemble",
+      "parse": "cw_80211_supported_rates_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1041,
+      "name": "ieee 802.11 tx power",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_80211_tx_power_create",
+      "assemble": "cw_80211_tx_power_assemble",
+      "parse": "cw_80211_tx_power_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1042,
+      "name": "ieee 802.11 tx power level",
+      "min_length": 4,
+      "max_length": 18,
+      "create": "cw_80211_tx_power_level_create",
+      "assemble": "cw_80211_tx_power_level_assemble",
+      "parse": "cw_80211_tx_power_level_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1043,
+      "name": "ieee 802.11 update station qos",
+      "min_length": 15,
+      "max_length": 15,
+      "create": "cw_80211_update_station_qos_create",
+      "assemble": "cw_80211_update_station_qos_assemble",
+      "parse": "cw_80211_update_station_qos_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1044,
+      "name": "ieee 802.11 update wlan",
+      "min_length": 8,
+      "max_length": 2048,
+      "create": "cw_80211_update_wlan_create",
+      "assemble": "cw_80211_update_wlan_assemble",
+      "parse": "cw_80211_update_wlan_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1045,
+      "name": "ieee 802.11 wtp qos",
+      "min_length": 34,
+      "max_length": 34,
+      "create": "cw_80211_wtp_qos_create",
+      "assemble": "cw_80211_wtp_qos_assemble",
+      "parse": "cw_80211_wtp_qos_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1046,
+      "name": "ieee 802.11 wtp radio configuration",
+      "min_length": 16,
+      "max_length": 16,
+      "create": "cw_80211_wtp_radio_configuration_create",
+      "assemble": "cw_80211_wtp_radio_configuration_assemble",
+      "parse": "cw_80211_wtp_radio_configuration_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1047,
+      "name": "ieee 802.11 delete wlan",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_80211_wtp_radio_fail_alarm_create",
+      "assemble": "cw_80211_wtp_radio_fail_alarm_assemble",
+      "parse": "cw_80211_wtp_radio_fail_alarm_parse"
+    },
+    {
+      "namespace": "standard",
+      "element_type": 1048,
+      "name": "ieee 802.11 wtp radio information",
+      "min_length": 5,
+      "max_length": 5,
+      "create": "cw_80211_wtp_radio_information_create",
+      "assemble": "cw_80211_wtp_radio_information_assemble",
+      "parse": "cw_80211_wtp_radio_information_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 1,
+      "name": "private station authentication request",
+      "min_length": 12,
+      "max_length": 1024,
+      "create": "cw_priv_sta_auth_req_create",
+      "assemble": "cw_priv_sta_auth_req_assemble",
+      "parse": "cw_priv_sta_auth_req_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 2,
+      "name": "private station association request",
+      "min_length": 12,
+      "max_length": 1024,
+      "create": "cw_priv_sta_assoc_req_create",
+      "assemble": "cw_priv_sta_assoc_req_assemble",
+      "parse": "cw_priv_sta_assoc_req_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 3,
+      "name": "private station disauthentication",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_priv_sta_deassoc_create",
+      "assemble": "cw_priv_sta_deassoc_assemble",
+      "parse": "cw_priv_sta_deassoc_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 4,
+      "name": "private station authentication result",
+      "min_length": 16,
+      "max_length": 1024,
+      "create": "cw_priv_sta_assoc_rslt_create",
+      "assemble": "cw_priv_sta_assoc_rslt_assemble",
+      "parse": "cw_priv_sta_assoc_rslt_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 5,
+      "name": "private ap base parameter",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_priv_ap_base_para_create",
+      "assemble": "cw_priv_ap_base_para_assemble",
+      "parse": "cw_priv_ap_base_para_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 6,
+      "name": "private channel state",
+      "min_length": 2,
+      "max_length": 2,
+      "create": "cw_priv_ch_state_create",
+      "assemble": "cw_priv_ch_state_assemble",
+      "parse": "cw_priv_ch_state_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 7,
+      "name": "private power state",
+      "min_length": 2,
+      "max_length": 2,
+      "create": "cw_priv_pwr_state_create",
+      "assemble": "cw_priv_pwr_state_assemble",
+      "parse": "cw_priv_pwr_state_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 8,
+      "name": "private advanced radio parameter",
+      "min_length": 16,
+      "max_length": 27,
+      "create": "cw_priv_adv_rd_para_create",
+      "assemble": "cw_priv_adv_rd_para_assemble",
+      "parse": "cw_priv_adv_rd_para_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 9,
+      "name": "private wireless service parameter",
+      "min_length": 9,
+      "max_length": 1024,
+      "create": "cw_priv_wsrv_para_create",
+      "assemble": "cw_priv_wsrv_para_assemble",
+      "parse": "cw_priv_wsrv_para_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 10,
+      "name": "private rate",
+      "min_length": 55,
+      "max_length": 55,
+      "create": "cw_priv_rate_create",
+      "assemble": "cw_priv_rate_assemble",
+      "parse": "cw_priv_rate_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 11,
+      "name": "private station discovery",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_priv_sta_dis_create",
+      "assemble": "cw_priv_sta_dis_assemble",
+      "parse": "cw_priv_sta_dis_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 12,
+      "name": "private state report period",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_priv_stat_prd_create",
+      "assemble": "cw_priv_stat_prd_assemble",
+      "parse": "cw_priv_stat_prd_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 13,
+      "name": "private clear state",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_clr_stat_create",
+      "assemble": "cw_priv_clr_stat_assemble",
+      "parse": "cw_priv_clr_stat_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 14,
+      "name": "private frame state",
+      "min_length": 124,
+      "max_length": 124,
+      "create": "cw_priv_frame_stat_create",
+      "assemble": "cw_priv_frame_stat_assemble",
+      "parse": "cw_priv_frame_stat_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 18,
+      "name": "private sn md5",
+      "min_length": 32,
+      "max_length": 32,
+      "create": "cw_priv_sn_md5_create",
+      "assemble": "cw_priv_sn_md5_assemble",
+      "parse": "cw_priv_sn_md5_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 19,
+      "name": "private station authentication result",
+      "min_length": 16,
+      "max_length": 1024,
+      "create": "cw_priv_sta_auth_rslt_create",
+      "assemble": "cw_priv_sta_auth_rslt_assemble",
+      "parse": "cw_priv_sta_auth_rslt_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 20,
+      "name": "private trans data request",
+      "min_length": 4,
+      "max_length": 10240,
+      "create": "cw_priv_trans_data_request_create",
+      "assemble": "cw_priv_trans_data_request_assemble",
+      "parse": "cw_priv_trans_data_request_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 26,
+      "name": "private except",
+      "min_length": 24,
+      "max_length": 24,
+      "create": "cw_priv_except_create",
+      "assemble": "cw_priv_except_assemble",
+      "parse": "cw_priv_except_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 27,
+      "name": "private ac info",
+      "min_length": 6,
+      "max_length": 6,
+      "create": "cw_priv_ac_info_create",
+      "assemble": "cw_priv_ac_info_assemble",
+      "parse": "cw_priv_ac_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 28,
+      "name": "private image update result",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_image_update_result_create",
+      "assemble": "cw_priv_image_update_result_assemble",
+      "parse": "cw_priv_image_update_result_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 29,
+      "name": "private data tunnel mode",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_data_tunnel_mode_create",
+      "assemble": "cw_priv_data_tunnel_mode_assemble",
+      "parse": "cw_priv_data_tunnel_mode_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 30,
+      "name": "private wlan list",
+      "min_length": 8,
+      "max_length": 1592,
+      "create": "cw_priv_wlan_list_create",
+      "assemble": "cw_priv_wlan_list_assemble",
+      "parse": "cw_priv_wlan_list_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 31,
+      "name": "private sta list",
+      "min_length": 6,
+      "max_length": 1024,
+      "create": "cw_priv_sta_list_create",
+      "assemble": "cw_priv_sta_list_assemble",
+      "parse": "cw_priv_sta_list_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 35,
+      "name": "private reset mask",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_reset_mask_create",
+      "assemble": "cw_priv_reset_mask_assemble",
+      "parse": "cw_priv_reset_mask_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 37,
+      "name": "private ap res info",
+      "min_length": 5,
+      "max_length": 5,
+      "create": "cw_priv_ap_res_info_create",
+      "assemble": "cw_priv_ap_res_info_assemble",
+      "parse": "cw_priv_ap_res_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 38,
+      "name": "private spec msg sw",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_priv_spec_msg_sw_create",
+      "assemble": "cw_priv_spec_msg_sw_assemble",
+      "parse": "cw_priv_spec_msg_sw_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 39,
+      "name": "private config type",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_config_type_create",
+      "assemble": "cw_priv_config_type_assemble",
+      "parse": "cw_priv_config_type_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 40,
+      "name": "private portal data",
+      "min_length": 2,
+      "max_length": 51200,
+      "create": "cw_priv_portal_data_create",
+      "assemble": "cw_priv_portal_data_assemble",
+      "parse": "cw_priv_portal_data_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 42,
+      "name": "private portal syn",
+      "min_length": 2,
+      "max_length": 51200,
+      "create": "cw_priv_portal_syn_create",
+      "assemble": "cw_priv_portal_syn_assemble",
+      "parse": "cw_priv_portal_syn_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 43,
+      "name": "private ap 11ac rate",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_ap_11ac_rate_create",
+      "assemble": "cw_priv_ap_11ac_rate_assemble",
+      "parse": "cw_priv_ap_11ac_rate_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 44,
+      "name": "private ap capacity",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_ap_capacity_create",
+      "assemble": "cw_priv_ap_capacity_assemble",
+      "parse": "cw_priv_ap_capacity_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 46,
+      "name": "private ap tx stat",
+      "min_length": 520,
+      "max_length": 520,
+      "create": "cw_priv_ap_tx_stat_create",
+      "assemble": "cw_priv_ap_tx_stat_assemble",
+      "parse": "cw_priv_ap_tx_stat_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 47,
+      "name": "private rpt para",
+      "min_length": 13,
+      "max_length": 13,
+      "create": "cw_priv_rpt_para_create",
+      "assemble": "cw_priv_rpt_para_assemble",
+      "parse": "cw_priv_rpt_para_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 48,
+      "name": "private ap wire vlan",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_ap_wire_vlan_create",
+      "assemble": "cw_priv_ap_wire_vlan_assemble",
+      "parse": "cw_priv_ap_wire_vlan_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 56,
+      "name": "private ap led status",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_ap_led_status_create",
+      "assemble": "cw_priv_ap_led_status_assemble",
+      "parse": "cw_priv_ap_led_status_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 57,
+      "name": "private ap led op",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_ap_led_op_create",
+      "assemble": "cw_priv_ap_led_op_assemble",
+      "parse": "cw_priv_ap_led_op_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 58,
+      "name": "private ap spectral",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_ap_spectral_create",
+      "assemble": "cw_priv_ap_spectral_assemble",
+      "parse": "cw_priv_ap_spectral_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 60,
+      "name": "private ap offline mngr",
+      "min_length": 24,
+      "max_length": 24,
+      "create": "cw_priv_ap_offline_mngr_create",
+      "assemble": "cw_priv_ap_offline_mngr_assemble",
+      "parse": "cw_priv_ap_offline_mngr_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 61,
+      "name": "private ap user",
+      "min_length": 128,
+      "max_length": 128,
+      "create": "cw_priv_ap_user_create",
+      "assemble": "cw_priv_ap_user_assemble",
+      "parse": "cw_priv_ap_user_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 62,
+      "name": "private spec rssi",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_spec_rssi_create",
+      "assemble": "cw_priv_spec_rssi_assemble",
+      "parse": "cw_priv_spec_rssi_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 63,
+      "name": "private mac filter",
+      "min_length": 8,
+      "max_length": 10240,
+      "create": "cw_priv_mac_filter_create",
+      "assemble": "cw_priv_mac_filter_assemble",
+      "parse": "cw_priv_mac_filter_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 64,
+      "name": "private ap switch link",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_ap_switch_link_create",
+      "assemble": "cw_priv_ap_switch_link_assemble",
+      "parse": "cw_priv_ap_switch_link_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 65,
+      "name": "private ap config checksum",
+      "min_length": 16,
+      "max_length": 16,
+      "create": "cw_priv_ap_config_checksum_create",
+      "assemble": "cw_priv_ap_config_checksum_assemble",
+      "parse": "cw_priv_ap_config_checksum_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 66,
+      "name": "private wechat white iplist",
+      "min_length": 4,
+      "max_length": 51204,
+      "create": "cw_priv_wechat_iplist_create",
+      "assemble": "cw_priv_wechat_iplist_assemble",
+      "parse": "cw_priv_wechat_iplist_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 67,
+      "name": "private ap wire vlan(type 2)",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_priv_ap_wire_vlan_2_create",
+      "assemble": "cw_priv_ap_wire_vlan_2_assemble",
+      "parse": "cw_priv_ap_wire_vlan_2_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 68,
+      "name": "private AP Trunk",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_ap_trunk_create",
+      "assemble": "cw_priv_ap_trunk_assemble",
+      "parse": "cw_priv_ap_trunk_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 69,
+      "name": "private bandwidth control",
+      "min_length": 11,
+      "max_length": 781,
+      "create": "cw_priv_bw_ctrl_create",
+      "assemble": "cw_priv_bw_ctrl_assemble",
+      "parse": "cw_priv_bw_ctrl_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 70,
+      "name": "private broadcast storm control",
+      "min_length": 5,
+      "max_length": 5,
+      "create": "cw_priv_bcast_storm_ctrl_create",
+      "assemble": "cw_priv_bcast_storm_ctrl_assemble",
+      "parse": "cw_priv_bcast_storm_ctrl_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 71,
+      "name": "private dhcp defend",
+      "min_length": 6,
+      "max_length": 174,
+      "create": "cw_priv_dhcp_defend_create",
+      "assemble": "cw_priv_dhcp_defend_assemble",
+      "parse": "cw_priv_dhcp_defend_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 72,
+      "name": "private arp_defend",
+      "min_length": 6,
+      "max_length": 50006,
+      "create": "cw_priv_arp_defend_create",
+      "assemble": "cw_priv_arp_defend_assemble",
+      "parse": "cw_priv_arp_defend_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 73,
+      "name": "private station pmk request",
+      "min_length": 101,
+      "max_length": 101,
+      "create": "cw_priv_sta_pmk_req_create",
+      "assemble": "cw_priv_sta_pmk_req_assemble",
+      "parse": "cw_priv_sta_pmk_req_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 76,
+      "name": "private wlan_rssi_orient",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_priv_wlan_rssi_orient_create",
+      "assemble": "cw_priv_wlan_rssi_orient_assemble",
+      "parse": "cw_priv_wlan_rssi_orient_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 77,
+      "name": "private sta ip list",
+      "min_length": 4,
+      "max_length": 27604,
+      "create": "cw_priv_sta_ip_list_create",
+      "assemble": "cw_priv_sta_ip_list_assemble",
+      "parse": "cw_priv_sta_ip_list_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 81,
+      "name": "private apdb info",
+      "min_length": 1,
+      "max_length": 10240,
+      "create": "cw_priv_apdb_info_create",
+      "assemble": "cw_priv_apdb_info_assemble",
+      "parse": "cw_priv_apdb_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 82,
+      "name": "private station statistics request",
+      "min_length": 4,
+      "max_length": 7604,
+      "create": "cw_priv_sta_statistics_create",
+      "assemble": "cw_priv_sta_statistics_assemble",
+      "parse": "cw_priv_sta_statistics_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 83,
+      "name": "private rssi statistics request",
+      "min_length": 20,
+      "max_length": 5620,
+      "create": "cw_priv_rssi_statistics_create",
+      "assemble": "cw_priv_rssi_statistics_assemble",
+      "parse": "cw_priv_rssi_statistics_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 84,
+      "name": "private ap statistics request",
+      "min_length": 42,
+      "max_length": 2090,
+      "create": "cw_priv_ap_statistics_create",
+      "assemble": "cw_priv_ap_statistics_assemble",
+      "parse": "cw_priv_ap_statistics_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 85,
+      "name": "private statistics control request",
+      "min_length": 9,
+      "max_length": 9,
+      "create": "cw_priv_statistics_control_create",
+      "assemble": "cw_priv_statistics_control_assemble",
+      "parse": "cw_priv_statistics_control_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 86,
+      "name": "private fail station request",
+      "min_length": 4,
+      "max_length": 3404,
+      "create": "cw_priv_fail_station_create",
+      "assemble": "cw_priv_fail_station_assemble",
+      "parse": "cw_priv_fail_station_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 87,
+      "name": "private roaming control request",
+      "min_length": 36,
+      "max_length": 36,
+      "create": "cw_priv_roaming_control_create",
+      "assemble": "cw_priv_roaming_control_assemble",
+      "parse": "cw_priv_roaming_control_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 88,
+      "name": "private roaming trigger request",
+      "min_length": 7,
+      "max_length": 23607,
+      "create": "cw_priv_roaming_trigger_create",
+      "assemble": "cw_priv_roaming_trigger_assemble",
+      "parse": "cw_priv_roaming_trigger_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 89,
+      "name": "private roaming calculate result request",
+      "min_length": 10,
+      "max_length": 11402,
+      "create": "cw_priv_roaming_calculate_result_create",
+      "assemble": "cw_priv_roaming_calculate_result_assemble",
+      "parse": "cw_priv_roaming_calculate_result_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 90,
+      "name": "delete implicitly leave station",
+      "min_length": 8,
+      "max_length": 10,
+      "create": "cw_priv_delete_implicitly_leave_station_create",
+      "assemble": "cw_priv_delete_implicitly_leave_station_assemble",
+      "parse": "cw_priv_delete_implicitly_leave_station_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 91,
+      "name": "private AP Firmware Id",
+      "min_length": 17,
+      "max_length": 145,
+      "create": "cw_priv_ap_firmware_id_create",
+      "assemble": "cw_priv_ap_firmware_id_assemble",
+      "parse": "cw_priv_ap_firmware_id_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 92,
+      "name": "private ndp para",
+      "min_length": 20,
+      "max_length": 52,
+      "create": "cw_priv_ndp_para_create",
+      "assemble": "cw_priv_ndp_para_assemble",
+      "parse": "cw_priv_ndp_para_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 93,
+      "name": "private rrm neighs list",
+      "min_length": 4,
+      "max_length": 1024,
+      "create": "cw_priv_rrm_neighs_list_create",
+      "assemble": "cw_priv_rrm_neighs_list_assemble",
+      "parse": "cw_priv_rrm_neighs_list_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 95,
+      "name": "private ap log",
+      "min_length": 2,
+      "max_length": 32898,
+      "create": "cw_priv_ap_log_create",
+      "assemble": "cw_priv_ap_log_assemble",
+      "parse": "cw_priv_ap_log_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 96,
+      "name": "private ap log report para",
+      "min_length": 13,
+      "max_length": 25,
+      "create": "cw_priv_ap_log_report_para_create",
+      "assemble": "cw_priv_ap_log_report_para_assemble",
+      "parse": "cw_priv_ap_log_report_para_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 97,
+      "name": "private dhcpv6 defend",
+      "min_length": 6,
+      "max_length": 414,
+      "create": "cw_priv_dhcpv6_defend_create",
+      "assemble": "cw_priv_dhcpv6_defend_assemble",
+      "parse": "cw_priv_dhcpv6_defend_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 98,
+      "name": "private nd_defend",
+      "min_length": 6,
+      "max_length": 11006,
+      "create": "cw_priv_nd_defend_create",
+      "assemble": "cw_priv_nd_defend_assemble",
+      "parse": "cw_priv_nd_defend_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 99,
+      "name": "private wireless service parameter(new)",
+      "min_length": 9,
+      "max_length": 1024,
+      "create": "cw_priv_wsrv_para_new_create",
+      "assemble": "cw_priv_wsrv_para_new_assemble",
+      "parse": "cw_priv_wsrv_para_new_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 102,
+      "name": "ap working channel list",
+      "min_length": 24,
+      "max_length": 24,
+      "create": "cw_priv_ap_working_channel_list_create",
+      "assemble": "cw_priv_ap_working_channel_list_assemble",
+      "parse": "cw_priv_ap_working_channel_list_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 103,
+      "name": "private lldp",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_lldp_create",
+      "assemble": "cw_priv_lldp_assemble",
+      "parse": "cw_priv_lldp_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 104,
+      "name": "private lldp_report",
+      "min_length": 4,
+      "max_length": 4804,
+      "create": "cw_priv_lldp_report_create",
+      "assemble": "cw_priv_lldp_report_assemble",
+      "parse": "cw_priv_lldp_report_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 109,
+      "name": "private sniffing control request",
+      "min_length": 5,
+      "max_length": 5,
+      "create": "cw_priv_sniffing_control_create",
+      "assemble": "cw_priv_sniffing_control_assemble",
+      "parse": "cw_priv_sniffing_control_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 110,
+      "name": "private sniffing statistics request",
+      "min_length": 4,
+      "max_length": 7004,
+      "create": "cw_priv_sniffing_statistics_create",
+      "assemble": "cw_priv_sniffing_statistics_assemble",
+      "parse": "cw_priv_sniffing_statistics_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 111,
+      "name": "private ap led mode control",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_ap_led_mode_ctrl_create",
+      "assemble": "cw_priv_ap_led_mode_ctrl_assemble",
+      "parse": "cw_priv_ap_led_mode_ctrl_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 112,
+      "name": "private igmp snooping config",
+      "min_length": 3,
+      "max_length": 1024,
+      "create": "cw_priv_igmp_snooping_config_create",
+      "assemble": "cw_priv_igmp_snooping_config_assemble",
+      "parse": "cw_priv_igmp_snooping_config_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 113,
+      "name": "private igmp snooping config by ssid",
+      "min_length": 4,
+      "max_length": 1024,
+      "create": "cw_priv_igmp_snooping_config_by_ssid_create",
+      "assemble": "cw_priv_igmp_snooping_config_by_ssid_assemble",
+      "parse": "cw_priv_igmp_snooping_config_by_ssid_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 114,
+      "name": "private igmp query config",
+      "min_length": 3,
+      "max_length": 3,
+      "create": "cw_priv_igmp_query_config_create",
+      "assemble": "cw_priv_igmp_query_config_assemble",
+      "parse": "cw_priv_igmp_query_config_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 115,
+      "name": "private igmp query config by ssid",
+      "min_length": 4,
+      "max_length": 1024,
+      "create": "cw_priv_igmp_query_config_by_ssid_create",
+      "assemble": "cw_priv_igmp_query_config_by_ssid_assemble",
+      "parse": "cw_priv_igmp_query_config_by_ssid_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 116,
+      "name": "private igmp snooping group policy",
+      "min_length": 4,
+      "max_length": 1024,
+      "create": "cw_priv_igmp_snooping_group_policy_create",
+      "assemble": "cw_priv_igmp_snooping_group_policy_assemble",
+      "parse": "cw_priv_igmp_snooping_group_policy_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 117,
+      "name": "private mesh public control",
+      "min_length": 10,
+      "max_length": 65535,
+      "create": "cw_priv_mesh_public_control_create",
+      "assemble": "cw_priv_mesh_public_control_assemble",
+      "parse": "cw_priv_mesh_public_control_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 118,
+      "name": "private mesh private control",
+      "min_length": 6,
+      "max_length": 65535,
+      "create": "cw_priv_mesh_private_control_create",
+      "assemble": "cw_priv_mesh_private_control_assemble",
+      "parse": "cw_priv_mesh_private_control_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 127,
+      "name": "private radio role table",
+      "min_length": 1,
+      "max_length": 10240,
+      "create": "cw_priv_radio_role_table_create",
+      "assemble": "cw_priv_radio_role_table_assemble",
+      "parse": "cw_priv_radio_role_table_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 128,
+      "name": "private sub_device_report",
+      "min_length": 8,
+      "max_length": 65416,
+      "create": "cw_priv_sub_device_report_create",
+      "assemble": "cw_priv_sub_device_report_assemble",
+      "parse": "cw_priv_sub_device_report_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 131,
+      "name": "private nms_report_set_ap",
+      "min_length": 9,
+      "max_length": 65417,
+      "create": "cw_priv_tdcp_passthrough_send_info_create",
+      "assemble": "cw_priv_tdcp_passthrough_send_info_assemble",
+      "parse": "cw_priv_tdcp_passthrough_send_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 133,
+      "name": "private ap checksum result",
+      "min_length": 1,
+      "max_length": 1,
+      "create": "cw_priv_ap_checksum_result_create",
+      "assemble": "cw_priv_ap_checksum_result_assemble",
+      "parse": "cw_priv_ap_checksum_result_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 134,
+      "name": "private capwap retransmit parameter",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_capwap_retrans_para_create",
+      "assemble": "cw_priv_capwap_retrans_para_assemble",
+      "parse": "cw_priv_capwap_retrans_para_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 138,
+      "name": "private station association request(new)",
+      "min_length": 17,
+      "max_length": 1024,
+      "create": "cw_priv_sta_assoc_req_new_create",
+      "assemble": "cw_priv_sta_assoc_req_new_assemble",
+      "parse": "cw_priv_sta_assoc_req_new_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 139,
+      "name": "private station association result(new)",
+      "min_length": 17,
+      "max_length": 1024,
+      "create": "cw_priv_sta_assoc_rslt_new_create",
+      "assemble": "cw_priv_sta_assoc_rslt_new_assemble",
+      "parse": "cw_priv_sta_assoc_rslt_new_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 140,
+      "name": "private vap info list",
+      "min_length": 1,
+      "max_length": 1024,
+      "create": "cw_priv_vap_info_list_create",
+      "assemble": "cw_priv_vap_info_list_assemble",
+      "parse": "cw_priv_vap_info_list_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 141,
+      "name": "private time sync",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_priv_time_sync_create",
+      "assemble": "cw_priv_time_sync_assemble",
+      "parse": "cw_priv_time_sync_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 142,
+      "name": "private special frame rate ctrl",
+      "min_length": 4,
+      "max_length": 1024,
+      "create": "cw_priv_special_frame_rate_ctrl_create",
+      "assemble": "cw_priv_special_frame_rate_ctrl_assemble",
+      "parse": "cw_priv_special_frame_rate_ctrl_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 143,
+      "name": "private wtp sub capability",
+      "min_length": 2,
+      "max_length": 1024,
+      "create": "cw_priv_wtp_sub_capability_create",
+      "assemble": "cw_priv_wtp_sub_capability_assemble",
+      "parse": "cw_priv_wtp_sub_capability_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 144,
+      "name": "private radio role table control",
+      "min_length": 1,
+      "max_length": 10240,
+      "create": "cw_priv_radio_role_table_control_create",
+      "assemble": "cw_priv_radio_role_table_control_assemble",
+      "parse": "cw_priv_radio_role_table_control_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 146,
+      "name": "private edca set",
+      "min_length": 42,
+      "max_length": 42,
+      "create": "cw_priv_edca_set_create",
+      "assemble": "cw_priv_edca_set_assemble",
+      "parse": "cw_priv_edca_set_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 147,
+      "name": "private station vlan control",
+      "min_length": 2,
+      "max_length": 2002,
+      "create": "cw_priv_sta_vlan_control_create",
+      "assemble": "cw_priv_sta_vlan_control_assemble",
+      "parse": "cw_priv_sta_vlan_control_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 148,
+      "name": "private wsrv enable para support(new)",
+      "min_length": 12,
+      "max_length": 1024,
+      "create": "cw_priv_wsrv_enable_para_create",
+      "assemble": "cw_priv_wsrv_enable_para_assemble",
+      "parse": "cw_priv_wsrv_enable_para_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 150,
+      "name": "MESH2.0 Router join request transmit",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_join_request_transmit_create",
+      "assemble": "cw_priv_join_request_transmit_assemble",
+      "parse": "cw_priv_join_request_transmit_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 151,
+      "name": "private region table",
+      "min_length": 4,
+      "max_length": 10240,
+      "create": "cw_priv_region_list_create",
+      "assemble": "cw_priv_region_list_assemble",
+      "parse": "cw_priv_region_list_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 152,
+      "name": "private region config",
+      "min_length": 1,
+      "max_length": 1,
+      "create": "cw_priv_region_config_create",
+      "assemble": "cw_priv_region_config_assemble",
+      "parse": "cw_priv_region_config_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 154,
+      "name": "private mesh2 join type",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_mesh2_join_type_create",
+      "assemble": "cw_priv_mesh2_join_type_assemble",
+      "parse": "cw_priv_mesh2_join_type_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 155,
+      "name": "private chnl_scan",
+      "min_length": 2,
+      "max_length": 514,
+      "create": "cw_priv_chnl_scan_create",
+      "assemble": "cw_priv_chnl_scan_assemble",
+      "parse": "cw_priv_chnl_scan_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 156,
+      "name": "private chnl_scan_report",
+      "min_length": 512,
+      "max_length": 512,
+      "create": "cw_priv_chnl_scan_report_create",
+      "assemble": "cw_priv_chnl_scan_report_assemble",
+      "parse": "cw_priv_chnl_scan_report_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 157,
+      "name": "private set_silence_params",
+      "min_length": 3,
+      "max_length": 3,
+      "create": "cw_priv_set_silence_params_create",
+      "assemble": "cw_priv_set_silence_params_assemble",
+      "parse": "cw_priv_set_silence_params_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 159,
+      "name": "private telnet_config",
+      "min_length": 3,
+      "max_length": 3,
+      "create": "cw_priv_telnet_config_create",
+      "assemble": "cw_priv_telnet_config_assemble",
+      "parse": "cw_priv_telnet_config_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 160,
+      "name": "private rate",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_11ax_rate_create",
+      "assemble": "cw_priv_11ax_rate_assemble",
+      "parse": "cw_priv_11ax_rate_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 162,
+      "name": "private port info",
+      "min_length": 1,
+      "max_length": 513,
+      "create": "cw_priv_port_info_create",
+      "assemble": "cw_priv_port_info_assemble",
+      "parse": "cw_priv_port_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 163,
+      "name": "private lag config",
+      "min_length": 3,
+      "max_length": 23,
+      "create": "cw_priv_lag_config_create",
+      "assemble": "cw_priv_lag_config_assemble",
+      "parse": "cw_priv_lag_config_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 164,
+      "name": "private fit_fat_button_status",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_fit_fat_button_status_create",
+      "assemble": "cw_priv_fit_fat_button_status_assemble",
+      "parse": "cw_priv_fit_fat_button_status_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 165,
+      "name": "private trans tdcp or other data",
+      "min_length": 12,
+      "max_length": 10240,
+      "create": "cw_priv_two_way_passthrough_general_info_request_create",
+      "assemble": "cw_priv_two_way_passthrough_general_info_request_assemble",
+      "parse": "cw_priv_two_way_passthrough_general_info_request_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 167,
+      "name": "private bluetooth config",
+      "min_length": 9,
+      "max_length": 9,
+      "create": "cw_priv_bluetooth_config_create",
+      "assemble": "cw_priv_bluetooth_config_assemble",
+      "parse": "cw_priv_bluetooth_config_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 169,
+      "name": "private ap web account",
+      "min_length": 4,
+      "max_length": 132,
+      "create": "cw_priv_ap_web_account_create",
+      "assemble": "cw_priv_ap_web_account_assemble",
+      "parse": "cw_priv_ap_web_account_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 175,
+      "name": "private large fireware info",
+      "min_length": 29,
+      "max_length": 29,
+      "create": "cw_priv_large_fireware_info_create",
+      "assemble": "cw_priv_large_fireware_info_assemble",
+      "parse": "cw_priv_large_fireware_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 176,
+      "name": "private sub fireware info",
+      "min_length": 26,
+      "max_length": 26,
+      "create": "cw_priv_sub_fireware_info_create",
+      "assemble": "cw_priv_sub_fireware_info_assemble",
+      "parse": "cw_priv_sub_fireware_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 177,
+      "name": "private sub fireware action",
+      "min_length": 6,
+      "max_length": 6,
+      "create": "cw_priv_sub_fireware_action_create",
+      "assemble": "cw_priv_sub_fireware_action_assemble",
+      "parse": "cw_priv_sub_fireware_action_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 180,
+      "name": "AP crashdump",
+      "min_length": 12,
+      "max_length": 12,
+      "create": "cw_priv_crashdump_create",
+      "assemble": "cw_priv_crashdump_assemble",
+      "parse": "cw_priv_crashdump_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 181,
+      "name": "private ap_update_feature",
+      "min_length": 8,
+      "max_length": 8,
+      "create": "cw_priv_ap_update_feature_create",
+      "assemble": "cw_priv_ap_update_feature_assemble",
+      "parse": "cw_priv_ap_update_feature_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 182,
+      "name": "private ap_mlo_switch",
+      "min_length": 1,
+      "max_length": 1,
+      "create": "cw_priv_ap_mlo_switch_create",
+      "assemble": "cw_priv_ap_mlo_switch_assemble",
+      "parse": "cw_priv_ap_mlo_switch_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 185,
+      "name": "private localized_operation_switch",
+      "min_length": 5,
+      "max_length": 5,
+      "create": "cw_priv_localized_operation_switch_create",
+      "assemble": "cw_priv_localized_operation_switch_assemble",
+      "parse": "cw_priv_localized_operation_switch_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 187,
+      "name": "private model radio list",
+      "min_length": 1,
+      "max_length": 65535,
+      "create": "cw_priv_radio_model_list_create",
+      "assemble": "cw_priv_radio_model_list_assemble",
+      "parse": "cw_priv_radio_model_list_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 188,
+      "name": "private radio mode config",
+      "min_length": 3,
+      "max_length": 3,
+      "create": "cw_priv_radio_config_create",
+      "assemble": "cw_priv_radio_config_assemble",
+      "parse": "cw_priv_radio_config_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 189,
+      "name": "private ac pull msg",
+      "min_length": 6,
+      "max_length": 65535,
+      "create": "cw_priv_ac_msg_pull_create",
+      "assemble": "cw_priv_ac_msg_pull_assemble",
+      "parse": "cw_priv_ac_msg_pull_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 192,
+      "name": "private config extension",
+      "min_length": 5,
+      "max_length": 65255,
+      "create": "cw_priv_config_extension_create",
+      "assemble": "cw_priv_config_extension_assemble",
+      "parse": "cw_priv_config_extension_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 198,
+      "name": "private sta extra info",
+      "min_length": 2,
+      "max_length": 65535,
+      "create": "cw_priv_sta_extra_info_create",
+      "assemble": "cw_priv_sta_extra_info_assemble",
+      "parse": "cw_priv_sta_extra_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 199,
+      "name": "station bind info",
+      "min_length": 2,
+      "max_length": 65535,
+      "create": "cw_priv_sta_bind_info_create",
+      "assemble": "cw_priv_sta_bind_info_assemble",
+      "parse": "cw_priv_sta_bind_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 200,
+      "name": "private ap extra info",
+      "min_length": 2,
+      "max_length": 65535,
+      "create": "cw_priv_ap_extra_info_create",
+      "assemble": "cw_priv_ap_extra_info_assemble",
+      "parse": "cw_priv_ap_extra_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 201,
+      "name": "private radio config extension",
+      "min_length": 2,
+      "max_length": 65535,
+      "create": "cw_priv_radio_config_extension_create",
+      "assemble": "cw_priv_radio_config_extension_assemble",
+      "parse": "cw_priv_radio_config_extension_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 202,
+      "name": "private arp_scan_information",
+      "min_length": 3,
+      "max_length": 50003,
+      "create": "cw_priv_arp_scan_information_create",
+      "assemble": "cw_priv_arp_scan_information_assemble",
+      "parse": "cw_priv_arp_scan_information_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 203,
+      "name": "arp nd proxy",
+      "min_length": 4,
+      "max_length": 4,
+      "create": "cw_priv_arp_nd_proxy_create",
+      "assemble": "cw_priv_arp_nd_proxy_assemble",
+      "parse": "cw_priv_arp_nd_proxy_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 204,
+      "name": "broadcast and multicast rate limit",
+      "min_length": 4,
+      "max_length": 65535,
+      "create": "cw_priv_broadcast_multicast_rate_limit_create",
+      "assemble": "cw_priv_broadcast_multicast_rate_limit_assemble",
+      "parse": "cw_priv_broadcast_multicast_rate_limit_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 205,
+      "name": "radius authentication",
+      "min_length": 8,
+      "max_length": 4118,
+      "create": "cw_priv_radius_authentication_create",
+      "assemble": "cw_priv_radius_authentication_assemble",
+      "parse": "cw_priv_radius_authentication_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 206,
+      "name": "private edca preset",
+      "min_length": 4,
+      "max_length": 65535,
+      "create": "cw_priv_edca_preset_create",
+      "assemble": "cw_priv_edca_preset_assemble",
+      "parse": "cw_priv_edca_preset_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 207,
+      "name": "private dynamic edca param",
+      "min_length": 2,
+      "max_length": 2,
+      "create": "cw_priv_dynaminc_edca_param_create",
+      "assemble": "cw_priv_dynaminc_edca_param_assemble",
+      "parse": "cw_priv_dynaminc_edca_param_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 210,
+      "name": "private hardware info param",
+      "min_length": 16,
+      "max_length": 16,
+      "create": "cw_priv_hardware_info_create",
+      "assemble": "cw_priv_hardware_info_assemble",
+      "parse": "cw_priv_hardware_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 211,
+      "name": "private config info",
+      "min_length": 0,
+      "max_length": 65535,
+      "create": "cw_priv_config_info_create",
+      "assemble": "cw_priv_config_info_assemble",
+      "parse": "cw_priv_config_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 212,
+      "name": "private ap log mngt",
+      "min_length": 4,
+      "max_length": 65535,
+      "create": "cw_priv_ap_log_mngt_create",
+      "assemble": "cw_priv_ap_log_mngt_assemble",
+      "parse": "cw_priv_ap_log_mngt_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 213,
+      "name": "private virtual vlan station information",
+      "min_length": 2,
+      "max_length": 65535,
+      "create": "cw_priv_virtual_vlan_sta_info_create",
+      "assemble": "cw_priv_virtual_vlan_sta_info_assemble",
+      "parse": "cw_priv_virtual_vlan_sta_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 214,
+      "name": "private virtual vlan white list information",
+      "min_length": 2,
+      "max_length": 65535,
+      "create": "cw_priv_virtual_vlan_white_list_info_create",
+      "assemble": "cw_priv_virtual_vlan_white_list_info_assemble",
+      "parse": "cw_priv_virtual_vlan_white_list_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 215,
+      "name": "private usb mngt info",
+      "min_length": 2,
+      "max_length": 65535,
+      "create": "cw_priv_usb_mngt_info_create",
+      "assemble": "cw_priv_usb_mngt_info_assemble",
+      "parse": "cw_priv_usb_mngt_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 216,
+      "name": "private ftp mngt info",
+      "min_length": 2,
+      "max_length": 65535,
+      "create": "cw_priv_ftp_mngt_info_create",
+      "assemble": "cw_priv_ftp_mngt_info_assemble",
+      "parse": "cw_priv_ftp_mngt_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 217,
+      "name": "private ap upgrade firmware path info",
+      "min_length": 4,
+      "max_length": 1028,
+      "create": "cw_priv_ap_upgrade_firmware_path_info_create",
+      "assemble": "cw_priv_ap_upgrade_firmware_path_info_assemble",
+      "parse": "cw_priv_ap_upgrade_firmware_path_info_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 219,
+      "name": "private bluetooth gateway config",
+      "min_length": 6,
+      "max_length": 2641,
+      "create": "cw_priv_bt_gw_config_create",
+      "assemble": "cw_priv_bt_gw_config_assemble",
+      "parse": "cw_priv_bt_gw_config_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 220,
+      "name": "private third-party server config",
+      "min_length": 10,
+      "max_length": 65535,
+      "create": "cw_priv_tp_server_config_create",
+      "assemble": "cw_priv_tp_server_config_assemble",
+      "parse": "cw_priv_tp_server_config_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 221,
+      "name": "private third-party server connection control",
+      "min_length": 7,
+      "max_length": 65535,
+      "create": "cw_priv_tp_conn_ctrl_create",
+      "assemble": "cw_priv_tp_conn_ctrl_assemble",
+      "parse": "cw_priv_tp_conn_ctrl_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 222,
+      "name": "private small file transfer",
+      "min_length": 35,
+      "max_length": 61730,
+      "create": "cw_priv_small_file_transfer_create",
+      "assemble": "cw_priv_small_file_transfer_assemble",
+      "parse": "cw_priv_small_file_transfer_parse"
+    },
+    {
+      "namespace": "private",
+      "element_type": 223,
+      "name": "private emergency mode discovery info",
+      "min_length": 76,
+      "max_length": 204,
+      "create": "cw_priv_emergency_mode_discovery_info_create",
+      "assemble": "cw_priv_emergency_mode_discovery_info_assemble",
+      "parse": "cw_priv_emergency_mode_discovery_info_parse"
+    }
+  ]
+}

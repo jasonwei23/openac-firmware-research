@@ -14,6 +14,8 @@ Two transport preambles exist and must not be confused:
 """
 import struct
 
+from . import elements as element_types
+
 VERSION = 0
 TYPE_CLEAR = 0
 TYPE_DTLS = 1
@@ -92,6 +94,15 @@ def _uint(value, bits, name):
 
 def message_name(msg_type):
     return MESSAGE_NAMES.get(msg_type, 'unknown(%d)' % msg_type)
+
+
+def element_name(element_type):
+    """Vendor name of a message element type, for logs.
+
+    The table comes from the AC300 firmware; see elements.py. An unregistered
+    type is still reported by number so nothing is silently dropped.
+    """
+    return element_types.describe(element_type)
 
 
 def encode_preamble(payload_type=TYPE_CLEAR, version=VERSION):
@@ -241,8 +252,10 @@ def decode_control(datagram, strict=True):
     extra = len(body) - element_length
     if extra and strict:
         raise ValueError('%d unexpected bytes after the message element block' % extra)
+    parsed = decode_elements(body[:element_length])
     return dict(header=header, msg_type=msg_type, message=message_name(msg_type),
-                sequence=sequence, flags=flags, elements=decode_elements(body[:element_length]),
+                sequence=sequence, flags=flags, elements=parsed,
+                element_names=[element_name(kind) for kind, _ in parsed],
                 trailing_bytes=extra,
                 size=start + _CONTROL_HEADER.size + element_length)
 
