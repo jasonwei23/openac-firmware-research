@@ -206,7 +206,14 @@ capability extensions and secret redaction.
 `tests/test_interop_dtls.py` goes further: it starts the AC as a real process
 and drives the whole conversation with `gnutls-cli` over DTLS 1.0, asserting
 the four responses and the WLAN push. It skips when that binary is missing, so
-the suite still passes locally; CI installs `gnutls-bin` on Linux and runs it.
+the suite still passes locally.
+
+CI runs it in its own job, inside an Alpine container. Ubuntu ships GnuTLS
+built without DTLS 1.0: `-VERS-ALL:+VERS-DTLS1.0` parses but leaves an empty
+protocol set, so `gnutls-cli` exits with "No or insufficient priorities were
+set" before sending a ClientHello. Alpine's build keeps DTLS 1.0, as does the
+OpenWrt build on the router this stack was developed against, so that job is
+where the interop actually executes.
 
 Passing tests mean the tools match the recorded layouts and their boundaries.
 They do not prove the vendor firmware or a radio link works. Test counts inside
