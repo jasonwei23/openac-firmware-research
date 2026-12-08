@@ -91,7 +91,9 @@ python3 -m openac_research.ac --bind 0.0.0.0 --ac-name OpenAC --control-ipv4 192
 范围必须按 RFC 5415 4.1 理解：
 
 - **Discovery 已实现。** Discovery Request/Response 是 UDP 5246 上的明文报文，
-  AC 会回 AC Name 和可选的 CAPWAP Control IPv4 Address（元素 5、10），序号按请求回显。
+  AC 会回 AC Descriptor 与 AC Name（元素 1、4），以及可选的 CAPWAP Control IPv4 Address（元素 10），序号按请求回显。
+  元素编号取自 RFC 5415 §4.6.x，并与 AP5100 `dms` 的 Discovery Response 分派（只解析
+  1、4、5、10、11、33、37）逐项核对。
 - **其余控制报文必须走 DTLS。** 明文接收方必须丢弃非 Discovery 报文，因此默认不响应
   Join / Configuration。`--allow-plaintext-control` 只用于回环与模拟器实验。
 - **DTLS 未实现。** 仓库不绑定第三方 TLS 库；带 `01 00 00 00`（CAPWAP DTLS 头）的

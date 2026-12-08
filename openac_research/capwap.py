@@ -63,11 +63,21 @@ MESSAGE_NAMES = {
 }
 
 # RFC 5415 4.6.x element types named in the output of this repository.
-EL_AC_NAME = 5
+# RFC 5415 4.6.x element types, cross-checked against the AP5100 dms dispatch:
+# it parses types 1, 4, 5, 10, 11, 33 and 37 in a Discovery Response.
+EL_AC_DESCRIPTOR = 1
+EL_AC_NAME = 4
+EL_AC_NAME_WITH_PRIORITY = 5
 EL_CAPWAP_CONTROL_IPV4 = 10
+EL_CAPWAP_CONTROL_IPV6 = 11
 EL_DISCOVERY_TYPE = 20
 EL_RESULT_CODE = 33
 EL_VENDOR_PAYLOAD = 37
+
+# AC Descriptor DTLS Policy bits (RFC 5415 4.6.1): D secures the data
+# channel, C allows a clear text data channel.
+DTLS_POLICY_DTLS = 0x20
+DTLS_POLICY_CLEAR = 0x40
 
 _FIXED_HEADER = struct.Struct('!BBBBHH')
 _CONTROL_HEADER = struct.Struct('!IBHB')

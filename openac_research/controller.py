@@ -19,6 +19,8 @@ from . import capwap
 from .vendor_codec import OBSERVED_VENDOR_FIELD, VendorElement, encode_element as encode_vendor
 from .wlan import encode_add_wlan, encode_radio, encode_security
 
+import struct
+
 RESULT_SUCCESS = 0
 RESULT_FAILURE = 1
 RESULT_UNRECOGNIZED_REQUEST = 19
@@ -37,6 +39,20 @@ def ac_name_element(name):
     if isinstance(name, str):
         name = name.encode('utf-8')
     return capwap.encode_element(capwap.EL_AC_NAME, bytes(name))
+
+
+def ac_descriptor_element(stations=0, limit=0, active_wtps=0, max_wtps=0,
+                          security=0, rmac_field=0, reserved1=0,
+                          dtls_policy=capwap.DTLS_POLICY_CLEAR):
+    """AC Descriptor (element 1), the 12-byte fixed part of RFC 5415 4.6.1.
+
+    The AP parses this element in a Discovery Response. `dtls_policy` states
+    the data channel policy; this AC only speaks clear text today, so the
+    default declares the clear text option rather than DTLS it cannot serve.
+    """
+    payload = struct.pack('!HHHHBBBB', stations, limit, active_wtps, max_wtps,
+                          security, rmac_field, reserved1, dtls_policy)
+    return capwap.encode_element(capwap.EL_AC_DESCRIPTOR, payload)
 
 
 def control_ipv4_element(address):
@@ -112,7 +128,8 @@ class Controller:
         return self.tx_sequence
 
     def _discovery_response(self, sequence):
-        elements = ac_name_element(self.ac_name)
+        # Order follows what the AP parses: descriptor, name, then control address.
+        elements = ac_descriptor_element() + ac_name_element(self.ac_name)
         if self.control_ipv4 is not None:
             elements += control_ipv4_element(self.control_ipv4)
         return capwap.encode_control(capwap.MSG_DISCOVERY_RESPONSE, sequence, elements)

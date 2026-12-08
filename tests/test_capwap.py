@@ -8,8 +8,8 @@ import unittest
 from openac_research import capwap
 from openac_research.ac_service import handle_datagram, serve
 from openac_research.controller import (Controller, add_wlan_element, add_wlan_fields,
-                                        ac_name_element, psk_security_fields,
-                                        security_element)
+                                        ac_descriptor_element, ac_name_element,
+                                        psk_security_fields, security_element)
 from openac_research.vendor_codec import decode_element
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -118,19 +118,42 @@ class ControlMessageTests(unittest.TestCase):
 
 
 class ControllerTests(unittest.TestCase):
+    def test_element_numbers_match_the_rfc_assignments(self):
+        # RFC 5415 "Type: N for ..." in 4.6.x. The AP's own dispatcher parses
+        # exactly 1, 4, 5, 10, 11, 33 and 37 in a Discovery Response.
+        self.assertEqual(capwap.EL_AC_DESCRIPTOR, 1)              # 4.6.1
+        self.assertEqual(capwap.EL_AC_NAME, 4)                    # 4.6.4
+        self.assertEqual(capwap.EL_AC_NAME_WITH_PRIORITY, 5)      # 4.6.5
+        self.assertEqual(capwap.EL_CAPWAP_CONTROL_IPV4, 10)       # 4.6.9
+        self.assertEqual(capwap.EL_CAPWAP_CONTROL_IPV6, 11)       # 4.6.10
+        self.assertEqual(capwap.EL_DISCOVERY_TYPE, 20)            # 4.6.21
+        self.assertEqual(capwap.EL_RESULT_CODE, 33)               # 4.6.35
+        self.assertEqual(capwap.EL_VENDOR_PAYLOAD, 37)            # 4.6.39
+
     def test_discovery_response_matches_explicit_vector(self):
         controller = Controller(ac_name='openac')
         reply = controller.handle(discovery_request(sequence=7), PEER)
+        # AC Descriptor (1) with clear text data channel policy, then AC Name (4).
         self.assertEqual(reply.hex(),
-                         '0010000000000000' '00000002' '07' '000a' '00'
-                         '0005' '0006' '6f70656e6163')
+                         '0010000000000000' '00000002' '07' '001a' '00'
+                         '0001' '000c' '00000000' '00000000' '00' '00' '00' '40'
+                         '0004' '0006' '6f70656e6163')
         self.assertEqual(controller.peer(PEER)['state'], 'discovered')
+
+    def test_ac_descriptor_fields_are_encoded_where_the_rfc_puts_them(self):
+        element = capwap.decode_elements(
+            ac_descriptor_element(stations=3, limit=200, active_wtps=1, max_wtps=16,
+                                  security=0x02, rmac_field=4, reserved1=0,
+                                  dtls_policy=capwap.DTLS_POLICY_DTLS))
+        self.assertEqual(element[0][0], 1)
+        self.assertEqual(element[0][1].hex(), '0003' '00c8' '0001' '0010' '02' '04' '00' '20')
 
     def test_control_ipv4_is_advertised_when_configured(self):
         controller = Controller(ac_name='x', control_ipv4=b'\xc0\x00\x02\x01')
         message = capwap.decode_control(controller.handle(discovery_request(), PEER))
         types = [element_type for element_type, _ in message['elements']]
-        self.assertEqual(types, [capwap.EL_AC_NAME, capwap.EL_CAPWAP_CONTROL_IPV4])
+        self.assertEqual(types, [capwap.EL_AC_DESCRIPTOR, capwap.EL_AC_NAME,
+                                 capwap.EL_CAPWAP_CONTROL_IPV4])
 
     def test_clear_text_control_other_than_discovery_is_dropped(self):
         controller = Controller()
@@ -254,7 +277,10 @@ class ServiceTests(unittest.TestCase):
             message = capwap.decode_control(reply)
             self.assertEqual(message['message'], 'Discovery Response')
             self.assertEqual(message['sequence'], 4)
-            self.assertEqual(message['elements'], [(capwap.EL_AC_NAME, b'openac')])
+            self.assertEqual(message['elements'],
+                             [(capwap.EL_AC_DESCRIPTOR, bytes.fromhex('00000000' '00000000'
+                                                                      '00000040')),
+                              (capwap.EL_AC_NAME, b'openac')])
         finally:
             server.close()
             client.close()
