@@ -66,6 +66,7 @@ CONTENT_APPLICATION = 23
 
 HANDSHAKE_CLIENT_HELLO = 1
 HANDSHAKE_SERVER_HELLO = 2
+HANDSHAKE_HELLO_VERIFY_REQUEST = 3
 HANDSHAKE_CERTIFICATE = 11
 HANDSHAKE_SERVER_HELLO_DONE = 14
 HANDSHAKE_CLIENT_KEY_EXCHANGE = 16
@@ -266,6 +267,8 @@ class DtlsServer:
         self.version = VERSION
         self._transcript = hashlib.md5(), hashlib.sha1()
         self._session_id = b''
+        self._server_seq = 0
+        self._cookie = None
         self._client_random = b''
         self._master_secret = None
         self.read_cipher = None
@@ -433,6 +436,21 @@ class DtlsServer:
         if hello['version'] not in VERSIONS:
             return self._fatal(ValueError('Peer offered DTLS version %s, need feff or fefd'
                                           % hello['version'].hex()))
+        # The vendor AC runs the stateless cookie exchange: a ClientHello with
+        # an empty cookie is answered by a HelloVerifyRequest, and only the
+        # second ClientHello, the one carrying the cookie, opens the handshake.
+        # The first ClientHello is not part of the transcript (RFC 6347 4.2.1).
+        if not hello['cookie']:
+            if self._cookie is None:
+                self._cookie = os.urandom(16)
+            body = self.version + bytes([len(self._cookie)]) + self._cookie
+            trace('hello-verify', cookie=self._cookie)
+            self._last_flight = self._handshake_records(
+                [encode_handshake(HANDSHAKE_HELLO_VERIFY_REQUEST, 0, body)])
+            return list(self._last_flight)
+        if hello['cookie'] != self._cookie:
+            return self._fatal(ValueError('ClientHello cookie does not match'))
+
         self._start_transcript(hello['version'])
         self.record_version = hello['version']
         if self.cipher_suite not in hello['cipher_suites']:
@@ -443,7 +461,11 @@ class DtlsServer:
               extensions=hello['extensions'], raw=message['raw'])
 
         self._client_random = hello['random']
-        self._session_id = bytes([0])
+        # Each side numbers its own handshake messages from zero, so the
+        # HelloVerifyRequest took 0 and the ServerHello is 1 (RFC 4347 4.2.2).
+        self._server_seq = 1
+        # GnuTLS returns a fresh 32-byte session id; the field is length-first.
+        self._session_id = bytes([32]) + os.urandom(32)
         self._hash(message['raw'])
 
         server_hello = (self.version + self.server_random + self._session_id
@@ -451,11 +473,12 @@ class DtlsServer:
         certificate_list = (len(self.certificate).to_bytes(3, 'big') + self.certificate)
         certificate = len(certificate_list).to_bytes(3, 'big') + certificate_list
 
-        flight = [
-            encode_handshake(HANDSHAKE_SERVER_HELLO, 0, server_hello),
-            encode_handshake(HANDSHAKE_CERTIFICATE, 1, certificate),
-            encode_handshake(HANDSHAKE_SERVER_HELLO_DONE, 2, b''),
-        ]
+        flight = []
+        for offset, (kind, body) in enumerate([
+                (HANDSHAKE_SERVER_HELLO, server_hello),
+                (HANDSHAKE_CERTIFICATE, certificate),
+                (HANDSHAKE_SERVER_HELLO_DONE, b'')]):
+            flight.append(encode_handshake(kind, (self._server_seq + offset) & 0xffff, body))
         self._last_flight = self._handshake_records(flight)
         self.state = self.STATE_CLIENT_FINISHED
         return list(self._last_flight)
@@ -501,7 +524,7 @@ class DtlsServer:
         records = [self._record(CONTENT_CHANGE_CIPHER_SPEC, b'\x01')]
         verify = finished_verify_data(self._master_secret, b'server finished',
                                       self._digests(), self.version)
-        finished = encode_handshake(HANDSHAKE_FINISHED, 3, verify)
+        finished = encode_handshake(HANDSHAKE_FINISHED, (self._server_seq + 3) & 0xffff, verify)
         self._hash(finished)
         records.append(self._record(CONTENT_HANDSHAKE, finished))
         self.state = self.STATE_ESTABLISHED

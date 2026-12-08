@@ -22,6 +22,21 @@ CBC_CIPHER = bytes.fromhex('7649abac8119b246cee98e9b12e9197d'
                            '5086cb9b507219ee95db113a917678b2')
 
 
+def client_hello_record(cookie=b'', message_seq=0):
+    body = (b'\xfe\xff' + bytes(32) + b'\x00'
+            + bytes([len(cookie)]) + cookie
+            + b'\x00\x02\x00\x2f' + b'\x01\x00')
+    message = dtls.encode_handshake(dtls.HANDSHAKE_CLIENT_HELLO, message_seq, body)
+    return dtls.encode_record(dtls.CONTENT_HANDSHAKE, 0, 0, message)
+
+
+def open_handshake(server):
+    """Run the cookie exchange and return the server's own flight records."""
+    verify = dtls.decode_handshake(dtls.decode_record(server.feed(client_hello_record())[0])[4])
+    cookie = verify['body'][3:]
+    return server.feed(client_hello_record(cookie=cookie, message_seq=1))
+
+
 class AesTests(unittest.TestCase):
     def test_fips_197_vectors(self):
         for key_hex, expected in FIPS_VECTORS:
@@ -135,6 +150,33 @@ class ClientHelloTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             dtls.parse_client_hello(body + struct.pack('!H', 40) + extension)
 
+    def test_server_flight_follows_the_cookie_exchange(self):
+        # The vendor AC answers the first ClientHello with a HelloVerifyRequest
+        # (message 0) and only then sends ServerHello, Certificate and
+        # ServerHelloDone as 1, 2 and 3; the ServerHello carries a 32-byte
+        # session id. This is the captured GnuTLS order.
+        key = crypto.RsaKey.generate(512)
+        server = dtls.DtlsServer(key, 'x', server_random=b'\x00' * 32)
+        first = server.feed(client_hello_record())
+        verify = dtls.decode_handshake(dtls.decode_record(first[0])[4])
+        self.assertEqual(verify['type'], dtls.HANDSHAKE_HELLO_VERIFY_REQUEST)
+        self.assertEqual(verify['message_seq'], 0)
+        cookie = verify['body'][3:]
+        self.assertEqual(len(cookie), 16)
+        # A retransmitted ClientHello is answered with the same cookie.
+        again = dtls.decode_handshake(dtls.decode_record(server.feed(client_hello_record())[0])[4])
+        self.assertEqual(again['body'][3:], cookie)
+        records = server.feed(client_hello_record(cookie=cookie, message_seq=1))
+        sequence = [dtls.decode_handshake(dtls.decode_record(r)[4])['message_seq']
+                    for r in records]
+        self.assertEqual(sequence, [1, 2, 3])
+        server_hello = dtls.decode_handshake(dtls.decode_record(records[0])[4])['body']
+        self.assertEqual(server_hello[0:2], b'\xfe\xff')
+        self.assertEqual(server_hello[34], 32)
+        wrong = dtls.DtlsServer(key)
+        self.assertEqual(wrong.feed(client_hello_record(cookie=b'\x00' * 16)), [])
+        self.assertEqual(wrong.state, wrong.STATE_FAILED)
+
     def test_short_hello_rejected(self):
         with self.assertRaises(ValueError):
             dtls.parse_client_hello(b'\xfe\xff' + bytes(10))
@@ -212,10 +254,7 @@ class IdentityTests(unittest.TestCase):
         key = crypto.RsaKey.generate(512)
         certificate = b'\x30\x03\x02\x01\x07'
         server = dtls.DtlsServer(key, 'x', certificate=certificate, server_random=b'\x00' * 32)
-        body = (b'\xfe\xff' + bytes(32) + b'\x00' + b'\x00'
-                + b'\x00\x02\x00\x2f' + b'\x01\x00')
-        hello = dtls.encode_handshake(dtls.HANDSHAKE_CLIENT_HELLO, 0, body)
-        records = server.feed(dtls.encode_record(dtls.CONTENT_HANDSHAKE, 0, 0, hello))
+        records = open_handshake(server)
         self.assertEqual(len(records), 3)
         self.assertIn(certificate, dtls.decode_record(records[1])[4])
         with self.assertRaises(ValueError):

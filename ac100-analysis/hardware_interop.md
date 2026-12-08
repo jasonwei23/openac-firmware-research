@@ -180,9 +180,7 @@ and key in the flight, the AP answers `01 00` again, identically. So the AP's
 decision is **not** based on the certificate, its subject, its validity or its
 signature algorithm.
 
-### What the AP's own binary says it uses
-
-`/bin/dms` keeps a symbol list, and the CyaSSL entry points it references are:
+### What the AP's own binary says it uses`/bin/dms` keeps a symbol list, and the CyaSSL entry points it references are:
 
 ```
 CyaSSLv23_client_method   CyaSSLv23_server_method   CyaSSL_connect    CyaSSL_accept
@@ -208,6 +206,38 @@ What this rules out and what it leaves:
   layout, and the AC's certificate or key.
 - **not established**: whether the AP gives up on a timeout or fails to parse
   the flight. Both would look like this from the wire.
+
+### The cookie exchange, and what the AP does with it
+
+Running GnuTLS as the server with the vendor certificate shows the exchange the
+AP sees in production, message by message:
+
+| Direction | Message | `message_seq` |
+| --- | --- | --- |
+| AP → AC | ClientHello, empty cookie | 0 |
+| AC → AP | **HelloVerifyRequest** | 0 |
+| AP → AC | ClientHello, 16-byte cookie | 1 |
+| AC → AP | ServerHello | 1 |
+| AC → AP | Certificate | 2 |
+| AC → AP | ServerHelloDone | 3 |
+
+Each side numbers its own messages from zero, so the ServerHello is 1 only
+because the HelloVerifyRequest took 0. `dtls.DtlsServer` now runs the same
+exchange, and the GnuTLS interop test still passes with it.
+
+Against a real AP it changes nothing in the end: the AP answers the
+HelloVerifyRequest with `01 00` and never sends the second ClientHello, so its
+CyaSSL client does not take part in the cookie exchange at all. That is why the
+first version, which answered the first ClientHello with a ServerHello straight
+away, got further along the same path.
+
+One further observation, from the retry side: with the vendor AC switched off an
+AP keeps sending Discovery every 10 to 15 s, and every one of them can be
+answered, but it opens DTLS only once per AC identity. Ten answered Discoveries
+over four minutes produced no second handshake attempt. `/bin/dms` carries an
+`/capwap/capwap/ac_info` flash path and messages such as `store RE ... join
+request` and `RE <mac> allowed join`, so the WTP remembers what it tried;
+iterating on flight variants therefore needs a fresh AP boot per variant.
 
 The next step is therefore to record the vendor AC's own handshake flight and
 diff it against ours. Two attempts to do that from a host on the same L2 failed
