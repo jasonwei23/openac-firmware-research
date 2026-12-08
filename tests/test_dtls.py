@@ -1,3 +1,4 @@
+import base64
 import struct
 import unittest
 
@@ -187,6 +188,38 @@ class CipherStateTests(unittest.TestCase):
         sealed = state.seal(dtls.CONTENT_APPLICATION, 1, 5, b'data')
         with self.assertRaises(ValueError):
             state.open(dtls.CONTENT_APPLICATION, 1, 6, sealed)
+
+
+class IdentityTests(unittest.TestCase):
+    """PEM loading, for presenting a recorded vendor DTLS identity."""
+
+    def test_pem_blocks_are_split_and_validated(self):
+        key = crypto.RsaKey.generate(512)
+        der = key.private_der()
+        pem = ('-----BEGIN RSA PRIVATE KEY-----\n' + base64.encodebytes(der).decode()
+               + '-----END RSA PRIVATE KEY-----\n'
+               + '-----BEGIN CERTIFICATE-----\n' + base64.encodebytes(b'\x30\x03\x02\x01\x01').decode()
+               + '-----END CERTIFICATE-----\n')
+        blocks = crypto.pem_blocks(pem.encode())
+        self.assertEqual(blocks['RSA PRIVATE KEY'], der)
+        self.assertEqual(blocks['CERTIFICATE'], b'\x30\x03\x02\x01\x01')
+        with self.assertRaises(ValueError):
+            crypto.pem_blocks(b'-----BEGIN X-----\n!!!!\n-----END X-----\n')
+        with self.assertRaises(ValueError):
+            crypto.pem_blocks(b'-----BEGIN X-----\nAAAA\n')
+
+    def test_server_carries_the_supplied_certificate(self):
+        key = crypto.RsaKey.generate(512)
+        certificate = b'\x30\x03\x02\x01\x07'
+        server = dtls.DtlsServer(key, 'x', certificate=certificate, server_random=b'\x00' * 32)
+        body = (b'\xfe\xff' + bytes(32) + b'\x00' + b'\x00'
+                + b'\x00\x02\x00\x2f' + b'\x01\x00')
+        hello = dtls.encode_handshake(dtls.HANDSHAKE_CLIENT_HELLO, 0, body)
+        records = server.feed(dtls.encode_record(dtls.CONTENT_HANDSHAKE, 0, 0, hello))
+        self.assertEqual(len(records), 3)
+        self.assertIn(certificate, dtls.decode_record(records[1])[4])
+        with self.assertRaises(ValueError):
+            dtls.DtlsServer(key, certificate=b'')
 
 
 if __name__ == '__main__':

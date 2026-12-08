@@ -136,7 +136,7 @@ class Controller:
 
     def __init__(self, ac_name='openac', control_ipv4=None, vendor_field=OBSERVED_VENDOR_FIELD,
                  vendor_type=0, allow_plaintext_control=False, wlan_config=None,
-                 discovery_template=None):
+                 discovery_template=None, private_key=None, certificate=None):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
@@ -144,9 +144,11 @@ class Controller:
         self.allow_plaintext_control = allow_plaintext_control
         self.wlan_config = list(wlan_config or [])
         self.discovery_template = None if discovery_template is None else bytes(discovery_template)
+        self.private_key = private_key
+        self.certificate = None if certificate is None else bytes(certificate)
         self.peers = {}
         self.tx_sequence = 0
-        self.dtls_key = None
+        self.dtls_key = private_key
         self.dtls_sessions = {}
         self._wlan_sent = set()
 
@@ -157,7 +159,7 @@ class Controller:
             if self.dtls_key is None:
                 self.dtls_key = crypto.RsaKey.generate(2048)
             name = self.ac_name if isinstance(self.ac_name, str) else 'openac'
-            session = dtls.DtlsServer(self.dtls_key, name)
+            session = dtls.DtlsServer(self.dtls_key, name, certificate=self.certificate)
             self.dtls_sessions[peer] = session
         return session
 

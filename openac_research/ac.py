@@ -13,6 +13,28 @@ import sys
 from . import capwap
 from .ac_service import serve
 from .controller import Controller, psk_security_fields
+from .crypto import RsaKey, pem_blocks
+
+
+def load_identity(private_key_path, certificate_path):
+    """Load a PEM key and certificate pair for the DTLS handshake.
+
+    Only PKCS#1 RSA keys are understood, which is what embedded images carry
+    (`-----BEGIN RSA PRIVATE KEY-----`). The certificate is passed through as
+    DER unchanged: presenting a vendor identity is the experiment, so nothing
+    here rewrites it.
+    """
+    with open(private_key_path, 'rb') as handle:
+        key_blocks = pem_blocks(handle.read())
+    with open(certificate_path, 'rb') as handle:
+        cert_blocks = pem_blocks(handle.read())
+    raw_key = key_blocks.get('RSA PRIVATE KEY')
+    if raw_key is None:
+        raise ValueError('%s holds no RSA PRIVATE KEY block' % private_key_path)
+    certificate = cert_blocks.get('CERTIFICATE')
+    if certificate is None:
+        raise ValueError('%s holds no CERTIFICATE block' % certificate_path)
+    return RsaKey.from_private_der(raw_key), certificate
 
 
 def ipv4(text):
@@ -44,6 +66,10 @@ def main(argv=None):
     parser.add_argument('--discovery-template',
                         help='Lab only: answer Discovery with a recorded Discovery Response, '
                              'patching the sequence number')
+    parser.add_argument('--private-key',
+                        help='Lab only: PEM PKCS#1 private key for the DTLS handshake')
+    parser.add_argument('--certificate',
+                        help='Lab only: PEM certificate matching --private-key')
     parser.add_argument('--ssid', help='Push this SSID once the AP reaches Run')
     parser.add_argument('--psk', default='', help='WPA passphrase for --ssid')
     parser.add_argument('--vlan', type=int, default=1, help='VLAN candidate (default 1)')
@@ -74,9 +100,20 @@ def main(argv=None):
             print('Cannot read %s: %s' % (args.discovery_template, exc.strerror),
                   file=sys.stderr)
             return 2
+    private_key = certificate = None
+    if bool(args.private_key) != bool(args.certificate):
+        print('--private-key and --certificate go together', file=sys.stderr)
+        return 2
+    if args.private_key:
+        try:
+            private_key, certificate = load_identity(args.private_key, args.certificate)
+        except (OSError, ValueError) as exc:
+            print('Cannot load the DTLS identity: %s' % exc, file=sys.stderr)
+            return 2
     controller = Controller(ac_name=args.ac_name, control_ipv4=args.control_ipv4,
                             allow_plaintext_control=args.allow_plaintext_control,
-                            wlan_config=wlan_config, discovery_template=template)
+                            wlan_config=wlan_config, discovery_template=template,
+                            private_key=private_key, certificate=certificate)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)
     if not args.allow_plaintext_control:

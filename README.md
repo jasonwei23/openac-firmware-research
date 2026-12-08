@@ -12,9 +12,10 @@ plane, and an isolated QEMU laboratory.
 and pushes a WLAN once the AP reports Run. A real AP has now been driven from
 this repository: it accepts only a vendor-shaped Discovery Response, then opens
 DTLS 1.0 and closes it with `close_notify` before any Join, in both flight
-layouts that were tried. Whether the AP applies a pushed WLAN is still
-unverified; the blocking point is now known and is written down in
-[the hardware session](ac100-analysis/hardware_interop.md).
+layouts that were tried and with the vendor AC's own certificate and key. The
+certificate is therefore not what it checks. Whether the AP applies a pushed
+WLAN is still unverified; the blocking point and the next capture step are
+written down in [the hardware session](ac100-analysis/hardware_interop.md).
 
 ## Reading order
 
@@ -296,13 +297,12 @@ treated as interoperability.
 - Connect a real AP and confirm it applies the pushed WLAN. A first session did
   that much and stopped one step earlier: the AP accepts a replayed vendor
   Discovery Response, opens DTLS 1.0, and closes it with `close_notify` before
-  Join, in both flight layouts
-  ([details](ac100-analysis/hardware_interop.md)). The next step is to give the
-  controller the vendor AC's DTLS identity, extracted from the AC rootfs, and to
-  read how `/bin/dms` loads its trust store. The vendor `/bin/dms` cannot run in
-  public CI: it needs the firmware, which is never committed and whose
-  draft-release assets are still missing, so CI stops at an independent DTLS
-  peer rather than a simulated AP.
+  Join, in both flight layouts and with the vendor AC's own certificate and key
+  ([details](ac100-analysis/hardware_interop.md)). The next step is to record
+  the vendor AC's handshake flight through a mirror port and diff it against
+  ours. The vendor `/bin/dms` cannot run in public CI: it needs the firmware,
+  which is never committed and whose draft-release assets are still missing, so
+  CI stops at an independent DTLS peer rather than a simulated AP.
 - Verify the remaining authType/encAlg question on the wire. The AC100 web UI
   numbers are now recorded, and the AC holds a working entry that uses option 1
   with authType 3 and encAlg 2, but the UCI-to-CAPWAP copy is still unproven.

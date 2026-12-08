@@ -4,6 +4,8 @@ Standard library only: hashlib/hmac provide SHA-1 and SHA-256, while the
 TLS 1.0 PRF, RSA and the DER/X.509 subset are implemented here. This is
 research tooling for a CAPWAP control channel, not a general crypto library.
 """
+import base64
+import binascii
 import hashlib
 import hmac
 import secrets
@@ -210,6 +212,35 @@ class RsaKey:
             raise ValueError('RSA key too small for a SHA-256 signature')
         block = b'\x00\x01' + b'\xff' * padding_length + b'\x00' + SHA256_DIGEST_INFO + digest
         return pow(int.from_bytes(block, 'big'), self.d, self.n).to_bytes(self.size_bytes, 'big')
+
+
+def pem_blocks(raw):
+    """Split PEM text into {label: DER} pairs; a repeated label keeps the first.
+
+    Vendor images carry the CAPWAP identity as PEM files (`/etc/privkey.pem`,
+    `/etc/cacert.pem` on the AC100), and an interop run has to present that
+    identity unchanged, so the loader stays deliberately literal.
+    """
+    text = raw.decode('ascii', 'replace')
+    blocks, position = {}, 0
+    while True:
+        begin = text.find('-----BEGIN ', position)
+        if begin < 0:
+            return blocks
+        end_of_label = text.find('-----', begin + 11)
+        if end_of_label < 0:
+            raise ValueError('Unterminated PEM header')
+        label = text[begin + 11:end_of_label].strip()
+        marker = '-----END %s-----' % label
+        end = text.find(marker, end_of_label)
+        if end < 0:
+            raise ValueError('PEM block %r has no end marker' % label)
+        body = ''.join(text[end_of_label + 5:end].split())
+        try:
+            blocks.setdefault(label, base64.b64decode(body, validate=True))
+        except (ValueError, binascii.Error):
+            raise ValueError('PEM block %r is not valid base64' % label) from None
+        position = end + len(marker)
 
 
 def _parse_sequence(raw):

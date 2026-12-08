@@ -161,23 +161,62 @@ Afterwards the AP starts Discovery again from a new port, so it treats the
 attempt as failed and not as a fatal protocol error. Repeated three times, same
 outcome, both layouts, with the AC name set to `TL-AC100`.
 
+### The certificate is not the discriminator
+
+The AC rootfs carries the controller's DTLS identity:
+
+| File | Content |
+| --- | --- |
+| `/etc/privkey.pem` | PKCS#1 RSA 2048 private key |
+| `/etc/cacert.pem` | matching self-signed certificate, subject `O=Default Company Ltd, L=Default City, C=XX`, valid 2015-01-22 to 2018-01-21, `sha1WithRSAEncryption`, serial `0xb14115939bac5222` |
+
+The two moduli match, so this is a stock, **expired**, default-subject identity,
+consistent with the AP's `CyaSSL_CTX_set_verify(ctx, 0, NULL)` (verify mode 0):
+nothing checks it, and nothing needs to.
+
+The controller can now present that identity verbatim
+(`--private-key`/`--certificate`, PEM, PKCS#1 only). With the vendor certificate
+and key in the flight, the AP answers `01 00` again, identically. So the AP's
+decision is **not** based on the certificate, its subject, its validity or its
+signature algorithm.
+
+### What the AP's own binary says it uses
+
+`/bin/dms` keeps a symbol list, and the CyaSSL entry points it references are:
+
+```
+CyaSSLv23_client_method   CyaSSLv23_server_method   CyaSSL_connect    CyaSSL_accept
+CyaSSL_CTX_new            CyaSSL_CTX_set_verify     CyaSSL_CTX_load_verify_buffer
+CyaSSL_CTX_use_certificate_buffer   CyaSSL_CTX_use_PrivateKey_buffer
+CyaSSL_set_fd   CyaSSL_set_using_nonblock   CyaSSL_dtls_set_peer
+CyaSSL_read     CyaSSL_write    CyaSSL_recv    CyaSSL_send    CyaSSL_shutdown
+CyaSSL_check_domain_name   CyaSSL_get_error   CyaSSL_pending
+```
+
+with log strings `before CyaSSL_set_using_nonblock!`, `ssl connect error,
+err: %d`, `ssl connect timeout`, `ssl read time out!`, `sslConnect ok,
+count=%d!`, `read server cert error!!` and `not DTLS packet`. A non-blocking
+DTLS client with a bounded handshake window is consistent with a
+`close_notify` on timeout, but the AP's own log would be needed to tell a
+timeout from a parse failure; it was not collected.
+
 What this rules out and what it leaves:
 
 - **ruled out**: the Discovery Response content (the vendor bytes are replayed
   verbatim), the offered cipher suite (0x002f is in the AP's list), the DTLS
-  version (both sides speak `fe ff`), the CAPWAP DTLS preamble, and the flight
-  layout.
-- **not established**: why the AP closes. The most economical explanation is
-  that it reads the certificate and rejects the AC identity, and that its
-  wrapper shuts the session down instead of raising a fatal TLS alert. A
-  policy check outside TLS would look the same from here.
+  version (both sides speak `fe ff`), the CAPWAP DTLS preamble, the flight
+  layout, and the AC's certificate or key.
+- **not established**: whether the AP gives up on a timeout or fails to parse
+  the flight. Both would look like this from the wire.
 
-The next static step is therefore specific: extract the DTLS identity from the
-AC rootfs (`TL-AC100 V5.0_1.0.7_Build_260208_Rel.50128n.bin`, SHA-256
-`7a05d713…6020793`) and check how `/bin/dms` loads and verifies its trust store.
-Presenting the vendor certificate with its key would settle the question in one
-run; a pinned public key would mean an independent AC cannot adopt this AP
-without the vendor's private key, which would be a result worth stating plainly.
+The next step is therefore to record the vendor AC's own handshake flight and
+diff it against ours. Two attempts to do that from a host on the same L2 failed
+for a mechanical reason: an AP resolves the AC's address in the first
+milliseconds after boot, so the handshake is finished before an ARP redirect can
+take effect, and both directions of a bidirectional relay missed it. A mirror
+port on the switch that carries the AC would record it directly; so would a
+`dms` console log, which prints `sslConnect ok` or one of the errors above.
+
 
 ## How the capture was taken
 

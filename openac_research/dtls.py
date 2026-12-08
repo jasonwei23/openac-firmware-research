@@ -251,12 +251,15 @@ class DtlsServer:
     STATE_FAILED = 'failed'
 
     def __init__(self, key, common_name='openac', cipher_suite=TLS_RSA_WITH_AES_128_CBC_SHA,
-                 server_random=None):
+                 server_random=None, certificate=None):
         if cipher_suite not in CIPHER_SUITES:
             raise ValueError('Unsupported cipher suite %r' % (cipher_suite,))
         self.key = key
         self.cipher_suite = cipher_suite
-        self.certificate = crypto.self_signed_certificate(key, common_name)
+        self.certificate = (crypto.self_signed_certificate(key, common_name)
+                            if certificate is None else bytes(certificate))
+        if not self.certificate:
+            raise ValueError('Certificate must not be empty')
         self.server_random = server_random or os.urandom(32)
         self.state = self.STATE_CLIENT_HELLO
 
