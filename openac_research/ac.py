@@ -83,6 +83,12 @@ def main(argv=None):
     parser.add_argument('--psk', default='', help='WPA passphrase for --ssid')
     parser.add_argument('--hidden-ssid', action='store_true',
                         help='set Suppress SSID, hiding the pushed WLAN from scans')
+    parser.add_argument('--security-index', type=int, default=5,
+                        help='security block index inside private 99; the vendor AC used '
+                             '1 and 4 for its two WLANs (default 5)')
+    parser.add_argument('--wlan-encoding', choices=('vendor', 'rfc'), default='vendor',
+                        help='vendor: bytes captured from a real AC (default); '
+                             'rfc: the earlier synthetic layout')
     parser.add_argument('--vlan', type=int, default=1, help='VLAN candidate (default 1)')
     parser.add_argument('--wlan-id', type=int, default=1, help='WLAN ID (default 1)')
     parser.add_argument('--radio-id', type=int, default=1, help='Radio ID (default 1)')
@@ -100,6 +106,9 @@ def main(argv=None):
                                        vlan_candidate=args.vlan)
         wlan_config.append(dict(radio_id=args.radio_id, wlan_id=args.wlan_id,
                                 ssid=args.ssid.encode('utf-8'), key=b'',
+                                psk=args.psk.encode('utf-8'),
+                                security_index=args.security_index,
+                                vlan=args.vlan,
                                 suppress_ssid=1 if args.hidden_ssid else 0,
                                 security=dict(private_type=99, fields=security,
                                               secret=args.psk.encode('utf-8'))))
@@ -146,6 +155,7 @@ def main(argv=None):
                             allow_plaintext_control=args.allow_plaintext_control,
                             wlan_config=wlan_config, discovery_template=template,
                             config_template=config_template, join_template=join_template,
+                            wlan_encoding=args.wlan_encoding,
                             private_key=private_key, certificate=certificate)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)

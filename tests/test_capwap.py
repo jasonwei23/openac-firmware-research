@@ -11,6 +11,7 @@ from openac_research.controller import (Controller, add_wlan_element, add_wlan_f
                                         ac_descriptor_element, ac_name_element,
                                         psk_security_fields, security_element)
 from openac_research.vendor_codec import decode_element
+from openac_research.controller import vendor_wlan_elements
 from openac_research.wlan import encode_add_wlan
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -366,7 +367,7 @@ class ConfigurationUpdateTests(unittest.TestCase):
         self.assertEqual(sum(4 + len(body) for _, body in message['elements']), 74)
 
     def test_wlan_update_waits_for_run_and_fires_once(self):
-        controller = Controller(wlan_config=[dict(
+        controller = Controller(wlan_encoding='rfc', wlan_config=[dict(
             wlan_id=1, ssid=b'lab', key=b'',
             security=dict(private_type=99,
                           fields=psk_security_fields(99, 1, 1, auth_type=2,
@@ -398,6 +399,24 @@ class ConfigurationUpdateTests(unittest.TestCase):
         self.assertEqual(reply[:12], template[:12])
         self.assertEqual(reply[13:], template[13:])
 
+    def test_vendor_wlan_bytes_match_a_real_adoption(self):
+        # Both elements the vendor AC sent to a factory-default AP, captured
+        # from the wire, must come back byte for byte.
+        captured = {
+            (1, 1, 'IOTWifi', 1):
+                '0400001a01018000000000000000000000000000000101494f5457696669'
+                '002500241234567800630063001a010100000064030001030200015180'
+                '0009393632393738393236',
+            (2, 1, 'RoomWifi', 4):
+                '0400001b02018000000000000000000000000000000101526f6f6d57696669'
+                '002500241234567800630063001a020400000064030004030200015180'
+                '0009393632393738393236',
+        }
+        for (radio, wlan_id, ssid, index), expected in captured.items():
+            built = b''.join(vendor_wlan_elements(radio, wlan_id, ssid, '962978926',
+                                                  security_index=index))
+            self.assertEqual(built.hex(), expected)
+
     def test_config_template_replays_one_message_per_peer_datagram(self):
         # A recorded vendor push paces itself: the AP's response to one update
         # is what triggers the next, so only one message is handed out per call.
@@ -414,6 +433,22 @@ class ConfigurationUpdateTests(unittest.TestCase):
         other = ('198.51.100.7', 1)
         controller.peer(other)['state'] = 'run'
         self.assertEqual(controller.wlan_update(other), recorded[0])
+
+    def test_vendor_wlan_encoding_pushes_a_top_level_element_1024(self):
+        controller = Controller(wlan_config=[dict(
+            radio_id=1, wlan_id=1, ssid=b'IOTWifi', psk=b'962978926',
+            security_index=1)])
+        controller.peer(PEER)['state'] = 'run'
+        message = capwap.decode_control(controller.wlan_update(PEER))
+        # The vendor's own message type, not a Configuration Update Request.
+        self.assertEqual(message['msg_type'], 0x0033DD01)
+        self.assertEqual(message['element_names'],
+                         ['ieee 802.11 add wlan (element 1024)',
+                          'vendor specific payload (element 37)'])
+        self.assertEqual(b''.join(bytes(value) for _kind, value in message['elements']).hex(),
+                         '01018000000000000000000000000000000101494f5457696669'
+                         '1234567800630063001a010100000064030001030200015180'
+                         '0009393632393738393236')
 
     def test_wlan_builder_bounds_and_unestablished_shapes(self):
         controller = Controller()

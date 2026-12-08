@@ -140,13 +140,61 @@ def radio_element(fields, capability_word0=0, capability_word2=0,
                            vendor_field, vendor_type)
 
 
+# Byte layouts captured from a real AC adopting a factory-default AP. Both
+# SSIDs it created use exactly this pair of elements inside one Configuration
+# Update Request, and the AP brings them on air:
+#
+#   element 1024  01 01 8000 0000 0000 0000000000 00 0000 01 01 "IOTWifi"
+#   element 37    12345678 0063 0063 001a
+#                 01 01 0000 0064 0300 01 03 02 00015180 0009 "962978926"
+#
+# so element 1024 is a *top level* element with capability 0x8000 and the flag
+# block 00 00 00 01 01, the private 99 block repeats the type in both header
+# words, carries a security index of its own (1 for the first WLAN, 4 for the
+# second), and its mode-2 body is the key update interval, the secret length
+# and the secret, with no cipher byte in between.
+VENDOR_WLAN_CAPABILITY = 0x8000
+VENDOR_WLAN_FLAGS = b'\x00\x00\x00\x01\x01'
+VENDOR_SECURITY_MODE = 2
+# The vendor does not send a WLAN in a Configuration Update Request (type 7):
+# the capture shows message type 0x0033DD01 carrying element 1024 plus private
+# 99, and the AP only acts on that type. That message's CAPWAP header also sets
+# RID 1, WBID 1 and the T bit, so its second word reads 0x43 where ours is 0x00.
+VENDOR_WLAN_MESSAGE_TYPE = 0x0033DD01
+VENDOR_WLAN_HEADER = dict(rid=1, wbid=1, t=1)
+VENDOR_SECURITY_AUTH = 3
+VENDOR_SECURITY_U16 = b'\x03\x00'
+VENDOR_VLAN = 100
+VENDOR_KEY_UPDATE = 86400
+
+
+def vendor_wlan_elements(radio_id, wlan_id, ssid, psk=b'', *, security_index=1,
+                         vlan_candidate=VENDOR_VLAN, key_update=VENDOR_KEY_UPDATE):
+    """Add WLAN plus security, byte for byte as the vendor AC sends them."""
+    ssid = ssid.encode('utf-8') if isinstance(ssid, str) else bytes(ssid)
+    psk = psk.encode('utf-8') if isinstance(psk, str) else bytes(psk)
+    if not 0 < len(ssid) <= 32:
+        raise ValueError('SSID must be one to 32 bytes')
+    add_wlan = capwap.encode_element(1024, (
+        bytes([radio_id & 0xff, wlan_id & 0xff])
+        + VENDOR_WLAN_CAPABILITY.to_bytes(2, 'big')
+        + bytes(2) + bytes(2) + bytes(6) + VENDOR_WLAN_FLAGS + ssid))
+    if not psk:
+        return [add_wlan]
+    security = (bytes([radio_id & 0xff, security_index & 0xff]) + bytes(2)
+                + vlan_candidate.to_bytes(2, 'big') + VENDOR_SECURITY_U16
+                + bytes([security_index & 0xff, VENDOR_SECURITY_AUTH, VENDOR_SECURITY_MODE])
+                + key_update.to_bytes(4, 'big') + len(psk).to_bytes(2, 'big') + psk)
+    return [add_wlan, private_element(99, security, OBSERVED_VENDOR_FIELD, 99)]
+
+
 class Controller:
     """One AC identity, one state record per peer address."""
 
     def __init__(self, ac_name='openac', control_ipv4=None, vendor_field=OBSERVED_VENDOR_FIELD,
                  vendor_type=0, allow_plaintext_control=False, wlan_config=None,
                  discovery_template=None, private_key=None, certificate=None,
-                 config_template=None, join_template=None):
+                 config_template=None, join_template=None, wlan_encoding='vendor'):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
@@ -156,6 +204,7 @@ class Controller:
         self.discovery_template = None if discovery_template is None else bytes(discovery_template)
         self.config_template = [bytes(message) for message in config_template or []]
         self.join_template = None if join_template is None else bytes(join_template)
+        self.wlan_encoding = wlan_encoding
         self.private_key = private_key
         self.certificate = None if certificate is None else bytes(certificate)
         self.peers = {}
@@ -326,6 +375,17 @@ class Controller:
         if not self.wlan_config or peer in self._wlan_sent:
             return None
         self._wlan_sent.add(peer)
+        if self.wlan_encoding == 'vendor':
+            elements = []
+            for wlan in self.wlan_config:
+                elements.extend(vendor_wlan_elements(
+                    wlan.get('radio_id', 1), wlan['wlan_id'], wlan.get('ssid', b''),
+                    wlan.get('psk', b''),
+                    security_index=wlan.get('security_index', 5),
+                    vlan_candidate=wlan.get('vlan', VENDOR_VLAN)))
+            return capwap.encode_control(VENDOR_WLAN_MESSAGE_TYPE, self.next_sequence(),
+                                         b''.join(bytes(element) for element in elements),
+                                         vendor_length=True, **VENDOR_WLAN_HEADER)
         update = self.configuration_update(self.wlan_elements(self.wlan_config))
         return update
 
