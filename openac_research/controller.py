@@ -144,6 +144,17 @@ class Controller:
         self.tx_sequence = (self.tx_sequence + 1) & 0xff
         return self.tx_sequence
 
+    def _join_response(self, sequence):
+        """RFC 5415 6.2: Result Code, AC Descriptor and AC Name are mandatory.
+
+        The AP's own parser reads Result Code (33), AC Descriptor (1) and
+        AC Name (4) here, and ignores Session ID (35), so nothing else is sent.
+        """
+        elements = (result_code_element(RESULT_SUCCESS)
+                    + ac_descriptor_element()
+                    + ac_name_element(self.ac_name))
+        return capwap.encode_control(capwap.MSG_JOIN_RESPONSE, sequence, elements)
+
     def _discovery_response(self, sequence):
         # Order follows what the AP parses: descriptor, name, then control address.
         elements = ac_descriptor_element() + ac_name_element(self.ac_name)
@@ -178,8 +189,7 @@ class Controller:
         sequence = message['sequence']
         if msg_type == capwap.MSG_JOIN_REQUEST:
             record['state'] = STATE_JOINED
-            return capwap.encode_control(capwap.MSG_JOIN_RESPONSE, sequence,
-                                         result_code_element(RESULT_SUCCESS))
+            return self._join_response(sequence)
         if msg_type == capwap.MSG_CONFIG_STATUS_REQUEST:
             record['state'] = STATE_CONFIGURED
             return capwap.encode_control(capwap.MSG_CONFIG_STATUS_RESPONSE, sequence,

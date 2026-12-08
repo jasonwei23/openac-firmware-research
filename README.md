@@ -41,6 +41,8 @@ inferred:
 | Discovery Response elements | the AP dispatcher branches on element types 1, 4, 5, 10, 11, 33 and 37 only, so AC Name is type 4 (type 5 is AC Name with Priority) |
 | DTLS default version | `libcyassl` `CyaDTLSv1_client_method` returns `0xfffe` from `0x9aa0`, i.e. the DTLS 1.0 bytes `FE FF` |
 | Private descriptor objects | 94 objects, 92 registered by the inspected initialiser. This does not mean 94 usable features |
+| Join Response content | the AP parser reads Result Code (33), AC Descriptor (1) and AC Name (4), skips Session ID (35), and requires message type 4 |
+| Control header length | the vendor AC stores the element length as `length + 3` and the AP subtracts 3 again; an RFC-shaped length parses identically |
 
 ## Offline tools
 
@@ -199,8 +201,6 @@ treated as interoperability.
 
 ## Next steps
 
-- Complete the Join Response: session ID and the WTP radio elements the AP
-  expects.
 - Drive Configure and Change State until the AP reaches the Run state.
 - Push a WLAN through Configuration Update and confirm it is applied.
 - Verify the authType/encAlg enumerations and WLAN extension type 192.

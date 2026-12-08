@@ -155,6 +155,29 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(types, [capwap.EL_AC_DESCRIPTOR, capwap.EL_AC_NAME,
                                  capwap.EL_CAPWAP_CONTROL_IPV4])
 
+    def test_join_response_carries_the_three_mandatory_elements(self):
+        # RFC 5415 6.2: Result Code, AC Descriptor and AC Name are mandatory,
+        # and the AP's Join Response parser reads exactly those three.
+        controller = Controller(ac_name='OpenAC')
+        reply = controller.handle(capwap.encode_control(capwap.MSG_JOIN_REQUEST, 1),
+                                  PEER, trusted=True)
+        self.assertEqual(reply.hex(),
+                         '0010000000000000' '00000004' '01' '0022' '00'
+                         '0021' '0004' '00000000'
+                         '0001' '000c' '00000000' '00000000' '00' '00' '00' '40'
+                         '0004' '0006' '4f70656e4143')
+        message = capwap.decode_control(reply)
+        self.assertEqual([etype for etype, _ in message['elements']], [33, 1, 4])
+
+    def test_join_response_keeps_the_sequence_number(self):
+        controller = Controller()
+        for sequence in (0, 1, 255):
+            message = capwap.decode_control(
+                controller.handle(capwap.encode_control(capwap.MSG_JOIN_REQUEST, sequence),
+                                  PEER, trusted=True))
+            with self.subTest(sequence=sequence):
+                self.assertEqual(message['sequence'], sequence)
+
     def test_clear_text_control_other_than_discovery_is_dropped(self):
         controller = Controller()
         for msg_type in (capwap.MSG_JOIN_REQUEST, capwap.MSG_CONFIG_STATUS_REQUEST,
