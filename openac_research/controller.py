@@ -72,8 +72,13 @@ def private_element(private_type, payload, vendor_field=OBSERVED_VENDOR_FIELD, v
 
 def add_wlan_fields(radio_id, wlan_id, ssid=b'', *, capability=0,
                     key_index_and_status='0000', group_tsc='000000000000',
-                    qos=0, auth_type=0, mac_mode=0, tunnel_mode=0, suppress_ssid=1):
-    """Build the field dict expected by wlan.encode_add_wlan."""
+                    qos=0, auth_type=0, mac_mode=0, tunnel_mode=0, suppress_ssid=0):
+    """Build the field dict expected by wlan.encode_add_wlan.
+
+    The AP keeps only the last of the five one-byte flags, Suppress SSID, so a
+    WLAN is hidden unless that byte is zero; the default broadcasts the SSID,
+    because a hidden WLAN is invisible to a scan and looks like a refusal.
+    """
     fields = dict(radio_id=radio_id, wlan_id=wlan_id, capability=capability,
                   key_index_and_status=key_index_and_status, group_tsc=group_tsc,
                   qos=qos, auth_type=auth_type, mac_mode=mac_mode,
@@ -346,7 +351,7 @@ class Controller:
             fields = add_wlan_fields(
                 wlan.get('radio_id', 1), wlan['wlan_id'], wlan.get('ssid', b''),
                 capability=wlan.get('capability', 0),
-                suppress_ssid=wlan.get('suppress_ssid', 1))
+                suppress_ssid=wlan.get('suppress_ssid', 0))
             block.append(add_wlan_element(fields, wlan.get('key', b''),
                                           self.vendor_field, self.vendor_type))
             security = wlan.get('security')

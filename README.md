@@ -27,11 +27,12 @@ vendor conversation are in
 2. [AP/AC protocol comparison](ap5100-analysis/AP_AC_Analysis.txt)
 3. [AC100 initial analysis](ac100-analysis/analysis.txt)
 4. [AC100 hardware session: real Discovery, real DTLS, where it stops](ac100-analysis/hardware_interop.md)
-5. [AC300 element registry and private codecs](ac300-analysis/analysis.md) —
+5. [What a full AC has to send: the vendor push mapped element by element](ac100-analysis/control_plane_map.md)
+6. [AC300 element registry and private codecs](ac300-analysis/analysis.md) —
    [221 element types](ac300-analysis/element_map.csv) / [JSON](ac300-analysis/element_map.json)
-6. [94 AP private descriptor objects](ap5100-analysis/ap_protocol_map.csv) / [JSON](ap5100-analysis/ap_protocol_map.json)
-7. [Protocol layouts and open fields](ap5100-analysis/deep/protocol_shapes.json)
-8. [Static constants and dependency checks](ap5100-analysis/deep/static_evidence.json)
+7. [94 AP private descriptor objects](ap5100-analysis/ap_protocol_map.csv) / [JSON](ap5100-analysis/ap_protocol_map.json)
+8. [Protocol layouts and open fields](ap5100-analysis/deep/protocol_shapes.json)
+9. [Static constants and dependency checks](ap5100-analysis/deep/static_evidence.json)
 
 Earlier reports keep the evidence boundary of their stage; prefer
 `ap5100-analysis/deep/` for current conclusions. The third-party AC100 V6

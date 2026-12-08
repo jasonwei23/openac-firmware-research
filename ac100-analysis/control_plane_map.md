@@ -1,0 +1,95 @@
+# What a full AC has to send
+
+The vendor AC's join-time conversation, decrypted with
+`tools/decode_capwap_session.py`, is 56 Configuration Update Requests for a
+TL-7AP5100HC. This page maps each one to the private type the AP's own map
+names (`ap5100-analysis/ap_protocol_map.csv`) and to what this repository can
+already synthesise.
+
+Nothing here is inferred from field names alone: a payload is listed as known
+only when the AP's parser or a hardware run confirms it.
+
+## The push, message by message
+
+`p` is the private type inside element 37, `el` a standard CAPWAP element.
+
+| Id | Payload | Private type | AP symbol | Meaning | Status here |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `el30/4` `el54/16` | — | — | local IPv4 address, IPv6 address | not sent |
+| 2 | `p118/8` `000b00020000` | mesh control | `mesh_control` | mesh role | not sent |
+| 3 | `p118/8` `001500020000` | mesh control | `mesh_control` | mesh link parameter | not sent |
+| 4 | `p118/8` `000e00020101` | mesh control | `mesh_control` | mesh parameter | not sent |
+| 5 | `p118/7` `0017000101` | mesh control | `mesh_control` | mesh parameter | not sent |
+| 6 | `p118/7` `0018000103` | mesh control | `mesh_control` | mesh parameter | not sent |
+| 7 | `p5` `p60` `el12/2` `el23/4` `p111` `p164` | keep-alive, offline manager, timers, LED, button | — | system timers and LED mode | not sent |
+| 8 | `p159/3` `17` | telnet config | `telnet_config` | telnet state | not sent |
+| 9 | `p58/4` `040a` | — | — | unassigned | not sent |
+| 10 | `p70/5` `000400` | — | — | unassigned | not sent |
+| 11 | `p38/8` `000100000000` | software info | `sw_info` | firmware slot | not sent |
+| 12 | `p72/6` | ARP defend | `arp_defend` | ARP inspection | not sent |
+| 13 | `p98/6` | ND filter | `nd_filter` | IPv6 neighbour defence | not sent |
+| 14 | `p85/9` `01007800780078` | statistics control | `statistics_control` | reporting intervals | not sent |
+| 15-18, 21 | `p42/26`, `p42/27` | portal sync | `portal_syn_info` | per-entry blocks | **unknown layout** |
+| 19 | `p97/6` | DHCPv6 filter | `dhcpv6_filter` | IPv6 filter | not sent |
+| 20, 51 | `p102/24` | working channel list | `working_channel_list` | channel plan per radio | not sent |
+| 22 | `p157/3` `3c` | roam silence | `set_roam_silence_mode` | 802.11k silence | not sent |
+| 23 | `p87/36` | — | — | two BSSIDs with channels | not sent |
+| 24 | `p131/90` | TDCP passthrough | `tdcp_config` | JSON `{"method":"do","system":{"set_time"...}}` | not sent |
+| 25-38, 40, 43-49, 53, 54 | `p42/70` | portal sync | `portal_syn_info` | 30 near-identical 70-byte blocks, some with a BSSID | **unknown layout** |
+| 39 | `p90/8` | — | — | 6-byte MAC | not sent |
+| 41 | `p42/962` | portal sync | `portal_syn_info` | aggregate block | **unknown layout** |
+| 42 | `p42/1034` | portal sync | `portal_syn_info` | aggregate block | **unknown layout** |
+| 50 | `p57/4` | — | — | unassigned | not sent |
+| 52 | `p89/55` | — | — | AC and AP MACs plus a hash | not sent |
+
+Two conclusions matter for the roadmap:
+
+1. **The vendor never sends a WLAN definition during a join.** There is no
+   element 1024 and no private 9/99 in this push. The AP keeps the WLANs it
+   already has in flash and the AC only pushes system state on top.
+2. **Therefore a WLAN is created exactly once**, when the operator adds it on
+   the AC, and that exchange is not in this capture. Reproducing it means
+   synthesising element 1024 plus 9/99 from the AP's parser, which is what
+   `--ssid` does.
+
+## What the AP reports, and what an AC must answer
+
+| AP message | Contents an AC needs | State here |
+| --- | --- | --- |
+| Join Request, 712 bytes | elements 50, 28, 38, 39, 30, 45, 35, 41, 1048 ×2, 44, 37 ×10 | parsed, answered |
+| Configuration Status Request, 183 bytes | name 4, 5 ×2, counters 31, 36, 48, **37/private 30 WLAN list** | parsed, answered |
+| Change State Event Request | result code 33 | parsed, answered |
+| Configuration Update Response | result code 33 | checked: `0` on every update |
+| WTP Event Request | radio and client events, private payload | answered, contents not decoded |
+| Echo Request | keepalive | answered |
+
+The WLAN list the AP reports (element 37, private 30) has the shape
+`!II + count * (!B + 32s)`: two counters, then one byte of radio or WLAN id and
+a fixed 32-byte SSID. In the AC→AP direction the same private type **deletes**
+each listed entry (`CWManageDelWlan` per entry, recorded at `0xdf3f0`), which is
+why replaying it back changes nothing on the air.
+
+## What is left for "the whole AC"
+
+In dependency order, each with the evidence it needs:
+
+1. **BSS activation.** Element 1024 adds a WLAN to the AP's cache with
+   `result=0`, but no new BSS is broadcast. The missing input is one of the
+   private 42 or private 87 blocks, both of which carry a BSSID, or the radio
+   entry (private 8 / element 1048) that binds a radio id to a BSS table.
+   Decoding `CWVendorInfo_portal_syn_info` in `/bin/dms` is the next static
+   step; a capture of the vendor AC adding one WLAN is the empirical one.
+2. **Radio configuration.** Element 1048 in the Join Response and private 102
+   carry channel and power. Neither is synthesised yet, so channel selection is
+   the AP's own.
+3. **Client state.** WTP Event Requests and the vendor's client-info element 37
+   subtypes (`sta_auth_req_info`, private 1) feed the AC's client table; nothing
+   is decoded here yet.
+4. **Mesh, portal, TDCP and the rest** of the system push above, which only
+   matter once the WLAN and radio paths are settled.
+5. **Firmware upload and reset** (image data, reset request) are standard CAPWAP
+   and unimplemented.
+
+Until item 1 is answered, a WLAN the AP does not already know can be added to
+its cache but not brought on air; a WLAN that already exists can be deleted with
+private 30 and re-created only in cache.

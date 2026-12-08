@@ -78,6 +78,8 @@ def main(argv=None):
                         help='Lab only: PEM certificate matching --private-key')
     parser.add_argument('--ssid', help='Push this SSID once the AP reaches Run')
     parser.add_argument('--psk', default='', help='WPA passphrase for --ssid')
+    parser.add_argument('--hidden-ssid', action='store_true',
+                        help='set Suppress SSID, hiding the pushed WLAN from scans')
     parser.add_argument('--vlan', type=int, default=1, help='VLAN candidate (default 1)')
     parser.add_argument('--wlan-id', type=int, default=1, help='WLAN ID (default 1)')
     parser.add_argument('--radio-id', type=int, default=1, help='Radio ID (default 1)')
@@ -95,6 +97,7 @@ def main(argv=None):
                                        vlan_candidate=args.vlan)
         wlan_config.append(dict(radio_id=args.radio_id, wlan_id=args.wlan_id,
                                 ssid=args.ssid.encode('utf-8'), key=b'',
+                                suppress_ssid=1 if args.hidden_ssid else 0,
                                 security=dict(private_type=99, fields=security,
                                               secret=args.psk.encode('utf-8'))))
     template = None

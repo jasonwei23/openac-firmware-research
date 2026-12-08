@@ -11,6 +11,7 @@ from openac_research.controller import (Controller, add_wlan_element, add_wlan_f
                                         ac_descriptor_element, ac_name_element,
                                         psk_security_fields, security_element)
 from openac_research.vendor_codec import decode_element
+from openac_research.wlan import encode_add_wlan
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PEER = ('192.0.2.10', 5246)
@@ -335,12 +336,24 @@ class ConfigurationUpdateTests(unittest.TestCase):
         wlan, security = self.elements()
         self.assertEqual(wlan.hex(),
                          '00250024' '12345678' '0000' '0400' '001a'
-                         '0102000000000003616263' '000000000000' '0000000001' '54657374')
+                         '0102000000000003616263' '000000000000' '0000000000' '54657374')
         self.assertEqual(security.hex(),
                          '0025001e' '12345678' '0000' '0063' '0014'
                          '01020064' '0000' '01' '00' '01' '02' '02' '00000e10' '0003' '616263')
         self.assertEqual(decode_element(wlan).private_type, 1024)
         self.assertEqual(decode_element(security).private_type, 99)
+
+    def test_suppress_ssid_is_the_only_flag_the_ap_keeps(self):
+        # The parser retains the last of the five flag bytes and drops the other
+        # four, so a broadcast WLAN has to end the flags with 00.
+        hidden = add_wlan_fields(1, 2, b'Test', suppress_ssid=1)
+        broadcast = add_wlan_fields(1, 2, b'Test')
+        self.assertTrue(hidden['ssid_hex'], broadcast['ssid_hex'])
+        hidden_bytes = decode_element(add_wlan_element(hidden)).private_type
+        self.assertEqual(hidden_bytes, 1024)
+        self.assertIn('0000000001', encode_add_wlan(hidden).hex())
+        self.assertIn('0000000000', encode_add_wlan(broadcast).hex())
+        self.assertNotEqual(encode_add_wlan(hidden), encode_add_wlan(broadcast))
 
     def test_configuration_update_frame_matches_explicit_vector(self):
         raw = Controller(ac_name='openac').configuration_update(self.elements())
