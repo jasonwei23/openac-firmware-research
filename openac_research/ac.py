@@ -13,6 +13,7 @@ import sys
 from . import capwap
 from .ac_service import serve
 from .controller import Controller, psk_security_fields
+from .webui import Telemetry, serve_dashboard
 
 
 def ipv4(text):
@@ -50,6 +51,12 @@ def main(argv=None):
                         help='authType byte; the enum meanings are unverified (default 2)')
     parser.add_argument('--enc-alg', type=int, default=2,
                         help='encAlg byte; the enum meanings are unverified (default 2)')
+    parser.add_argument('--web-port', type=int,
+                        help='Serve the read-only dashboard on this TCP port')
+    parser.add_argument('--web-host', default='127.0.0.1',
+                        help='Dashboard bind address (default 127.0.0.1)')
+    parser.add_argument('--demo', action='store_true',
+                        help='Fill the dashboard with synthetic samples, labelled as such')
     args = parser.parse_args(argv)
 
     wlan_config = []
@@ -62,9 +69,15 @@ def main(argv=None):
                                 ssid=args.ssid.encode('utf-8'), key=b'',
                                 security=dict(private_type=99, fields=security,
                                               secret=args.psk.encode('utf-8'))))
+    telemetry = Telemetry()
+    if args.demo:
+        telemetry.fill_demo()
     controller = Controller(ac_name=args.ac_name, control_ipv4=args.control_ipv4,
                             allow_plaintext_control=args.allow_plaintext_control,
-                            wlan_config=wlan_config)
+                            wlan_config=wlan_config, telemetry=telemetry)
+    if args.web_port is not None:
+        serve_dashboard(telemetry, port=args.web_port, host=args.web_host)
+        print('Dashboard: http://%s:%d/' % (args.web_host, args.web_port), file=sys.stderr)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)
     if not args.allow_plaintext_control:

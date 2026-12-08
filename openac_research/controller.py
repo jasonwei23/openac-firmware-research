@@ -120,13 +120,15 @@ class Controller:
     """One AC identity, one state record per peer address."""
 
     def __init__(self, ac_name='openac', control_ipv4=None, vendor_field=OBSERVED_VENDOR_FIELD,
-                 vendor_type=0, allow_plaintext_control=False, wlan_config=None):
+                 vendor_type=0, allow_plaintext_control=False, wlan_config=None,
+                 telemetry=None):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
         self.vendor_type = vendor_type
         self.allow_plaintext_control = allow_plaintext_control
         self.wlan_config = list(wlan_config or [])
+        self.telemetry = telemetry
         self.peers = {}
         self.tx_sequence = 0
         self.dtls_key = None
@@ -143,6 +145,13 @@ class Controller:
             session = dtls.DtlsServer(self.dtls_key, name)
             self.dtls_sessions[peer] = session
         return session
+
+    def _note(self, text, **fields):
+        if self.telemetry is None:
+            return
+        if fields:
+            self.telemetry.set_device(**fields)
+        self.telemetry.event(text)
 
     def peer(self, peer):
         return self.peers.setdefault(peer, dict(state='new', requests=0, last_sequence=None))
@@ -214,6 +223,8 @@ class Controller:
 
         if msg_type == capwap.MSG_DISCOVERY_REQUEST:
             record['state'] = STATE_DISCOVERED
+            self._note('Discovery Request from %s' % (peer[0],),
+                       ip=peer[0], online=True)
             return self._discovery_response(message['sequence'])
 
         if not trusted and not self.allow_plaintext_control:
@@ -223,12 +234,14 @@ class Controller:
         sequence = message['sequence']
         if msg_type == capwap.MSG_JOIN_REQUEST:
             record['state'] = STATE_JOINED
+            self._note('Join accepted for %s' % (peer[0],))
             return self._join_response(sequence)
         if msg_type == capwap.MSG_CONFIG_STATUS_REQUEST:
             record['state'] = STATE_CONFIGURED
             return self._config_status_response(sequence)
         if msg_type == capwap.MSG_CHANGE_STATE_REQUEST:
             record['state'] = STATE_RUN
+            self._note('AP reported Run')
             return self._change_state_response(sequence)
         if msg_type == capwap.MSG_WTP_EVENT_REQUEST:
             return capwap.encode_control(capwap.MSG_WTP_EVENT_RESPONSE, sequence,
@@ -258,7 +271,9 @@ class Controller:
         if self.peer(peer)['state'] != STATE_RUN:
             return None
         self._wlan_sent.add(peer)
-        return self.configuration_update(self.wlan_elements(self.wlan_config))
+        update = self.configuration_update(self.wlan_elements(self.wlan_config))
+        self._note('WLAN pushed to %s' % (peer[0],))
+        return update
 
     # --- AC-initiated configuration -------------------------------------
 
