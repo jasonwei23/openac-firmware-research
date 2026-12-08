@@ -100,14 +100,18 @@ class DtlsInteropTests(unittest.TestCase):
                 [GNUTLS, '--udp', '-p', str(proxy_port), '--insecure',
                  '--priority', DTLS_10_ONLY, '127.0.0.1'],
                 input=requests, capture_output=True, timeout=40)
-            for msg_type, name in (
+            missing = [
+                name for msg_type, name in (
                     (capwap.MSG_JOIN_RESPONSE, 'Join Response'),
                     (capwap.MSG_CONFIG_STATUS_RESPONSE, 'Configuration Status Response'),
                     (capwap.MSG_CHANGE_STATE_RESPONSE, 'Change State Event Response'),
-                    (capwap.MSG_CONFIG_UPDATE_REQUEST, 'Configuration Update Request')):
-                with self.subTest(message=name):
-                    self.assertIn(msg_type.to_bytes(4, 'big'), client.stdout,
-                                  '%s missing from the DTLS stream' % name)
+                    (capwap.MSG_CONFIG_UPDATE_REQUEST, 'Configuration Update Request'))
+                if msg_type.to_bytes(4, 'big') not in client.stdout]
+            self.assertEqual(missing, [], (
+                'messages missing from the DTLS stream\n'
+                'gnutls-cli exit=%r\nstdout:\n%s\nstderr:\n%s'
+                % (client.returncode, client.stdout.decode('utf-8', 'replace'),
+                   client.stderr.decode('utf-8', 'replace'))))
         finally:
             proxy.stop.set()
             ac.terminate()
