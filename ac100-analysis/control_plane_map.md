@@ -52,6 +52,58 @@ Two conclusions matter for the roadmap:
    synthesising element 1024 plus 9/99 from the AP's parser, which is what
    `--ssid` does.
 
+## How a WLAN actually reaches the air
+
+A factory-default AP adopted by the vendor AC gave the missing recipe. The
+vendors sends it as **its own message type**, not as a Configuration Update
+Request, and the AP answers with the paired type:
+
+| Direction | Message | Notes |
+| --- | --- | --- |
+| AC → AP | `0x0033DD01` | WLAN add |
+| AP → AC | `0x0033DD02` | WLAN add response, element 37 private 31 with the new BSSID |
+
+The CAPWAP header of that message is not the minimal one: RID 1, WBID 1 and the
+T bit are set, so its third byte reads `0x43` where a plain message has `0x00`.
+Without those bits the AP stays silent — it never even answers, which is why an
+earlier attempt with the right element but the wrong header looked like a
+refusal.
+
+Two elements follow, and `vendor_wlan_elements()` reproduces both byte for byte:
+
+```
+element 1024   01 01 8000 0000 0000 0000000000 00 0000 01 01 "IOTWifi"
+               radio, wlan, capability 0x8000, ..., flags 00 00 00 01 01, SSID
+element 37     12 34 56 78 00 63 00 63 001a
+               01 01 0000 0064 0300 01 03 02 00015180 0009 "962978926"
+               radio, security index, ..., vlan 100, ..., index, auth 3,
+               mode 2, key update 86400, secret length, secret
+```
+
+`element 1024` is a top-level element, not wrapped in element 37, and the
+private 99 block repeats its type in both header words.
+
+The WLAN id has to be a slot the AP knows. In the vendor capture both SSIDs use
+**wlan id 1**, one per radio (radio 1 → `IOTWifi`, radio 2 → `RoomWifi`), and
+the AP's own report uses the first byte as the radio. Pushing `wlan id 2` on
+either radio is **not answered at all**: the AP sends no `0x0033DD02`, so it
+never enters the handler. A second BSS per radio therefore needs a different
+input — most likely the radio element (1048, or private 8) advertising more BSS
+slots, which this replay does not change.
+
+### Verified on hardware
+
+Replaying the vendor's whole 38-message sequence with exactly one message
+changed — the radio-1 WLAN renamed to `OpenAC-Lab` — put that SSID on the air
+from both APs, with `IOTWifi` gone and `RoomWifi` untouched. The AP answered
+`0x0033DD02` for it and reported a fresh BSSID in the private 31 block. That is
+the first time a WLAN this repository built was broadcast by a real AP.
+
+The reverse test pins the limit down: the same replay with two extra messages
+adding `wlan id 2` on both radios produced no `0x0033DD02` at all, so the AP
+refused them before its handler ran. Only slot 1 per radio is reachable this
+way today.
+
 ## What the AP reports, and what an AC must answer
 
 | AP message | Contents an AC needs | State here |

@@ -13,3 +13,6 @@ __pycache__/
 *.zip
 rootfs/
 extracted/
+
+# Lab session artifacts (AC web token, never commit)
+ac_session.json

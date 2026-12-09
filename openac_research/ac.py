@@ -127,8 +127,7 @@ def main(argv=None):
             with open(args.config_template) as handle:
                 recorded = json.load(handle)
             config_template = [bytes.fromhex(message['hex'])
-                               for message in recorded['messages']
-                               if message['type'] == capwap.MSG_CONFIG_UPDATE_REQUEST]
+                               for message in recorded['messages']]
         except (OSError, ValueError, KeyError, TypeError) as exc:
             print('Cannot read %s: %s' % (args.config_template, exc), file=sys.stderr)
             return 2
