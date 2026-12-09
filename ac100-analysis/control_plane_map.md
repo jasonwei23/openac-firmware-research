@@ -142,9 +142,11 @@ APs, so the index is an AP-side service slot rather than the AC's `serv_id`
 | replaying the vendor's 381-byte Configuration Status Response first (`--status-template`) | same |
 
 So a new service slot is not created by anything in the join-time transcript;
-the AP must already hold it. Reusing slot 1 does create a **second** BSS on the
-same radio (`Probe4` next to `IOTWifi`, both confirmed in a scan), so the
-multi-BSS machinery works — only the slot allocation is still unknown.
+the AC allocates it, and driving the AC's web UI to create a third service put
+that SSID on the air, so the AP has no two-slot limit. Reusing an existing slot
+(1 or 4) with a new `wlan id` and a new SSID does create an additional BSS —
+`Probe4` next to `IOTWifi`, both confirmed in a scan — which is the recipe this
+controller uses until the AC's own slot allocation is reproduced.
 
 ## Where the AC keeps the truth
 
@@ -158,13 +160,42 @@ reproduce its behaviour:
 | Service table schema | `usr/lib/lua/luci/torchlight/uac/wservice_sqlApi.lua`: `serv_id INTEGER`, `ssid_id VARCHAR(65)`, plus ssid, key, encryption, auth, cipher, vlan and rate fields |
 | Service writes | `usr/lib/lua/luci/controller/admin/apmng_wserv.lua` calls `jcsUI2uac('wservice', ...)`, so the identifiers are allocated by the `uac` daemon, not by the page |
 
-Writing a service over the same API is not yet reproduced: `{"method":"add",
-"apmng_wserv":{"table":"wlan_serv","para":...}}` is rejected with `-40301`,
-which `usr/lib/lua/luci/torchlight/error.lua` maps to `EINVIP`. The page's own
-form carries fields the read view does not return, so the request needs the
-exact field set before an add succeeds. Reading is enough to see that the AC
-keeps `serv_id` 0 and 1 for the two services, and that both are `enable on`,
-`auto_bind on`, `ssidbrd 1`, WPA2 (`encryption 1`/`4`, `auth 3`, `cipher 2`).
+Writing a service over the same API is not yet reproduced. Three findings in
+order:
+
+| Attempt | Answer |
+| --- | --- |
+| add with the fields the read view returns | `-40301`, which `error.lua` maps to `EINVIP` |
+| add with every field the page validates filled in correctly | `-40209` (`EINVARG`) |
+| add with the row wrapped in a list, in `name`, or with `sectype` | `-40209` (`EINVARG`) |
+
+`EINVIP` came from copying the read view literally: it returns
+`central_forward_switch: "nil"`, which the page's own filter rejects (it only
+accepts `off` and `on`), and `radius_ip` is validated with `check_ip_all`
+(`apmng_wserv.lua`, `register_sectype_filter`). With those corrected the request
+reaches a shape check that still refuses it, so the exact envelope is unknown.
+
+## The AC can create a third service; we can too, with one limit
+
+Driving the AC's own web UI (not the JSON API) did create a third service,
+`AC-Probe`, and it appeared in a scan while bound to all four radio instances of
+both APs. That settles two things:
+
+- the AP supports more than two WLAN slots, so nothing about the hardware caps
+  a third SSID;
+- the slot number in private 99 is allocated by the AC, not fixed by the AP,
+  which is why an index of our own choosing is ignored.
+
+For this controller the working recipe is to **reuse a slot the AP already
+holds**: adding `wlan id 2` with the security index of an existing service and a
+new SSID produced a second BSS on the same radio (`Probe4` beside `IOTWifi`,
+confirmed in a scan). A brand-new AP therefore needs one slot to exist before
+more SSIDs can be added.
+
+One further measurement: an AP does **not** restart its DTLS session when the AC
+disappears. Taking the AC's link down for 35 s made it retransmit, not
+re-handshake, so a capture of a fresh join needs a real AP reboot rather than a
+link blip.
 
 ## What the AP reports, and what an AC must answer
 
