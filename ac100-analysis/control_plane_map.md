@@ -104,6 +104,68 @@ adding `wlan id 2` on both radios produced no `0x0033DD02` at all, so the AP
 refused them before its handler ran. Only slot 1 per radio is reachable this
 way today.
 
+## The per-WLAN and per-radio messages, as the AC sends them
+
+A factory-default AP adopted by the vendor AC gave the complete join-time
+configuration. Beyond the join and the 38-message push, every WLAN costs two
+messages and every radio one:
+
+| What | Message | Contents |
+| --- | --- | --- |
+| WLAN add | `0x0033DD01` | element 1024 (radio, wlan, capability `0x8000`, flags `00 00 00 01 01`, SSID) + element 37 private 99 (security) |
+| WLAN extension | type 7 | element 37 **private 192**, 13 bytes: `radio_id`, `00 00 00 08`, then `01 00 00 00 03 02 01 00` |
+| Radio config | type 7 | element 31, standard 1028 / 1030 / 1041 / 1046, plus private 8 (26 B), private 10 (55 B), private 43 or 160, private 142 (8 B) |
+
+Private 192 is the "config extension" the repository had listed as opaque: the
+measured payload is `radio_id + uint32 length + 8 bytes`, and the eight bytes
+are identical for both radios, so it carries radio-level options rather than a
+per-WLAN identifier.
+
+The security index in private 99 (`01` for the first WLAN, `04` for the second)
+is **not** free-form: it has to name a service the AP already holds. Measured on
+the same APs, with every other field identical:
+
+| Security index | AP answers `0x0033DD02` | BSS appears |
+| --- | --- | --- |
+| 1 | yes | yes |
+| 4 | yes | yes (second BSS on the same radio) |
+| 2, 3, 5 | no | no |
+
+The two accepted values are the two WLAN services the vendor AC created on these
+APs, so the index is an AP-side service slot rather than the AC's `serv_id`
+(which is 0 and 1). Two attempts to introduce a new slot failed:
+
+| Attempt | Result |
+| --- | --- |
+| binding with index 2, 3 or 5 alone | no `0x0033DD02`, no BSS |
+| binding followed by private 192 for that radio | same |
+| replaying the vendor's 381-byte Configuration Status Response first (`--status-template`) | same |
+
+So a new service slot is not created by anything in the join-time transcript;
+the AP must already hold it. Reusing slot 1 does create a **second** BSS on the
+same radio (`Probe4` next to `IOTWifi`, both confirmed in a scan), so the
+multi-BSS machinery works — only the slot allocation is still unknown.
+
+## Where the AC keeps the truth
+
+The AC's web UI is a Lua/SQLite application, and reading it is enough to
+reproduce its behaviour:
+
+| Item | Value |
+| --- | --- |
+| WLAN services | `apmng_wserv` / table `wlan_serv` (keys `wlan_serv_0`, `wlan_serv_1`, ...) |
+| AP list | `apmng_status` / table `ap_list`, which needs `filter: [{}]` — without it the AC answers `-40209` |
+| Service table schema | `usr/lib/lua/luci/torchlight/uac/wservice_sqlApi.lua`: `serv_id INTEGER`, `ssid_id VARCHAR(65)`, plus ssid, key, encryption, auth, cipher, vlan and rate fields |
+| Service writes | `usr/lib/lua/luci/controller/admin/apmng_wserv.lua` calls `jcsUI2uac('wservice', ...)`, so the identifiers are allocated by the `uac` daemon, not by the page |
+
+Writing a service over the same API is not yet reproduced: `{"method":"add",
+"apmng_wserv":{"table":"wlan_serv","para":...}}` is rejected with `-40301`,
+which `usr/lib/lua/luci/torchlight/error.lua` maps to `EINVIP`. The page's own
+form carries fields the read view does not return, so the request needs the
+exact field set before an add succeeds. Reading is enough to see that the AC
+keeps `serv_id` 0 and 1 for the two services, and that both are `enable on`,
+`auto_bind on`, `ssidbrd 1`, WPA2 (`encryption 1`/`4`, `auth 3`, `cipher 2`).
+
 ## What the AP reports, and what an AC must answer
 
 | AP message | Contents an AC needs | State here |

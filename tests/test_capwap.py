@@ -417,6 +417,16 @@ class ConfigurationUpdateTests(unittest.TestCase):
                                                   security_index=index))
             self.assertEqual(built.hex(), expected)
 
+    def test_status_and_join_templates_keep_recorded_bytes(self):
+        status = capwap.encode_control(capwap.MSG_CONFIG_STATUS_RESPONSE, 1,
+                                       b'\x00\x17\x00\x04\x00\x00\x0e\x10',
+                                       vendor_length=True)
+        controller = Controller(status_template=status)
+        reply = controller._config_status_response(9)
+        self.assertEqual(len(reply), len(status))
+        self.assertEqual(capwap.decode_control(reply)['sequence'], 9)
+        self.assertEqual(reply[:12], status[:12])
+
     def test_config_template_replays_one_message_per_peer_datagram(self):
         # A recorded vendor push paces itself: the AP's response to one update
         # is what triggers the next, so only one message is handed out per call.

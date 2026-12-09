@@ -72,6 +72,8 @@ def main(argv=None):
     parser.add_argument('--config-template',
                         help='Lab only: replay the Configuration Update Requests recorded by '
                              'tools/decode_capwap_session.py --templates')
+    parser.add_argument('--status-template',
+                        help='Lab only: answer Configuration Status with a recorded response')
     parser.add_argument('--join-template',
                         help='Lab only: answer Join with a recorded Join Response, patching the '
                              'sequence number')
@@ -131,6 +133,15 @@ def main(argv=None):
         except (OSError, ValueError, KeyError, TypeError) as exc:
             print('Cannot read %s: %s' % (args.config_template, exc), file=sys.stderr)
             return 2
+    status_template = None
+    if args.status_template:
+        try:
+            with open(args.status_template) as handle:
+                recorded = json.load(handle)
+            status_template = bytes.fromhex(recorded['status_response'])
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print('Cannot read %s: %s' % (args.status_template, exc), file=sys.stderr)
+            return 2
     join_template = None
     if args.join_template:
         try:
@@ -154,6 +165,7 @@ def main(argv=None):
                             allow_plaintext_control=args.allow_plaintext_control,
                             wlan_config=wlan_config, discovery_template=template,
                             config_template=config_template, join_template=join_template,
+                            status_template=status_template,
                             wlan_encoding=args.wlan_encoding,
                             private_key=private_key, certificate=certificate)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),

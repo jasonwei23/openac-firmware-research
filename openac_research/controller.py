@@ -194,7 +194,8 @@ class Controller:
     def __init__(self, ac_name='openac', control_ipv4=None, vendor_field=OBSERVED_VENDOR_FIELD,
                  vendor_type=0, allow_plaintext_control=False, wlan_config=None,
                  discovery_template=None, private_key=None, certificate=None,
-                 config_template=None, join_template=None, wlan_encoding='vendor'):
+                 config_template=None, join_template=None, status_template=None,
+                 wlan_encoding='vendor'):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
@@ -204,6 +205,7 @@ class Controller:
         self.discovery_template = None if discovery_template is None else bytes(discovery_template)
         self.config_template = [bytes(message) for message in config_template or []]
         self.join_template = None if join_template is None else bytes(join_template)
+        self.status_template = None if status_template is None else bytes(status_template)
         self.wlan_encoding = wlan_encoding
         self.private_key = private_key
         self.certificate = None if certificate is None else bytes(certificate)
@@ -275,6 +277,10 @@ class Controller:
         Timeout instead. An empty element block also breaks the parser: it
         subtracts 3 from the length and would then read past the buffer.
         """
+        if self.status_template is not None:
+            reply = bytearray(self.status_template)
+            reply[JOIN_TEMPLATE_SEQUENCE] = sequence & 0xff
+            return bytes(reply)
         return capwap.encode_control(capwap.MSG_CONFIG_STATUS_RESPONSE, sequence,
                                      idle_timeout_element(), vendor_length=True)
 
