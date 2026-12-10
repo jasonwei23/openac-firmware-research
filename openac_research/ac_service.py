@@ -67,16 +67,21 @@ def _handle_dtls(controller, send, data, peer, address):
             answered += 1
     session.application_data.clear()
 
-    pushed = False
-    update = controller.wlan_update(peer)
-    if update is not None:
+    pushes = {}
+    for name, build in (('radio', controller.radio_update),
+                        ('wlan', controller.wlan_update)):
+        update = build(peer)
+        if update is None:
+            continue
         for record_out in session.send_application(update):
             send(capwap.wrap_dtls(record_out))
-        pushed = True
+        pushes[name] = True
 
     return dict(peer=address, bytes=len(data), event='dtls',
                 dtls_state=session.state, records=len(replies),
-                answered=answered, wlan_pushed=pushed,
+                answered=answered, wlan_pushed=pushes.get('wlan', False),
+                radio_pushed=pushes.get('radio', False),
+                clients=controller.clients.summary(),
                 messages=[message['message'] for message, _raw in pending],
                 reason=session.alert[1] if session.alert else None)
 

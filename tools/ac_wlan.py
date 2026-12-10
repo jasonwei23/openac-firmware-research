@@ -5,6 +5,7 @@
     python tools/ac_wlan.py --host 192.168.99.253 --password ... add "Lab" --wpa2 secret123
     python tools/ac_wlan.py --host 192.168.99.253 --password ... delete 3 4
     python tools/ac_wlan.py --host 192.168.99.253 --password ... aps
+    python tools/ac_wlan.py --host 192.168.99.253 --password ... clients
 
 The password is taken from --password, then $AC_PASSWORD, then a prompt, so it
 never has to sit in a shell history.
@@ -29,7 +30,7 @@ def describe(fields):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('action', choices=('list', 'add', 'delete', 'aps'))
+    parser.add_argument('action', choices=('list', 'add', 'delete', 'aps', 'clients'))
     parser.add_argument('values', nargs='*', help='SSID for add, serv_ids for delete')
     parser.add_argument('--host', default=os.environ.get('AC_HOST', '192.168.99.253'))
     parser.add_argument('--user', default='admin')
@@ -54,6 +55,16 @@ def main(argv=None):
                 radio.get('freq_name'), radio.get('channel'), radio.get('rf_client_num'))
                 for radio in fields.get('rf_entry', []))
             print('%s %-15s %s' % (mac, fields.get('ip'), radios))
+        return 0
+
+    if args.action == 'clients':
+        for client in sorted(api.clients(), key=lambda row: row['mac'] or ''):
+            radios = ', '.join('%s %s dBm %s' % (radio['freq_name'], radio['rssi'],
+                                                radio['nego_rate'])
+                               for radio in client['radios'])
+            print('%-17s %-15s %-16s %-6s %s' % (
+                client['mac'], client['ip'] or '-', client['ssid'] or '-',
+                client['ap_name'] or '-', radios))
         return 0
 
     if args.action == 'add':

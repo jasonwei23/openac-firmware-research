@@ -50,6 +50,37 @@ def ipv4(text):
     return raw
 
 
+def parse_radio_spec(text):
+    """Parse `radio_id:channel:power[:rssi_restrict:rssi_kick]` into keywords.
+
+    Radio 2 is the 5 GHz one in every CAPWAP image examined so far, so the band
+    that selects the captured rate block follows from the radio id.
+    """
+    fields = text.split(':')
+    if len(fields) not in (3, 4, 5):
+        raise ValueError('%r is not radio_id:channel:power[:rssi_restrict:rssi_kick]'
+                         % text)
+    try:
+        radio_id, channel, power = (int(field, 0) for field in fields[:3])
+    except ValueError:
+        raise ValueError('%r has a non-numeric field' % text) from None
+    if radio_id not in (1, 2):
+        raise ValueError('radio id must be 1 (2.4 GHz) or 2 (5 GHz)')
+    config = dict(radio_id=radio_id, channel=channel, tx_power_dbm=power,
+                  band=radio_id)
+    if len(fields) > 3:
+        try:
+            config['rssi_restrict'] = int(fields[3], 0)
+        except ValueError:
+            raise ValueError('%r has a non-numeric rssi_restrict' % text) from None
+    if len(fields) > 4:
+        try:
+            config['rssi_kick'] = int(fields[4], 0)
+        except ValueError:
+            raise ValueError('%r has a non-numeric rssi_kick' % text) from None
+    return config
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -98,7 +129,18 @@ def main(argv=None):
                         help='authType byte; AC100 UI: 1 WPA, 2 WPA2, 3 auto (default 3)')
     parser.add_argument('--enc-alg', type=int, default=2,
                         help='encAlg byte; AC100 UI: 0 auto, 1 TKIP, 2 AES (default 2)')
+    parser.add_argument('--radio', action='append', default=[], metavar='RADIO:CH:POWER',
+                        help='per-radio configuration pushed once the AP is in Run, '
+                             'as radio_id:channel:tx_power_dbm (repeatable, e.g. '
+                             '--radio 1:6:19 --radio 2:52:27); optional trailing '
+                             'fields are rssi_restrict:rssi_kick, for weak-signal kick')
     args = parser.parse_args(argv)
+
+    try:
+        radio_config = [parse_radio_spec(spec) for spec in args.radio]
+    except ValueError as exc:
+        print('Bad --radio: %s' % exc, file=sys.stderr)
+        return 2
 
     wlan_config = []
     if args.ssid:
@@ -167,12 +209,17 @@ def main(argv=None):
                             config_template=config_template, join_template=join_template,
                             status_template=status_template,
                             wlan_encoding=args.wlan_encoding,
+                            radio_config=radio_config,
                             private_key=private_key, certificate=certificate)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)
     if not args.allow_plaintext_control:
         print('Discovery is answered in clear text; Join and the rest are accepted '
               'over the DTLS 1.0 channel on the same port.', file=sys.stderr)
+    if radio_config:
+        print('Per-radio configuration will be pushed first: %s'
+              % ', '.join('radio %(radio_id)d ch%(channel)d %(tx_power_dbm)ddBm' % c
+                          for c in radio_config), file=sys.stderr)
     if wlan_config:
         print('WLAN %r will be pushed after the AP reaches Run.' % args.ssid,
               file=sys.stderr)

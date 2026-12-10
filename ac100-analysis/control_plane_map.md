@@ -233,7 +233,7 @@ link blip.
 | Configuration Status Request, 183 bytes | name 4, 5 ×2, counters 31, 36, 48, **37/private 30 WLAN list** | parsed, answered |
 | Change State Event Request | result code 33 | parsed, answered |
 | Configuration Update Response | result code 33 | checked: `0` on every update |
-| WTP Event Request | radio and client events, private payload | answered, contents not decoded |
+| WTP Event Request | radio and client events, private payload | answered; private 2/3/77/90 decoded as client events |
 | Echo Request | keepalive | answered |
 
 The WLAN list the AP reports (element 37, private 30) has the shape
@@ -244,25 +244,22 @@ why replaying it back changes nothing on the air.
 
 ## What is left for "the whole AC"
 
-In dependency order, each with the evidence it needs:
+The per-feature status lives in [feature_map.md](feature_map.md); this is the
+dependency order.
 
-1. **BSS activation.** Element 1024 adds a WLAN to the AP's cache with
-   `result=0`, but no new BSS is broadcast. The missing input is one of the
-   private 42 or private 87 blocks, both of which carry a BSSID, or the radio
-   entry (private 8 / element 1048) that binds a radio id to a BSS table.
-   Decoding `CWVendorInfo_portal_syn_info` in `/bin/dms` is the next static
-   step; a capture of the vendor AC adding one WLAN is the empirical one.
-2. **Radio configuration.** Element 1048 in the Join Response and private 102
-   carry channel and power. Neither is synthesised yet, so channel selection is
-   the AP's own.
-3. **Client state.** WTP Event Requests and the vendor's client-info element 37
-   subtypes (`sta_auth_req_info`, private 1) feed the AC's client table; nothing
-   is decoded here yet.
-4. **Mesh, portal, TDCP and the rest** of the system push above, which only
-   matter once the WLAN and radio paths are settled.
+1. **Radio configuration — answered.** The per-radio block (elements 31, 1028,
+   1030, 1041, 1046 and private 10, 8, 142) is reproduced byte for byte from two
+   captures, and it is what makes the later ADD_WLAN actually broadcast. Channel,
+   power and both RSSI thresholds are exposed as `--radio radio:channel:power`.
+2. **BSS activation — answered.** Element 1024 plus the private 99 security
+   record plus a legal `encryption` enum puts a new SSID on the air; the AP
+   replies `0x0033DD02` to each add. Private 42/87 turned out not to be needed.
+3. **Client state — decoded.** Private 2 (`sta_asso_req_info`, MAC + signed
+   RSSI), 3, 77 (`sta_ip`) and 90 populate a client table, which is where the
+   AC's client list with its RSSI column comes from.
+4. **Roaming, load balancing, band steering, RRM.** Config tables are readable,
+   the air actions are not captured: private 87 `roaming_control` and 89
+   `roaming_result` are only named by the AP's element table. Each needs the
+   oracle treatment in feature_map.md: set it on the AC, capture, decrypt, diff.
 5. **Firmware upload and reset** (image data, reset request) are standard CAPWAP
    and unimplemented.
-
-Until item 1 is answered, a WLAN the AP does not already know can be added to
-its cache but not brought on air; a WLAN that already exists can be deleted with
-private 30 and re-created only in cache.

@@ -131,9 +131,56 @@ class ShapeTests(unittest.TestCase):
             'error_code': 0}]))
         api = AcApi(transport=transport, password='secret')
         found = api.access_points()
-        self.assertEqual(sorted(found), ['74-39-89-FF-B8-CA', '74-39-89-FF-C1-AC'])
+        self.assertEqual(sorted(found), ['74:39:89:ff:b8:ca', '74:39:89:ff:c1:ac'])
+        self.assertEqual(found['74:39:89:ff:b8:ca']['ip'], '192.168.99.225')
         payload = transport.posted[2][1]
         self.assertEqual(payload['apmng_status']['filter'], [{}])
+
+    def test_access_point_radios_get_numeric_counts_and_decoded_load(self):
+        transport = Transport(logged_in([{
+            'apmng_status': {'ap_list': [{'ap_list_0': {
+                'mac': '74-39-89-FF-B8-CA', 'link_status': 'online',
+                'rf_entry': [{'freq_name': '2.4GHz', 'channel': '6',
+                              'rf_client_num': '6', 'channel_load': '23%25'},
+                             {'freq_name': '5GHz', 'channel': '52',
+                              'rf_client_num': '0', 'channel_load': '1%25'}]}}]},
+            'error_code': 0}]))
+        radio = AcApi(transport=transport, password='secret').access_points()[
+            '74:39:89:ff:b8:ca']['rf_entry'][0]
+        self.assertEqual((radio['rf_client_num'], radio['channel_load']), (6, '23%'))
+
+    def test_client_read_flattens_the_radio_entries(self):
+        # Recorded verbatim from the AC's own `client_list` answer.
+        transport = Transport(logged_in([{'apmng_client': {
+            'count': {'client_list': 2},
+            'client_list': [
+                {'client_list_600': {
+                    'mac': '50-88-11-69-DC-2C', 'ip': '192.168.99.201',
+                    'ssid': 'IOTWifi', 'entry_id': '600', 'vlan_id': '0',
+                    'ap_name': 'TL-7AP5100HC-PoE%2fDC%e6%98%93%e5%b1%95%e7%89%88-0000',
+                    'rf_entry': [{'freq_name': '2.4GHz', 'rssi': '-38',
+                                  'nego_rate': '114'}]}},
+                {'client_list_601': {
+                    'mac': 'E2-F1-E1-0B-52-42', 'ip': '192.168.99.216',
+                    'ssid': 'RoomWifi', 'entry_id': '601', 'vlan_id': '1',
+                    'ap_name': 'TL-7AP5100HC',
+                    'rf_entry': [{'freq_name': '5GHz', 'rssi': '-60',
+                                  'nego_rate': '433'},
+                                 {'freq_name': '2.4GHz', 'rssi': '-71',
+                                  'nego_rate': '26'}]}}]},
+            'error_code': 0}]))
+        api = AcApi(transport=transport, password='secret')
+        found = api.clients()
+        self.assertEqual([client['mac'] for client in found],
+                         ['50:88:11:69:dc:2c', 'e2:f1:e1:0b:52:42'])
+        first, second = found
+        self.assertEqual((first['ssid'], first['rssi'], first['nego_rate']),
+                         ('IOTWifi', -38, 114))
+        self.assertEqual(first['ap_name'], 'TL-7AP5100HC-PoE/DC易展版-0000')
+        self.assertEqual([radio['freq_name'] for radio in second['radios']],
+                         ['5GHz', '2.4GHz'])
+        self.assertEqual(second['vlan_id'], 1)
+        self.assertEqual(transport.posted[2][1]['apmng_client']['filter'], [{}])
 
     def test_delete_sends_one_filter_entry_per_id(self):
         transport = Transport(logged_in([{'error_code': 0}]))

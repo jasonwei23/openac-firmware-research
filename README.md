@@ -87,7 +87,9 @@ and imports still work. Run the commands from the repository root.
 | Firmware | SHA-256 allow-list, XZ SquashFS, base and extended files and directories, fragments and sparse blocks; special files are recorded only |
 | ELF | ARM little-endian / MIPS big-endian ELF32 metadata, direct dependency checks, AP private descriptor analysis |
 | Control plane | CAPWAP header, control header and message element codecs; AC state machine; Discovery answers and configuration builders |
-| AC web API | login, WLAN service create/read/delete and the AP list, in `openac_research/ac_api.py`, driven by `tools/ac_wlan.py` |
+| AC web API | login, WLAN service create/read/delete, the AP list and the client list, in `openac_research/ac_api.py`, driven by `tools/ac_wlan.py` |
+| Radio config | per-radio push (state, channel, power, RSSI thresholds, rate set) in `openac_research/radio.py`, pinned to two captures |
+| Clients | association, deassociation and address events decoded into a live client table in `openac_research/clients.py` |
 
 Decode one complete element 37 to JSON:
 
@@ -212,6 +214,26 @@ what `tools/decode_capwap_session.py --templates` writes, and one recorded
 Configuration Update Request goes out per AP response, so the AP paces the
 conversation. That is the path that brings a real AP's radios up today.
 
+`--radio radio:channel:power[:rssi_restrict:rssi_kick]` (repeatable) pushes the
+per-radio block once a peer reaches Run and before any WLAN, which is the order
+the vendor AC uses:
+
+```bash
+python -m openac_research.ac --bind-device brac0 \
+    --radio 1:6:19:-80:-80 --radio 2:52:27:-85:-85 \
+    --ssid OpenAC-Lab --psk secret123 --encryption 1
+```
+
+That block is reproduced byte for byte from two captures by
+`openac_research/radio.py`. It is not optional decoration: an AP acknowledges an
+ADD_WLAN but never brings the BSS up until this has arrived.
+
+The AP's own client events (private 2, 3, 77, 90 in WTP Event Requests) are
+decoded by `openac_research/clients.py` and folded into a live table, so the
+event log reports a client count and the weakest RSSI as clients join and leave.
+Per-feature status against the vendor AC is in
+[ac100-analysis/feature_map.md](ac100-analysis/feature_map.md).
+
 A DTLS record may carry several CAPWAP messages back to back, so decrypted
 payloads are split with `capwap.split_control_messages()` before they reach
 the state machine.
@@ -317,11 +339,20 @@ treated as interoperability.
 ## Next steps
 
 - Provision a brand-new AP from this controller alone. A WLAN can now be
-  created and broadcast (`--ssid` with a valid `--encryption`), and one radio
-  carries several SSIDs, but a factory-fresh AP still has to be adopted once.
-  With `tools/ac_wlan.py` the vendor AC can be driven to produce any
-  configuration on demand, which is how the remaining private elements (192,
-  148, the per-radio block) can be captured rather than guessed.
+  created and broadcast (`--ssid` with a valid `--encryption`), several SSIDs
+  share one radio, and channel, power and both RSSI thresholds are pushed by
+  `--radio`, but a factory-fresh AP still has to be adopted once. With
+  `tools/ac_wlan.py` the vendor AC can be driven to produce any configuration on
+  demand, which is how the remaining private elements can be captured rather
+  than guessed.
+- Capture the roaming action. Weak-signal kick is only half reproduced: the
+  thresholds travel in private 8 and are already encoded, but the message the AC
+  sends when it actually evicts a client is private 87 `roaming_control`, which
+  has never been seen on the wire. Load balancing, band steering and RRM are in
+  the same position — readable configuration, uncaptured action.
+- Map the per-radio switches (`mode`, `manage_frame_rate`, `short_gi`,
+  `supp_11ax`, `twt`, OFDMA) onto the bits of private 10 and 142 instead of
+  replaying the two captured constants.
 - Derive `cw_priv_config_extension_parse` and the `wsrv_enable_para` variant
   dispatch (type 148) so private 192's inner list stops being opaque.
 - Connect it to the Windows backend and the web interface. The lab recipe the

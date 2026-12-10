@@ -10,7 +10,8 @@ from openac_research.ac_service import handle_datagram, serve
 from openac_research.controller import (Controller, add_wlan_element, add_wlan_fields,
                                         ac_descriptor_element, ac_name_element,
                                         psk_security_fields, security_element)
-from openac_research.vendor_codec import decode_element
+from openac_research.vendor_codec import (OBSERVED_VENDOR_FIELD, VendorElement,
+                                         decode_element, encode_element as encode_vendor)
 from openac_research.controller import vendor_wlan_elements
 from openac_research.wlan import encode_add_wlan
 
@@ -384,6 +385,59 @@ class ConfigurationUpdateTests(unittest.TestCase):
                    for etype, value in message['elements']]
         self.assertEqual(private, [1024, 99])
         self.assertIsNone(controller.wlan_update(PEER))
+
+    def test_radio_update_sends_one_message_per_radio_after_run(self):
+        controller = Controller(radio_config=[dict(radio_id=1, channel=6,
+                                                   tx_power_dbm=19, band=1),
+                                             dict(radio_id=2, channel=52,
+                                                  tx_power_dbm=27, band=2)])
+        self.assertIsNone(controller.radio_update(PEER))
+        controller.peer(PEER)['state'] = 'run'
+        first = capwap.decode_control(controller.radio_update(PEER))
+        self.assertEqual(first['msg_type'], capwap.MSG_CONFIG_UPDATE_REQUEST)
+        # The vendor AC sends one Configuration Update per radio, not a batch.
+        self.assertEqual([kind for kind, _body in first['elements']],
+                         [31, 1028, 1030, 1041, 1046, 10, 8, 142])
+        self.assertEqual(first['elements'][3][1].hex(), '01000013')
+        second = capwap.decode_control(controller.radio_update(PEER))
+        self.assertEqual(second['elements'][1][1].hex(), '0200340200000000')
+        self.assertEqual(second['elements'][3][1].hex(), '0200001b')
+        self.assertIsNone(controller.radio_update(PEER))
+
+    def test_client_events_in_a_wtp_event_request_reach_the_table(self):
+        controller = Controller()
+        controller.peer(PEER)['state'] = 'run'
+        payload = bytes.fromhex('70c93291ccd1ffffffbc000000020000')
+        element = encode_vendor(VendorElement(vendor_field=OBSERVED_VENDOR_FIELD,
+                                              vendor_type=2, private_type=2,
+                                              payload=payload))
+        request = capwap.encode_control(capwap.MSG_WTP_EVENT_REQUEST, 9, element,
+                                       vendor_length=True)
+        reply = controller.handle(request, PEER, trusted=True)
+        self.assertEqual(capwap.decode_control(reply)['msg_type'],
+                         capwap.MSG_WTP_EVENT_RESPONSE)
+        self.assertEqual(controller.clients.summary(),
+                         dict(count=1, weakest_rssi=-68, macs=['70:c9:32:91:cc:d1']))
+
+    def test_wlan_push_waits_for_the_radio_block(self):
+        controller = Controller(wlan_encoding='rfc',
+                                radio_config=[dict(radio_id=1, channel=6,
+                                                   tx_power_dbm=19, band=1),
+                                             dict(radio_id=2, channel=52,
+                                                  tx_power_dbm=27, band=2)],
+                                wlan_config=[dict(
+                                    wlan_id=1, ssid=b'lab', key=b'',
+                                    security=dict(private_type=99,
+                                                  fields=psk_security_fields(
+                                                      99, 1, 1, auth_type=2,
+                                                      encryption_algorithm=2),
+                                                  secret=b'12345678'))])
+        controller.peer(PEER)['state'] = 'run'
+        self.assertIsNotNone(controller.radio_update(PEER))
+        self.assertIsNone(controller.wlan_update(PEER))
+        self.assertIsNotNone(controller.radio_update(PEER))
+        self.assertIsNone(controller.radio_update(PEER))
+        self.assertIsNotNone(controller.wlan_update(PEER))
 
     def test_join_template_keeps_the_recorded_bytes_and_patches_the_sequence(self):
         template = capwap.encode_control(

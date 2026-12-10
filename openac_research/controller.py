@@ -16,8 +16,10 @@ Scope, stated plainly:
     ap5100-analysis/deep/protocol_shapes.json. They are still unverified
     against a real AP: nothing here knows yet what the AP accepts after Join.
 """
-from . import capwap, crypto, dtls, elements as element_types
-from .vendor_codec import OBSERVED_VENDOR_FIELD, VendorElement, encode_element as encode_vendor
+from . import (capwap, clients, crypto, dtls, elements as element_types, radio,
+               vendor_codec)
+from .vendor_codec import (ELEMENT_TYPE as VENDOR_ELEMENT_TYPE, OBSERVED_VENDOR_FIELD,
+                          VendorElement, encode_element as encode_vendor)
 from .wlan import encode_add_wlan, encode_radio, encode_security, encode_wlan_list
 
 import struct
@@ -214,7 +216,7 @@ class Controller:
                  vendor_type=0, allow_plaintext_control=False, wlan_config=None,
                  discovery_template=None, private_key=None, certificate=None,
                  config_template=None, join_template=None, status_template=None,
-                 wlan_encoding='vendor'):
+                 wlan_encoding='vendor', radio_config=None):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
@@ -233,7 +235,10 @@ class Controller:
         self.dtls_key = private_key
         self.dtls_sessions = {}
         self._wlan_sent = set()
+        self._radio_queue = {}
         self._template_queue = {}
+        self.radio_config = list(radio_config or [])
+        self.clients = clients.ClientTable()
 
     def dtls_session(self, peer):
         """Per-peer DTLS 1.0 session, created with a lazily generated key."""
@@ -363,6 +368,7 @@ class Controller:
             record['state'] = STATE_RUN
             return self._change_state_response(sequence)
         if msg_type == capwap.MSG_WTP_EVENT_REQUEST:
+            self._record_client_events(message, peer)
             return capwap.encode_control(capwap.MSG_WTP_EVENT_RESPONSE, sequence,
                                          result_code_element(RESULT_SUCCESS),
                                          vendor_length=True)
@@ -383,6 +389,45 @@ class Controller:
                                          vendor_length=True)
         return None
 
+    def _record_client_events(self, message, peer):
+        """Feed the client-related private elements of a WTP Event Request.
+
+        The AP pushes association, deassociation and address reports one element
+        at a time; the AC's own client list is built from exactly these, which
+        is where its RSSI column comes from.
+        """
+        for kind, value in message.get('elements', []):
+            if kind != VENDOR_ELEMENT_TYPE:
+                continue
+            raw = struct.pack('!HH', kind, len(value)) + bytes(value)
+            try:
+                element = vendor_codec.decode_element(raw)
+            except ValueError:
+                continue
+            if element.private_type not in clients.CLIENT_EVENT_TYPES:
+                continue
+            try:
+                self.clients.apply(element.private_type, element.payload, ap=peer[0])
+            except ValueError:
+                continue
+
+    def radio_update(self, peer):
+        """Per-radio configuration, one message per radio, after the peer is in Run.
+
+        `wlan_update()` alone is not enough: an AP acknowledges an ADD_WLAN but
+        only brings the BSS up once the per-radio block has arrived. The vendor
+        AC sends one Configuration Update per radio, so this drains its queue one
+        message at a time rather than batching several radios together.
+        """
+        if not self.radio_config:
+            return None
+        if self.peer(peer)['state'] != STATE_RUN:
+            return None
+        queue = self._radio_queue.setdefault(peer, list(self.radio_config))
+        if not queue:
+            return None
+        return self.configuration_update(radio.radio_config(**queue.pop(0)))
+
     def wlan_update(self, peer):
         """Next Configuration Update Request owed to this peer.
 
@@ -393,6 +438,10 @@ class Controller:
         WLAN is pushed once. Returns None when there is nothing left to send.
         """
         if self.peer(peer)['state'] != STATE_RUN:
+            return None
+        if self._radio_queue.get(peer):
+            # The per-radio block has to land first or the AP acknowledges the
+            # WLAN and never brings the BSS up.
             return None
         if self.config_template:
             queue = self._template_queue.setdefault(peer, list(self.config_template))

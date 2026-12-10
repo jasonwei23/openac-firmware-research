@@ -33,6 +33,7 @@ beyond `urllib`, and a caller can inject `transport` to keep tests offline.
 import hashlib
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 
 WLAN_SERV_TABLE = 'wlan_serv'
@@ -130,7 +131,12 @@ def parse_services(answer):
 
 
 def parse_access_points(answer):
-    """Turn an `ap_list` read into `{mac: fields}`."""
+    """Turn an `ap_list` read into `{mac: fields}`.
+
+    MACs are normalised to the colon form used everywhere else, and each
+    `rf_entry` gets a numeric client count and an unescaped channel load (the AC
+    writes it doubly escaped, as `23%25`).
+    """
     rows = answer.get('apmng_status', {}).get(AP_LIST_TABLE)
     if rows is None:
         raise AcApiError('no %s in the answer' % AP_LIST_TABLE,
@@ -138,7 +144,63 @@ def parse_access_points(answer):
     found = {}
     for entry in rows:
         for _name, fields in entry.items():
-            found[str(fields.get('mac'))] = fields
+            radios = []
+            for radio in fields.get('rf_entry') or []:
+                radios.append(dict(radio,
+                                   rf_client_num=_int(radio.get('rf_client_num')),
+                                   channel_load=urllib.parse.unquote(
+                                       str(radio.get('channel_load') or '')) or None))
+            if radios:
+                fields = dict(fields, rf_entry=radios)
+            found[_mac(fields.get('mac'))] = fields
+    return found
+
+
+CLIENT_TABLE = 'client_list'
+
+
+def _mac(text):
+    """The AC writes `50-88-11-69-DC-2C`; the wire and our tables use colons."""
+    return ':'.join(part.lower() for part in str(text or '').split('-')) or None
+
+
+def _int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_clients(answer):
+    """Turn a `client_list` read into a list of flat client records.
+
+    Each row nests one `rf_entry` per radio, so frequency, RSSI and negotiated
+    rate are lifted out of the first entry and the full set is kept as `radios`;
+    the AC's own page shows one row per client the same way. Text fields arrive
+    percent-encoded (`TL-7AP5100HC-PoE%2fDC...`), so they are decoded here.
+    """
+    rows = answer.get('apmng_client', {}).get(CLIENT_TABLE)
+    if rows is None:
+        raise AcApiError('no %s in the answer' % CLIENT_TABLE,
+                         answer.get('error_code'))
+    found = []
+    for entry in rows:
+        for _name, fields in entry.items():
+            radios = []
+            for radio in fields.get('rf_entry') or []:
+                radios.append(dict(freq_name=radio.get('freq_name'),
+                                   rssi=_int(radio.get('rssi')),
+                                   nego_rate=_int(radio.get('nego_rate'))))
+            first = radios[0] if radios else {}
+            found.append(dict(mac=_mac(fields.get('mac')), ip=fields.get('ip'),
+                              ssid=urllib.parse.unquote(str(fields.get('ssid') or '')) or None,
+                              ap_name=urllib.parse.unquote(str(fields.get('ap_name') or '')) or None,
+                              entry_id=fields.get('entry_id'),
+                              vlan_id=_int(fields.get('vlan_id')),
+                              freq_name=first.get('freq_name'),
+                              rssi=first.get('rssi'),
+                              nego_rate=first.get('nego_rate'),
+                              radios=radios))
     return found
 
 
@@ -221,6 +283,15 @@ class AcApi:
             'method': 'get',
             'apmng_status': {'table': AP_LIST_TABLE, 'filter': [{}],
                              'para': {'start': 0, 'end': 32}}}))
+
+    def clients(self):
+        """The AC's own client list: MAC, IP, SSID, and per-radio RSSI/rate."""
+        # `apmng_client` answers with one row per radio association, which is how
+        # a dual-band client shows an RSSI per band.
+        return parse_clients(self.call({
+            'method': 'get',
+            'apmng_client': {'table': CLIENT_TABLE, 'filter': [{}],
+                             'para': {'start': 0, 'end': 128}}}))
 
     def add_wlan_service(self, ssid, **kwargs):
         """Create one service and return the serv_id the AC allocated."""
