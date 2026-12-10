@@ -481,3 +481,28 @@ request shape has only been read from the page's string table.
 
 `tools/ac_wlan.py balance` prints the load-balancing settings and the effective
 network mode.
+
+## What a real roam looks like on the wire
+
+A phone was walked back and forth between the two APs while a capture that
+already contained an AP's handshake was running. The AC's side of the
+conversation, in order, is short and completely decodable:
+
+| message | private | payload |
+| --- | --- | --- |
+| AP -> AC, WTP Event | 2 `sta_asso_req_info` | `02 01 e2f1e10b5242 ffffffd6 00000002 2000` (band 2, RSSI -42) |
+| AC -> AP, WTP Event Response | 4 `sta_auth_info` | `02 01 e2f1e10b5242 0000?02 2000` (accepted) |
+| AC -> AP, Configuration Update | 89 `roaming_result` | `0002 00000001 00000002 <AP that lost it> <AP that gained it> <client MAC> 03 ? 01 010201 <target 5 GHz radio> 34` |
+| AC -> AP, Configuration Update | 90 `sta_deauth_implicitly_res_info` | `02 06 e2f1e10b5242` |
+
+The phone moved on its own, at a good signal, so nothing was *steered*: private
+89 is the AC's record of the move, sent to the AP the client left, and private 90
+is the instruction to drop the stale session. Both are now decoded by
+`openac_research/clients.py`, which also folds them into its client table ? a
+roam moves the record to the new AP and remembers where it came from, and the
+implicit deauthentication removes it.
+
+Also confirmed by the same capture: private 2 has two shapes. Earlier captures
+start with the client MAC; this AP, after its reboot, prefixed a two-byte
+`(band, 1)` header. The decoder only strips it when what follows is a plausible
+RSSI, so a client MAC whose first bytes look like a band is left alone.

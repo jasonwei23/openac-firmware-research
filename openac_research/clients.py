@@ -30,12 +30,14 @@ import struct
 PRIVATE_STA_ASSOC = 2
 PRIVATE_STA_DISASSOC = 3
 PRIVATE_STA_IP = 77
+PRIVATE_ROAMING_RESULT = 89
 PRIVATE_STA_DEAUTH = 90
 
 CLIENT_EVENT_TYPES = (PRIVATE_STA_ASSOC, PRIVATE_STA_DISASSOC, PRIVATE_STA_IP,
-                      PRIVATE_STA_DEAUTH)
+                      PRIVATE_STA_DEAUTH, PRIVATE_ROAMING_RESULT)
 ASSOCIATED = 'associated'
 DISASSOCIATED = 'disassociated'
+ROAMED = 'roamed'
 
 
 def _mac(raw):
@@ -43,13 +45,28 @@ def _mac(raw):
 
 
 def decode_association(payload):
-    """Private 2: MAC plus the RSSI the AC shows in its client list."""
+    """Private 2: MAC plus the RSSI the AC shows in its client list.
+
+    Two shapes were captured. The first starts with the MAC and is 16 bytes; the
+    second, from the same AP after a reboot, carries a two-byte `(band, 1)`
+    prefix and is 18 bytes. A prefix is only stripped when the byte after it is
+    `1` and the resulting RSSI is a plausible signal, so a MAC whose first bytes
+    happen to look like a band is not eaten.
+    """
     payload = bytes(payload)
+    band = None
+    if len(payload) >= 18 and payload[0] in (1, 2) and payload[1] == 1:
+        candidate = struct.unpack('!i', payload[8:12])[0]
+        if -110 <= candidate <= 0:
+            band, payload = payload[0], payload[2:]
     if len(payload) < 10:
         raise ValueError('association report shorter than MAC plus RSSI')
-    return dict(event=ASSOCIATED, mac=_mac(payload[:6]),
-                rssi=struct.unpack('!i', payload[6:10])[0],
-                trailing=payload[10:])
+    record = dict(event=ASSOCIATED, mac=_mac(payload[:6]),
+                  rssi=struct.unpack('!i', payload[6:10])[0],
+                  trailing=payload[10:])
+    if band is not None:
+        record['band'] = band
+    return record
 
 
 def decode_disassociation(payload):
@@ -73,6 +90,44 @@ def decode_station_ip(payload):
         str(value) for value in payload[-4:]), family=payload[8])
 
 
+def decode_roaming_result(payload):
+    """Private 89: the AC tells an AP where one of its clients went.
+
+    Captured while a phone walked between the two APs. The AC sent this to the
+    AP the client left, followed by private 90 naming the same client, which is
+    what fixes the reading of the two addresses: offset 10 is the AP receiving
+    the message (the one that lost the client) and offset 16 the AP that gained
+    it, with its radio at offset 48.
+
+        0002 | 00000001 | 00000002 | 74 39 89 ff b8 ca | 74 39 89 ff c1 ac
+        band   ?          ?          AP that lost it    AP that gained it
+        e2 f1 e1 0b 52 42 | 03 | 00 * 15 | 01 01 02 01 | 74 39 89 ff c1 ad | 34
+        client MAC          ?                          its 5 GHz radio
+    """
+    payload = bytes(payload)
+    if len(payload) < 28:
+        raise ValueError('roaming result shorter than its two APs and a MAC')
+    record = dict(event=ROAMED, band=struct.unpack_from('!H', payload, 0)[0],
+                  from_ap=_mac(payload[10:16]), to_ap=_mac(payload[16:22]),
+                  mac=_mac(payload[22:28]), trailing=payload[28:])
+    if len(payload) >= 54:
+        record['target_radio'] = _mac(payload[48:54])
+    return record
+
+
+def decode_implicit_deauth(payload):
+    """Private 90: drop this client, it is served elsewhere now.
+
+        band | flags | client MAC
+        02   | 06    | e2 f1 e1 0b 52 42
+    """
+    payload = bytes(payload)
+    if len(payload) < 8:
+        raise ValueError('implicit deauthentication shorter than a MAC')
+    return dict(event=DISASSOCIATED, band=payload[0], flags=payload[1],
+                mac=_mac(payload[2:8]))
+
+
 def decode_private(private_type, payload):
     """Decode one client-related private element, or return None."""
     if private_type == PRIVATE_STA_ASSOC:
@@ -81,6 +136,10 @@ def decode_private(private_type, payload):
         return decode_disassociation(payload)
     if private_type == PRIVATE_STA_IP:
         return decode_station_ip(payload)
+    if private_type == PRIVATE_ROAMING_RESULT:
+        return decode_roaming_result(payload)
+    if private_type == PRIVATE_STA_DEAUTH:
+        return decode_implicit_deauth(payload)
     return None
 
 
@@ -104,6 +163,11 @@ class ClientTable:
             return None
         if event['event'] == DISASSOCIATED or private_type == PRIVATE_STA_DEAUTH:
             return self.clients.pop(event['mac'], None)
+        if event['event'] == ROAMED:
+            record = self.clients.setdefault(event['mac'], dict(mac=event['mac']))
+            record['roamed_from'] = event['from_ap']
+            record['ap'] = event['to_ap']
+            return record
         record = self.clients.setdefault(event['mac'], dict(mac=event['mac']))
         record['rssi'] = event['rssi']
         record['ap'] = ap

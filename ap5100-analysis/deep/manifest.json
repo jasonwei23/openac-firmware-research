@@ -20,7 +20,7 @@
     "openac_research/ac_service.py": "a3975416af5026aecced9999ed9041eb6ca1dfe9a97cb63810d608b098954c19",
     "openac_research/aes.py": "d180c530595f99120d4c8ca3bdd785256ba7be790dff580f9513800de12153a4",
     "openac_research/capwap.py": "f5882cf2a52664c0e34e2c3c925e5160e8fa1744e95c02c6ff7df19a2d03e863",
-    "openac_research/clients.py": "38e6c47cabe4644540489fd7b372474f19090306834fa7244a1045b391995812",
+    "openac_research/clients.py": "b5a3a54acce3a8648421319a543a6d927cc76d8e4d844f91a21bcfae060776f7",
     "openac_research/controller.py": "7fa83cfaeecd3195f1e06017e7c13cf01c09c055065b1cca144b945a8afa780a",
     "openac_research/crypto.py": "7f84c557b1017cea7b87617bb360a2ef71b4d6e20e97c403ca268f6a499a5121",
     "openac_research/dtls.py": "78ec9ada6a4406687eef8cb6d6c8687375edce9cb34f9e027c4a86119e2e9c37",
