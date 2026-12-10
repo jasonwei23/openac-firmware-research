@@ -395,11 +395,14 @@ class ConfigurationUpdateTests(unittest.TestCase):
         controller.peer(PEER)['state'] = 'run'
         first = capwap.decode_control(controller.radio_update(PEER))
         self.assertEqual(first['msg_type'], capwap.MSG_CONFIG_UPDATE_REQUEST)
-        # The vendor AC sends one Configuration Update per radio, not a batch.
+        # The vendor AC sends one Configuration Update per radio, not a batch:
+        # five standard elements, then the vendor block wrapped in element 37.
         self.assertEqual([kind for kind, _body in first['elements']],
-                         [31, 1028, 1030, 1041, 1046, 10, 8, 142])
+                         [31, 1028, 1030, 1041, 1046, 37, 37, 37, 37])
         self.assertEqual(first['elements'][3][1].hex(), '01000013')
         second = capwap.decode_control(controller.radio_update(PEER))
+        self.assertEqual([kind for kind, _body in second['elements']],
+                         [31, 1028, 1030, 1041, 1046, 37, 37, 37, 37, 37])
         self.assertEqual(second['elements'][1][1].hex(), '0200340200000000')
         self.assertEqual(second['elements'][3][1].hex(), '0200001b')
         self.assertIsNone(controller.radio_update(PEER))

@@ -6,19 +6,36 @@ reproduced byte for byte:
 
 | Radio | `channel` | `power` | `rssi_restrict_val` | `rssi_kick_val` |
 | --- | --- | --- | --- | --- |
-| 1 (2.4 GHz) | 6 | Lv8 | -80 | -80 |
-| 2 (5 GHz) | 52 | Lv10 | -85 | -85 |
+| 1 (2.4 GHz) | 6 | Lv8 (19 dBm) | -80 | -80 |
+| 2 (5 GHz) | 52 | Lv10 (27 dBm) | -85 | -85 |
 
-and the captured payloads carry `06`, `0x13`, `0xb0`, `0xb0` and `0x34`, `0x1b`,
-`0xab`, `0xab`. The element layouts follow RFC 5416:
+The message is five standard elements followed by four or five vendor elements:
 
   * element 31   radio administrative state: radio id, state
-  * element 1028 direct sequence control: radio id, reserved, current channel
+  * element 1028 direct sequence control: radio id, reserved, current channel,
+                 bandwidth selector
   * element 1030 MAC operation: radio id, reserved, RTS threshold, retries,
                  fragmentation threshold, MSDU lifetimes
   * element 1041 TX power: radio id, reserved, current TX power in dBm
   * element 1046 WTP radio configuration: radio id, preamble, BSS count,
                  DTIM period, BSSID, beacon interval, country code
+  * element 37 wrapping vendor elements, all of them with a **zero** vendor
+    field and a **zero** vendor type -- unlike the WLAN elements, which use the
+    `0x12345678` family:
+
+    | private | payload | meaning |
+    | --- | --- | --- |
+    | 8 | `radio, mode` + 24 bytes | RSSI admission floor and kick threshold |
+    | 10 | `radio, 0x0c` + 53 bytes | rate set |
+    | 43 | `radio, 0, 0x0b, 0` | 5 GHz only, meaning not established |
+    | 160 | `radio, 0, 0x17, 0` | meaning not established |
+    | 142 | `radio, 0, 1, 0, 0, 0, 0, band` | band marker `0x0b` / `0x0c` |
+
+The two-byte prefix inside each vendor payload is the part that a naive reading
+of a capture misses, and an AP acknowledges a message without it: `result=0`
+comes back and nothing changes. Only a message shaped like the one above
+actually retunes a radio. Everything whose meaning is not established is kept as
+a named constant so the result stays identical to what the AP accepts.
 
 One dependency matters: an AP acknowledges an ADD_WLAN either way, but it only
 brings the BSS up once the per-radio block has been sent. This module is what
@@ -27,25 +44,36 @@ supplies it.
 import struct
 
 from . import capwap
+from .vendor_codec import VendorElement, encode_element as encode_vendor
 
 ELEMENT_RADIO_ADMIN_STATE = 31
 ELEMENT_DSS_CONTROL = 1028
 ELEMENT_MAC_OPERATION = 1030
 ELEMENT_TX_POWER = 1041
 ELEMENT_WTP_RADIO_CONFIGURATION = 1046
-PRIVATE_CUSTOM_RADIO_PARAM = 8
-PRIVATE_FRAME_RATE_CONTROL = 142
-PRIVATE_RATE = 10
 
-# Captured from the vendor AC for a 2.4 GHz and a 5 GHz radio. The parts whose
-# meaning is not established are kept as constants so the result stays identical
-# to what the AP already accepts. Byte 15 is the RSSI admission floor and byte
-# 17 the weak-signal kick threshold; byte 16 is 1 in both captures.
+PRIVATE_CUSTOM_RADIO_PARAM = 8
+PRIVATE_RATE = 10
+PRIVATE_FIVE_GHZ_ONLY = 43
+PRIVATE_UNKNOWN_160 = 160
+PRIVATE_FRAME_RATE_CONTROL = 142
+
+# `rf_entry.mode` for the two captured radios: 12 on 2.4 GHz, 13 on 5 GHz.
+MODE_BY_BAND = {1: 12, 2: 13}
+# Last byte of private 142, by band.
+BAND_MARKER = {1: 0x0b, 2: 0x0c}
+# Middle byte of private 43, which the 5 GHz capture carries as 0x0b.
+FIVE_GHZ_ONLY_CONSTANT = 0x0b
+# Second byte of private 10, 0x0c for both radios in both captures.
+RATE_SET_CONSTANT = 0x0c
+TIMING_CONSTANT = 0x17
+
+# Captured from the vendor AC. Byte 15 of the 24-byte body is the RSSI admission
+# floor, byte 17 the weak-signal kick threshold (both signed), byte 16 is 1.
 _CUSTOM_RADIO_PARAM_PREFIX = bytes.fromhex('0201010000010100000000000a0001')
 _CUSTOM_RADIO_PARAM_SUFFIX = bytes.fromhex('0f0000000000')
-RATE_SET_24 = bytes.fromhex('18300000000000122448606c00000000020400000b1600000002'
-                            '040b1600000000000000000c1218243048606c0000000000ff1f00')
-FRAME_RATE_CONTROL_BAND = {1: 0x0b, 2: 0x0c}
+RATE_SET = bytes.fromhex('18300000000000122448606c00000000020400000b1600000002'
+                         '040b1600000000000000000c1218243048606c0000000000ff1f00')
 
 
 def _uint(value, maximum, name):
@@ -58,6 +86,13 @@ def _signed_byte(value, name):
     if type(value) is not int or not -128 <= value <= 127:
         raise ValueError('%s must be a signed byte' % name)
     return value & 0xff
+
+
+def vendor_element(private_type, payload):
+    """One element 37 with the zero vendor field the radio block uses."""
+    return encode_vendor(VendorElement(vendor_field=0, vendor_type=0,
+                                       private_type=private_type,
+                                       payload=bytes(payload)))
 
 
 def radio_admin_state(radio_id, enabled=True):
@@ -104,7 +139,7 @@ def tx_power(radio_id, dbm):
     """Element 1041: current transmit power in dBm.
 
     The AC's radio form shows levels; Lv8 on the 2.4 GHz radio is 19 dBm and
-    Lv10 on the 5 GHz radio is 27 dBm, which is what the captured bytes hold.
+    Lv10 on the 5 GHz radio 27 dBm, which is what the captured bytes hold.
     """
     _uint(radio_id, 0xff, 'radio id')
     _uint(dbm, 0xff, 'tx power')
@@ -126,41 +161,121 @@ def wtp_radio_configuration(radio_id, dtim_period=1, beacon_interval=100,
                                  + country + b'\x00')
 
 
-def custom_radio_param(rssi_restrict=-80, rssi_kick=-80):
+def custom_radio_param(radio_id, mode, rssi_restrict=-80, rssi_kick=-80):
     """Private 8: the RSSI admission floor and the weak-signal kick threshold.
 
-    Two offsets are established: byte 15 is the value behind the AC's
-    "禁止信号强度低于 X dBm 的客户端接入" and byte 17 the one behind
-    "踢除信号强度低于 X dBm 的客户端". Both are signed, and the capture's
-    `0xb0`/`0xab` are -80 and -85 exactly as `rf_entry` reports them.
+    Two offsets are established: byte 15 of the body behind the AC's
+    "禁止信号强度低于 X dBm 的客户端接入" and byte 17 behind "踢除信号强度低于
+    X dBm 的客户端". Both are signed, and the capture's `0xb0`/`0xab` are -80 and
+    -85 exactly as `rf_entry` reports them.
     """
     floor = _signed_byte(rssi_restrict, 'rssi restrict')
     kick = _signed_byte(rssi_kick, 'rssi kick')
-    payload = (_CUSTOM_RADIO_PARAM_PREFIX + bytes([floor, 1, kick])
-               + _CUSTOM_RADIO_PARAM_SUFFIX)
-    return capwap.encode_element(PRIVATE_CUSTOM_RADIO_PARAM, payload)
+    body = (_CUSTOM_RADIO_PARAM_PREFIX + bytes([floor, 1, kick])
+            + _CUSTOM_RADIO_PARAM_SUFFIX)
+    return vendor_element(PRIVATE_CUSTOM_RADIO_PARAM,
+                          bytes([radio_id, mode]) + body)
 
 
-def radio_config(radio_id, channel, tx_power_dbm, *, band=1, rssi_restrict=-80,
-                 rssi_kick=-80, dtim_period=1, beacon_interval=100, country='CN ',
-                 rts_threshold=2346, fragmentation_threshold=2346, enabled=True):
+def rate_set(radio_id):
+    """Private 10: the supported and basic rates of the radio."""
+    _uint(radio_id, 0xff, 'radio id')
+    return vendor_element(PRIVATE_RATE,
+                          bytes([radio_id, RATE_SET_CONSTANT]) + RATE_SET)
+
+
+def timing_element(radio_id):
+    """Private 160: one four-byte field whose meaning is not established."""
+    _uint(radio_id, 0xff, 'radio id')
+    return vendor_element(PRIVATE_UNKNOWN_160,
+                          bytes([radio_id, 0, TIMING_CONSTANT, 0]))
+
+
+def five_ghz_element(radio_id):
+    """Private 43: present on the 5 GHz radio only, meaning not established."""
+    _uint(radio_id, 0xff, 'radio id')
+    return vendor_element(PRIVATE_FIVE_GHZ_ONLY,
+                          bytes([radio_id, 0, FIVE_GHZ_ONLY_CONSTANT, 0]))
+
+
+def frame_rate_control(radio_id, band=1):
+    """Private 142: ends in the band marker, `0x0b` for 2.4 GHz and `0x0c`."""
+    _uint(radio_id, 0xff, 'radio id')
+    if band not in BAND_MARKER:
+        raise ValueError('band must be 1 or 2')
+    return vendor_element(PRIVATE_FRAME_RATE_CONTROL,
+                          bytes([radio_id, 0, 1, 0, 0, 0, 0, BAND_MARKER[band]]))
+
+
+_RADIO_BLOCK_HEAD = [ELEMENT_RADIO_ADMIN_STATE, ELEMENT_DSS_CONTROL,
+                     ELEMENT_MAC_OPERATION, ELEMENT_TX_POWER,
+                     ELEMENT_WTP_RADIO_CONFIGURATION]
+
+
+def override_config_template(frames, overrides):
+    """Re-encode the per-radio blocks inside a recorded configuration push.
+
+    A recorded vendor sequence replays as it stands, but the radio settings
+    inside it are then whatever the vendor AC had. This swaps only those frames
+    for blocks built here, keeping the recording's sequence numbers, so a
+    stand-in AC can replay the vendor's conversation and still choose the
+    channel, power and thresholds. `overrides` maps radio id to keywords for
+    `radio_config`; frames that are not per-radio blocks pass through unchanged.
+
+    A recorded sequence matters: an AP accepts a lone per-radio block with
+    result=0 and does not retune, while the same bytes placed where the vendor
+    sends them do take effect.
+    """
+    patched = []
+    for frame in frames:
+        raw = bytes(frame)
+        try:
+            message = capwap.decode_control(capwap.as_control(raw), strict=False)
+        except ValueError:
+            patched.append(raw)
+            continue
+        kinds = [kind for kind, _value in message['elements']]
+        if kinds[:5] != _RADIO_BLOCK_HEAD:
+            patched.append(raw)
+            continue
+        radio_id = message['elements'][0][1][0]
+        keywords = overrides.get(radio_id)
+        if keywords is None:
+            patched.append(raw)
+            continue
+        body = b''.join(bytes(element) for element in radio_config(**keywords))
+        patched.append(capwap.encode_control(capwap.MSG_CONFIG_UPDATE_REQUEST,
+                                             message['sequence'], body,
+                                             vendor_length=True))
+    return patched
+
+
+def radio_config(radio_id, channel, tx_power_dbm, *, band=1, mode=None,
+                 bandwidth=2, rssi_restrict=-80, rssi_kick=-80, dtim_period=1,
+                 beacon_interval=100, country='CN ', rts_threshold=2346,
+                 fragmentation_threshold=2346, enabled=True):
     """The whole per-radio message body, in the order the vendor AC sends it.
 
-    `band` selects the two captured rate blocks: 1 for the 2.4 GHz radio, 2 for
-    the 5 GHz one.
+    `band` selects the rate block and the elements that only exist on one band:
+    1 for 2.4 GHz, 2 for the 5 GHz radio. `mode` is `rf_entry.mode`, which the
+    capture shows as 12 and 13 and which the vendor repeats inside private 8.
     """
-    if band not in FRAME_RATE_CONTROL_BAND:
+    if band not in BAND_MARKER:
         raise ValueError('band must be 1 or 2')
+    mode = MODE_BY_BAND[band] if mode is None else _uint(mode, 0xff, 'mode')
     elements = [radio_admin_state(radio_id, enabled),
-                dss_control(radio_id, channel),
+                dss_control(radio_id, channel, bandwidth=bandwidth),
                 mac_operation(radio_id, rts_threshold=rts_threshold,
                               fragmentation_threshold=fragmentation_threshold),
                 tx_power(radio_id, tx_power_dbm),
                 wtp_radio_configuration(radio_id, dtim_period=dtim_period,
-                                        beacon_interval=beacon_interval, country=country),
-                capwap.encode_element(PRIVATE_RATE, RATE_SET_24),
-                custom_radio_param(rssi_restrict=rssi_restrict, rssi_kick=rssi_kick),
-                capwap.encode_element(PRIVATE_FRAME_RATE_CONTROL,
-                                      bytes.fromhex('0100000000')
-                                      + bytes([FRAME_RATE_CONTROL_BAND[band]]))]
+                                        beacon_interval=beacon_interval,
+                                        country=country),
+                custom_radio_param(radio_id, mode, rssi_restrict=rssi_restrict,
+                                   rssi_kick=rssi_kick),
+                rate_set(radio_id)]
+    if band == 2:
+        elements.append(five_ghz_element(radio_id))
+    elements.append(timing_element(radio_id))
+    elements.append(frame_rate_control(radio_id, band))
     return elements

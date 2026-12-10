@@ -214,9 +214,9 @@ what `tools/decode_capwap_session.py --templates` writes, and one recorded
 Configuration Update Request goes out per AP response, so the AP paces the
 conversation. That is the path that brings a real AP's radios up today.
 
-`--radio radio:channel:power[:rssi_restrict:rssi_kick]` (repeatable) pushes the
-per-radio block once a peer reaches Run and before any WLAN, which is the order
-the vendor AC uses:
+`--radio radio:channel:power[:rssi_restrict:rssi_kick]` (repeatable) sets the
+per-radio block: radio administrative state, channel, TX power in dBm, the two
+RSSI thresholds, the rate set and the band marker.
 
 ```bash
 python -m openac_research.ac --bind-device brac0 \
@@ -225,8 +225,30 @@ python -m openac_research.ac --bind-device brac0 \
 ```
 
 That block is reproduced byte for byte from two captures by
-`openac_research/radio.py`. It is not optional decoration: an AP acknowledges an
-ADD_WLAN but never brings the BSS up until this has arrived.
+`openac_research/radio.py`, and two things about its framing were only settled
+on hardware: the vendor elements use a **zero** vendor field and vendor type
+(unlike the `0x12345678` WLAN family), and each vendor payload repeats a
+two-byte `(radio, mode)` prefix. Without either, an AP answers `result=0` and
+changes nothing.
+
+A per-radio block on its own is acknowledged but not applied. Given
+`--config-template`, `--radio` instead rewrites the recorded blocks **in place**,
+keeping the vendor's sequence, which is the form that actually retunes a radio:
+
+```bash
+python -m openac_research.ac --bind-device brac0 \
+    --discovery-template template.bin --join-template join_template.json \
+    --private-key vendor_key.pem --certificate vendor_cert.pem \
+    --config-template config_template.json --radio 2:149:17
+```
+
+With that arrangement the AP at `192.168.99.225` applied our settings — its own
+radio report moved to channel 11 and to channel 149 at 17 dBm, confirmed by a
+Wi-Fi scan of the air — while the AP carrying fifteen clients kept its channel.
+A per-radio block without the recorded sequence before it is acknowledged and
+never applied. The block is also not optional decoration for the WLAN path: an
+AP acknowledges an ADD_WLAN but brings the BSS up only once the per-radio
+configuration has arrived.
 
 The AP's own client events (private 2, 3, 77, 90 in WTP Event Requests) are
 decoded by `openac_research/clients.py` and folded into a live table, so the
@@ -350,6 +372,12 @@ treated as interoperability.
   sends when it actually evicts a client is private 87 `roaming_control`, which
   has never been seen on the wire. Load balancing, band steering and RRM are in
   the same position — readable configuration, uncaptured action.
+- Find what makes an AP apply a live radio change on a radio that has clients.
+  Our own bytes retune an idle 5 GHz radio from channel 52 to 149, but the radios
+  carrying clients kept their channel through the same run, and the AP's own
+  radio report (`private 37`, `radio, mode, channel, 0, dBm`) stayed at the old
+  values. Something the vendor AC does on a live change — a channel switch
+  announcement, or a separate trigger — is still uncaptured.
 - Map the per-radio switches (`mode`, `manage_frame_rate`, `short_gi`,
   `supp_11ax`, `twt`, OFDMA) onto the bits of private 10 and 142 instead of
   replaying the two captured constants.

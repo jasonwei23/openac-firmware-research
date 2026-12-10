@@ -10,7 +10,7 @@ import argparse
 import json
 import sys
 
-from . import capwap
+from . import capwap, radio
 from .ac_service import serve
 from .controller import Controller, psk_security_fields
 from .crypto import RsaKey, pem_blocks
@@ -175,6 +175,13 @@ def main(argv=None):
         except (OSError, ValueError, KeyError, TypeError) as exc:
             print('Cannot read %s: %s' % (args.config_template, exc), file=sys.stderr)
             return 2
+        if radio_config:
+            # A recorded sequence only takes effect in the order the vendor sent
+            # it, so our radio settings replace the recorded ones in place
+            # instead of being pushed on their own afterwards.
+            config_template = radio.override_config_template(
+                config_template, {config['radio_id']: config for config in radio_config})
+            radio_config = []
     status_template = None
     if args.status_template:
         try:

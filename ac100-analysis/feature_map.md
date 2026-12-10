@@ -45,19 +45,50 @@ in place a real AP broadcast the vendor's two SSIDs plus our own
 | | |
 | --- | --- |
 | AC config | `apmng_rf` / `rf_entry`, one row per AP radio (`rf_id` 1/2 here, 17/18 on the second AP) |
-| Air | Configuration Update, eight elements in order: 31 admin state, 1028 DSS/channel, 1030 MAC operation, 1041 tx power, 1046 WTP radio configuration, private 10 rate set, private 8 custom radio parameters, private 142 band |
-| Status | **reproduced** |
+| Air | Configuration Update: elements 31, 1028, 1030, 1041, 1046, then four or five vendor elements wrapped in element 37 with a **zero** vendor field and a **zero** vendor type: private 8, 10, 43 (5 GHz only), 160, 142 |
+| Status | **reproduced**, and verified on a live radio |
 
 Captured values and what our encoder produces, byte for byte:
 
-| radio | AC values | element 1028 | 1041 | private 8 | 142 |
+| radio | AC values | element 1028 | 1041 | private 8 body | 142 |
 | --- | --- | --- | --- | --- | --- |
-| 1 (2.4 GHz) | ch 6, power level 8 (19 dBm), rssi -80/-80 | `01 00 06 02 00…` | `01 00 00 13` | offset 15/17 = `b0`/`b0` | last byte `0b` |
-| 2 (5 GHz) | ch 52, power level 10 (27 dBm), rssi -85/-85 | `02 00 34 02 00…` | `02 00 00 1b` | `ab`/`ab` | last byte `0c` |
+| 1 (2.4 GHz) | ch 6, power level 8 (19 dBm), mode 12, rssi -80/-80 | `01 00 06 02 00…` | `01 00 00 13` | bytes 15/17 = `b0`/`b0` | `0b` |
+| 2 (5 GHz) | ch 52, power level 10 (27 dBm), mode 13, rssi -85/-85 | `02 00 34 02 00…` | `02 00 00 1b` | `ab`/`ab` | `0c` |
 
-`power` in the AC's config is a **level**, not dBm: the level/dBm mapping is
-per radio and bounded by `min_tx_pwr`/`max_tx_pwr`. `rssi_restrict_val` and
-`rssi_kick_val` are the two signed thresholds carried at offsets 15 and 17.
+Two details cost a whole round of hardware testing and are the reason this is
+written down:
+
+1. The vendor elements do **not** use the `0x12345678` family that the WLAN
+   elements use. Their vendor field and vendor type are both zero.
+2. Every vendor payload repeats a two-byte `(radio, mode)` prefix before the
+   body that the AC's `rf_entry` describes. Without it the AP answers
+   `result=0` and changes nothing, which looks exactly like success.
+
+`power` in the AC's config is a **level**, not dBm: the level/dBm mapping is per
+radio and bounded by `min_tx_pwr`/`max_tx_pwr`. `rssi_restrict_val` and
+`rssi_kick_val` are the two signed thresholds at offsets 15 and 17 of the
+24-byte body.
+
+Verified on hardware (TL-7AP5100HC, vendor AC offline, our controller standing
+in): with the vendor's recorded configuration sequence replayed and only the
+per-radio blocks replaced by this project's encoder, the AP at
+`192.168.99.225` reported
+
+```
+private 37:  01 0c 06 00 13   ->   01 0c 0b 00 0f     2.4 GHz: channel 6 -> 11
+             02 0d 34 00 1b   ->   02 0d 95 00 11     5 GHz:  channel 52 -> 149, 27 -> 17 dBm
+```
+
+(`radio, mode, channel, reserved, dBm`) and a Wi-Fi scan of the air showed its
+5 GHz BSSID move to channel 149, then back once the vendor AC returned. The
+other AP, which was carrying fifteen clients, kept its old channel and power.
+
+So the report is live, not a configuration echo, and two limits are now
+established: a per-radio block sent on its own — without the recorded sequence
+before it — is acknowledged with `result=0` and never applied, and a radio
+carrying clients kept its channel through the same run. The 2.4 GHz radio
+applied 15 dBm for a requested 14, which is a power-level step on that band; the
+5 GHz radio applied exactly what was asked.
 
 ## Weak-signal kick and admission control
 
@@ -160,12 +191,23 @@ python tools/ac_wlan.py list          # wireless services
 python tools/ac_wlan.py aps           # APs, channels, per-radio client counts
 python tools/ac_wlan.py clients       # clients with RSSI and rate
 
-# our controller standing in for the AC, with radios configured
+# replay the vendor's recorded configuration sequence with our own radio
+# settings woven in at the position the vendor uses
+python -m openac_research.ac --bind-device brac0 \
+    --discovery-template template.bin --join-template join_template.json \
+    --private-key vendor_key.pem --certificate vendor_cert.pem \
+    --config-template config_template.json \
+    --radio 1:11:14:-70:-75 --radio 2:149:17
+
+# or push the per-radio block on its own, which an AP will acknowledge
+# without applying it
 python -m openac_research.ac --bind-device brac0 \
     --radio 1:6:19:-80:-80 --radio 2:52:27:-85:-85 \
     --ssid OpenAC-Lab --psk secret123 --encryption 1
 ```
 
 The controller answers Discovery, Join, Configuration Status and Change State,
-pushes the per-radio block, then the WLAN, and prints client count and weakest
+then pushes configuration: a recorded sequence as recorded (with our radio
+values substituted when `--radio` is given), or the per-radio block followed by
+the WLAN when it has no template. It prints the client count and the weakest
 RSSI in its event log as the AP reports them.
