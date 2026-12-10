@@ -11,6 +11,7 @@ Legend
 | mark | meaning |
 | --- | --- |
 | **reproduced** | we generate the same bytes, verified on a real AP |
+| **bytes only** | our bytes match the capture, the AP accepts them, the effect is not yet there |
 | **decoded** | we parse it, we do not send it |
 | **readable** | reachable through the AC's own JSON API, read only |
 | **missing** | nothing |
@@ -39,7 +40,8 @@ them are wireless; the rest are the AC as a box (interfaces, routes, logging).
 
 | Capability | Air format | Evidence |
 | --- | --- | --- |
-| WLAN service: SSID, security, VLAN, broadcast | element 1024 + vendor 37 / private 99 (26-byte security record) | a real AP broadcast a new SSID |
+| WLAN service: SSID, security, VLAN, broadcast | element 1024 + vendor 37 / private 99, then private 69 per radio, private 192 when keyed; removal is element 1027 | bytes match the vendor capture exactly and the AP answers result 0, but **no BSS appears**: still missing (see hardware_interop.md) |
+| Adoption sequence in the vendor's three bursts | the 24 recorded payloads split before the radios, between radios and services, and after the services | two APs complete every message with result 0 |
 | Radio configuration: state, channel, bandwidth, power | elements 31, 1028, 1030, 1041, 1046 and 37 / private 8, 10, 43, 160, 142 | a real AP moved 6→11 and 52→149 dBm 27→17 |
 | Roaming configuration: 11k/v/r, per-band trigger, kick switches, floors, rate thresholds, hysteresis, blacklist | 37 / private 87 (36 bytes) | two captures, every byte confirmed by a differential test |
 | Adopting an AP end to end | Discovery, Join, Configuration Status, Change State, Echo, Event, Reset, DTLS 1.0 with the vendor identity | two real APs join, reach Run and serve traffic |
@@ -55,6 +57,7 @@ sequence. On its own an AP answers `result=0` and changes nothing.
 | Client appearance, departure and address | private 2 `sta_asso_req_info` (MAC + RSSI, two shapes), 3, 77 |
 | A client actually roaming | private 89 `roaming_result` (band, AP that lost it, AP that gained it, client MAC, target radio) and 90 `sta_deauth_implicitly_res_info` |
 | The AP's radio state and statistics | private 37 `wireless_res_info`, 45 `_ex` |
+| The AP's verdict on an ADD_WLAN | 0x33DD02 with the same id: private 37 plus result code, recorded as `wlan_ack` |
 | WLAN list, config version, clock | private 30, 32, 65, 141 |
 
 ## 4. What is only readable
@@ -184,3 +187,18 @@ order, all acknowledged; it cannot yet be authenticated, meshed,
 self-optimised, rate-limited, protected, upgraded or managed remotely. Of the
 twenty-nine payload types a real adoption carries, twenty-four are reproduced
 and three are read.
+
+## 5. Where the work stands
+
+What is finished is the control plane: an AP adopts, joins, reaches Run and can be
+configured by this project instead of the vendor AC, and its clients and their
+roaming are tracked from the AP's own reports.
+
+What is not finished is the feature set the AC sells. Of the eighty-eight pages,
+about forty-five are wireless, and the reproducible ones are the radio block, the
+roaming settings, the traffic defences and the adoption sequence. The service
+list, the authentication stack (portal, 802.1X, MAC, RADIUS), mesh, the cloud
+channel, spectrum analysis and AP firmware upgrade are either replayed without
+understanding or absent. The service list is the blocker: until an ADD_WLAN puts
+a BSS on the air, everything that hangs off it - portal, band steering, per
+service limits - cannot be exercised at all.
