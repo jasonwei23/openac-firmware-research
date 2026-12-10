@@ -90,6 +90,7 @@ def _handle_dtls(controller, send, data, peer, address):
                 radio_pushed=pushes.get('radio', False),
                 roam_pushed=pushes.get('roam', False),
                 clients=controller.clients.summary(),
+                wlan_ack=(controller.peer(peer).get('wlan_acks') or [None])[-1],
                 messages=[message['message'] for message, _raw in pending],
                 reason=session.alert[1] if session.alert else None)
 

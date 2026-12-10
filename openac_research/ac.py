@@ -91,7 +91,7 @@ def parse_wlan_spec(text):
     fields = text.split(':', 3)
     if len(fields) < 2:
         raise ValueError('%r is not SSID:PSK[:ENCRYPTION[:VLAN]]' % text)
-    spec = dict(ssid=fields[0], psk=fields[1], encryption=1, vlan=1)
+    spec = dict(ssid=fields[0], psk=fields[1], encryption=1, vlan=0)
     if len(fields) > 2 and fields[2]:
         try:
             spec['encryption'] = int(fields[2], 0)

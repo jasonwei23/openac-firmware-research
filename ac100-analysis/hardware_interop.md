@@ -538,3 +538,42 @@ candidate.
 
 Until that is identified, treat "our encoder can broadcast a new SSID" as true
 only on top of the recorded vendor sequence.
+
+## What a live service add actually carries
+
+The vendor AC was watched while a service was created through its own web API,
+so the capture shows exactly what makes a new SSID appear. A port bounce was not
+enough to get a decryptable session: the AP resumed the DTLS session it already
+had, and a capture without the handshake is unreadable. Restarting the AC - via
+`{"method":"do","system":{"reboot":null}}`, which answers `wait_time 65` - forces
+both APs to re-handshake, and the whole adoption is then legible.
+
+Adding one open service (`Probe-Open`, serv 2) and one WPA2 service
+(`Probe-WPA`, serv 3) produced, per AP, exactly this - and the SSIDs were on the
+air within seconds:
+
+    AC->AP 0x33DD01  element 1024 (radio, wlan, SSID) + private 99 (service parameters)
+    AC->AP 0x0000007 private 69  `01 00000000 00000000 <radio> <wlan>`
+    AC->AP 0x0000007 private 192 `<radio> 000000 08 <wlan> 000000 03020100`  (keyed only)
+
+in that order, once per radio, radio 1 first. Removing a service is
+`0x33DD01` with element 1027 `<radio> <wlan>` instead, once per radio. Neither
+private type is in the 24-payload adoption set, so a controller that only sends
+ADD_WLAN repeats the earlier failure: the AP answers result 0 and no BSS appears.
+
+Replaying that sequence ourselves is byte-exact: element 1024 and private 99 now
+match the vendor capture for both an open and a keyed service, private 69 and 192
+are generated per service, and the AP answers every ADD_WLAN with 0x33DD02 and
+result 0 (the ack carries private 37 plus the result code, and the controller
+records it as `wlan_ack`).
+
+It still does not bring the BSS up. The remaining difference is visible when the
+two adoptions are put side by side: the vendor's Configuration Status Response
+echoes a dozen elements (`16, 40, 2, private 118, private 61, 12, private 38`)
+where ours carries only the result code, and the vendor then sends private 42
+`portal_syn_info` far more often than we do. The next step is to rebuild that
+response from the AP's own Configuration Status Request rather than answering it
+with a bare result code.
+
+The ADD_WLAN ack is the one signal worth trusting: it says the AP parsed the
+service, not that it is broadcasting it.

@@ -243,6 +243,48 @@ def encode_wlan_list(fields):
                           for entry in entries)
 
 
+BANDWIDTH_CONTROL = 69
+CONFIG_EXTENSION = 192
+
+
+def encode_bandwidth_control(radio_id, wlan_id, *, enabled=1, uplink=0, downlink=0):
+    """Private 69 for one (radio, wlan) service, in the vendor's short form.
+
+    The AC sends this immediately after the service's ADD_WLAN, one message per
+    radio, and a service whose ADD_WLAN is not followed by it is acknowledged
+    but never gets a BSS. The two 32-bit values are the per-client uplink and
+    downlink limits in kbps, zero meaning unlimited; the long form the element
+    table allows (781 bytes) carries the per-client overrides this does not.
+    """
+    return _pack('BIIBB', enabled, uplink, downlink, radio_id, wlan_id)
+
+
+def decode_bandwidth_control(data):
+    """Read the 11-byte private 69 the vendor sends after an ADD_WLAN."""
+    r = Reader(data)
+    result = dict(enabled=r.number('B'), uplink=r.number('I'), downlink=r.number('I'),
+                  radio_id=r.number('B'), wlan_id=r.number('B'))
+    result['extra_hex'] = r.data[r.at:].hex()
+    return result
+
+
+def encode_config_extension(radio_id, wlan_id):
+    """Private 192 for one secured (radio, wlan) service.
+
+    Recorded only for services with a key: the AC sends it once per radio after
+    the ADD_WLAN pair, so it is the push that follows a WPA/WPA2 or WPA3
+    service. The tail is constant in every capture, so it is reproduced rather
+    than explained.
+    """
+    return _pack('B', radio_id) + b'\x00\x00\x00\x08' + _pack('B', wlan_id) \
+        + b'\x00\x00\x00\x03\x02\x01\x00'
+
+
+def encode_wlan_removal(radio_id, wlan_id):
+    """Element 1027: the AC deletes one service from one radio with this."""
+    return _pack('BB', radio_id, wlan_id)
+
+
 def encode_radio(fields, capability_word0=0, capability_word2=0):
     """Build private-8 synthetic bytes using the two independent capability bits."""
     names = ['radio_id', 'ac_mode', 'ac_bandwidth', 'field3', 'field4']

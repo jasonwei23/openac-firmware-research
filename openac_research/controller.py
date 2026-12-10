@@ -20,7 +20,10 @@ from . import (capwap, clients, crypto, dtls, elements as element_types, radio,
                roam, system_push, vendor_codec)
 from .vendor_codec import (ELEMENT_TYPE as VENDOR_ELEMENT_TYPE, OBSERVED_VENDOR_FIELD,
                           VendorElement, encode_element as encode_vendor)
-from .wlan import encode_add_wlan, encode_radio, encode_security, encode_wlan_list
+from . import wlan as wlan_module
+from .wlan import (BANDWIDTH_CONTROL, CONFIG_EXTENSION, encode_add_wlan,
+                   encode_bandwidth_control, encode_config_extension, encode_radio,
+                   encode_security, encode_wlan_list)
 
 import struct
 
@@ -163,10 +166,16 @@ VENDOR_SECURITY_MODE = 2
 # 99, and the AP only acts on that type. That message's CAPWAP header also sets
 # RID 1, WBID 1 and the T bit, so its second word reads 0x43 where ours is 0x00.
 VENDOR_WLAN_MESSAGE_TYPE = 0x0033DD01
+# The AP answers an ADD_WLAN on the next type up, carrying the same ID. Its
+# result code is the only way to tell an accepted service from a dropped one.
+VENDOR_WLAN_ACK_TYPE = 0x0033DD02
 VENDOR_WLAN_HEADER = dict(rid=1, wbid=1, t=1)
 VENDOR_SECURITY_AUTH = 3
-VENDOR_SECURITY_U16 = b'\x03\x00'
-VENDOR_VLAN = 100
+# The fixed run of the security element after the VLAN: 0064 03 00.
+VENDOR_SECURITY_U16 = 100
+VENDOR_SECURITY_U8_6 = 3
+VENDOR_SECURITY_U8_7 = 0
+VENDOR_VLAN = 0
 VENDOR_KEY_UPDATE = 86400
 
 # Security modes, read off the AC's own configuration and confirmed on the air:
@@ -200,12 +209,18 @@ def vendor_wlan_elements(radio_id, wlan_id, ssid, psk=b'', *,
         bytes([radio_id & 0xff, wlan_id & 0xff])
         + VENDOR_WLAN_CAPABILITY.to_bytes(2, 'big')
         + bytes(2) + bytes(2) + bytes(6) + VENDOR_WLAN_FLAGS + ssid))
-    if encryption == WLAN_ENCRYPTION_OPEN or not psk:
-        return [add_wlan]
-    security = (bytes([radio_id & 0xff, encryption]) + bytes(2)
-                + vlan_candidate.to_bytes(2, 'big') + VENDOR_SECURITY_U16
-                + bytes([encryption, VENDOR_SECURITY_AUTH, VENDOR_SECURITY_MODE])
-                + key_update.to_bytes(4, 'big') + len(psk).to_bytes(2, 'big') + psk)
+    # The AC sends the security element even for an open service: it is the
+    # service parameter, not just the key. Without it the AP drops the service
+    # silently, the same way it drops one whose bandwidth control never follows.
+    fields = dict(radio_id=radio_id, wlan_id=wlan_id, vlan_candidate=vlan_candidate,
+                  header_u16_4=VENDOR_SECURITY_U16, header_u8_6=VENDOR_SECURITY_U8_6,
+                  header_u8_7=VENDOR_SECURITY_U8_7, security_mode=encryption)
+    if encryption != WLAN_ENCRYPTION_OPEN:
+        fields.update(auth_type=VENDOR_SECURITY_AUTH, encryption_algorithm=wlan_module.ENC_AES,
+                      key_update_interval=key_update, redacted_secret_length=len(psk))
+    if encryption != WLAN_ENCRYPTION_OPEN and not psk:
+        raise ValueError('A secured service needs a key')
+    security = encode_security(99, fields, psk)
     return [add_wlan, private_element(99, security, OBSERVED_VENDOR_FIELD, 99)]
 
 
@@ -394,11 +409,32 @@ class Controller:
             return capwap.encode_control(capwap.MSG_IMAGE_DATA_RESPONSE, sequence,
                                          result_code_element(RESULT_SUCCESS),
                                          vendor_length=True)
+        if msg_type == VENDOR_WLAN_ACK_TYPE:
+            record['wlan_acks'] = (record.get('wlan_acks') or [])[-7:] + [
+                self._decode_wlan_ack(message)]
+            return None
         if msg_type % 2 == 1:
             return capwap.encode_control(msg_type + 1, sequence,
                                          result_code_element(RESULT_UNRECOGNIZED_REQUEST),
                                          vendor_length=True)
         return None
+
+    def _decode_wlan_ack(self, message):
+        """Read the AP's answer to an ADD_WLAN: result code and echoed service.
+
+        The AP repeats the service it acted on ? element 1024 for an add and
+        1027 for a removal ? so the pair says which service the code is about.
+        """
+        ack = dict(sequence=message['sequence'], result=None,
+                   service=None, elements=[])
+        for kind, value in message['elements']:
+            ack['elements'].append([kind, len(value)])
+            if kind == 33 and len(value) == 4:
+                ack['result'] = int.from_bytes(value, 'big')
+            elif kind in (1024, 1027) and len(value) >= 2:
+                ack['service'] = [value[0], value[1],
+                                  'add' if kind == 1024 else 'delete']
+        return ack
 
     def _record_client_events(self, message, peer):
         """Feed the client-related private elements of a WTP Event Request.
@@ -514,6 +550,26 @@ class Controller:
         self._roam_sent.add(peer)
         return self.configuration_update([roam.roaming_control(**self.roam_control)])
 
+    def _wlan_steps(self):
+        """The vendor's service-add sequence: ADD_WLAN, bandwidth control, keys.
+
+        In the recorded capture the AC adds the service to one radio, follows
+        it with the private-69 bandwidth control for that pair, and, when the
+        service has a key, with the private-192 extension; then it repeats the
+        three for the next radio. Element 1024 alone is acknowledged and leaves
+        no BSS behind.
+        """
+        radios = [entry.get('radio_id', 1) for entry in self.radio_config] or [1, 2]
+        steps = []
+        for wlan in self.wlan_config:
+            secured = bool(wlan.get('encryption', WLAN_ENCRYPTION_WPA_WPA2))
+            for radio_id in radios:
+                steps.append(('add', wlan, radio_id))
+                steps.append(('bandwidth', radio_id, wlan['wlan_id']))
+                if secured:
+                    steps.append(('extension', radio_id, wlan['wlan_id']))
+        return steps
+
     def wlan_update(self, peer):
         """Next Configuration Update Request owed to this peer.
 
@@ -539,22 +595,34 @@ class Controller:
         if not self.wlan_config:
             return None
         if self.wlan_encoding == 'vendor':
-            # The vendor sends one ADD_WLAN per message, so the service list is
-            # drained one entry at a time and the AP's answers pace it.
-            queue = self._wlan_queue.setdefault(peer, list(self.wlan_config))
-            if not queue:
-                return None
-            wlan = queue.pop(0)
+            # The vendor sends one ADD_WLAN per message and follows each with a
+            # per-service bandwidth-control update; the AP's answers pace it.
+            queue = self._wlan_queue.setdefault(peer, self._wlan_steps())
             if not queue:
                 self._wlan_drained.add(peer)
-            elements = vendor_wlan_elements(
-                wlan.get('radio_id', 1), wlan['wlan_id'], wlan.get('ssid', b''),
-                wlan.get('psk', b''),
-                encryption=wlan.get('encryption', WLAN_ENCRYPTION_WPA_WPA2),
-                vlan_candidate=wlan.get('vlan', VENDOR_VLAN))
-            return capwap.encode_control(VENDOR_WLAN_MESSAGE_TYPE, self.next_sequence(),
-                                         b''.join(bytes(element) for element in elements),
-                                         vendor_length=True, **VENDOR_WLAN_HEADER)
+                return None
+            step = queue.pop(0)
+            if not queue:
+                self._wlan_drained.add(peer)
+            if step[0] == 'add':
+                _, wlan, radio_id = step
+                elements = vendor_wlan_elements(
+                    radio_id, wlan['wlan_id'], wlan.get('ssid', b''),
+                    wlan.get('psk', b''),
+                    encryption=wlan.get('encryption', WLAN_ENCRYPTION_WPA_WPA2),
+                    vlan_candidate=wlan.get('vlan', VENDOR_VLAN))
+                return capwap.encode_control(
+                    VENDOR_WLAN_MESSAGE_TYPE, self.next_sequence(),
+                    b''.join(bytes(element) for element in elements),
+                    vendor_length=True, **VENDOR_WLAN_HEADER)
+            if step[0] == 'bandwidth':
+                _, radio_id, wlan_id = step
+                return self.configuration_update(
+                    private_element(BANDWIDTH_CONTROL,
+                                    encode_bandwidth_control(radio_id, wlan_id)))
+            _, radio_id, wlan_id = step
+            return self.configuration_update(
+                private_element(CONFIG_EXTENSION, encode_config_extension(radio_id, wlan_id)))
         if peer in self._wlan_sent:
             return None
         self._wlan_sent.add(peer)
