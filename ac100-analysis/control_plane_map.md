@@ -104,6 +104,14 @@ That corrects two earlier readings:
 Whether `2` and `3` are valid modes with a different body shape is not
 established; only `0`, `1` and `4` were exercised.
 
+One dependency has to be respected, and it is easy to miss because the AP
+acknowledges the message either way: **an ADD_WLAN alone does not produce a
+BSS.** Sending only our own `0x0033DD01` to an AP that has just joined gets the
+paired `0x0033DD02` back and nothing appears on the air. Send the per-radio
+configuration first — element 31 with standard 1028/1030/1041/1046 and private
+8, 10 and 142 — and the same message brings the SSID up. That is what separates
+the two runs below.
+
 ### Verified on hardware
 
 Replaying the vendor's whole 38-message sequence with exactly one message
@@ -112,9 +120,12 @@ from both APs, with `IOTWifi` gone and `RoomWifi` untouched. The AP answered
 `0x0033DD02` for it and reported a fresh BSSID in the private 31 block. That is
 the first time a WLAN this repository built was broadcast by a real AP.
 
-Adding a WLAN on the second index of the same radio, with the security body of
-an existing service, gave a second BSS next to the first, so one radio carries
-several SSIDs.
+The decisive run keeps the vendor's radio configuration and appends one WLAN
+add built entirely by this repository's encoder — element 1024 plus private 99,
+second index on radio 1, `encryption 1`, PSK `Lab-Passphrase-2026`. Both SSIDs
+the AP already held stayed up and `OpenAC-Lab` came up beside them, so a scan
+showed three networks. The same message without the radio configuration was
+acknowledged and produced nothing, which is the dependency described above.
 
 ## The per-WLAN and per-radio messages, as the AC sends them
 
