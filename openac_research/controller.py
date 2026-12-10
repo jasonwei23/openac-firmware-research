@@ -238,6 +238,8 @@ class Controller:
         self._wlan_sent = set()
         self._wlan_queue = {}
         self._radio_queue = {}
+        self._radio_drained = set()
+        self._wlan_drained = set()
         self._template_queue = {}
         self.radio_config = list(radio_config or [])
         self.roam_control = roam_control
@@ -432,24 +434,46 @@ class Controller:
                 continue
         return replies
 
-    def system_update(self, peer):
-        """The system configuration the vendor sends before the radio block.
+    def _system_buckets(self, peer):
+        if self.system_config is None:
+            return [], [], []
+        if peer not in self._system_queue:
+            before_radio, before_wlan, after_wlan = system_push.phases(
+                **(self.system_config or {}))
+            self._system_queue[peer] = [[element] for element in before_radio], \
+                [[element] for element in before_wlan], \
+                [[element] for element in after_wlan]
+        return self._system_queue[peer]
 
-        One element per Configuration Update Request, in the order the vendor
-        uses, so the AP paces the sequence with its own responses.
+    def system_update(self, peer, phase=0):
+        """One system element, in the burst the vendor puts it in.
+
+        The recorded adoption sends the pairing and small system payloads
+        before the radios, the two traffic defences just after them, and the
+        portal/session synchronisation only after the services. Sending the
+        later payloads first is what made an accepted ADD_WLAN never reach
+        the air.
         """
         if self.system_config is None:
             return None
         if self.peer(peer)['state'] != STATE_RUN:
             return None
-        queue = self._system_queue.get(peer)
-        if queue is None:
-            queue = self._system_queue[peer] = system_push.system_elements(
-                **self.system_config)
-            queue.reverse()
+        before_radio, before_wlan, after_wlan = self._system_buckets(peer)
+        if phase == 0:
+            queue = before_radio
+        elif phase == 1:
+            if before_radio or (self.radio_config and peer not in self._radio_drained):
+                return None
+            queue = before_wlan
+        else:
+            if (before_radio or before_wlan
+                    or (self.radio_config and peer not in self._radio_drained)
+                    or (self.wlan_config and peer not in self._wlan_drained)):
+                return None
+            queue = after_wlan
         if not queue:
             return None
-        return self.configuration_update([queue.pop()])
+        return self.configuration_update(queue.pop(0))
 
     def radio_update(self, peer):
         """Per-radio configuration, one message per radio, after the peer is in Run.
@@ -463,13 +487,17 @@ class Controller:
             return None
         if self.peer(peer)['state'] != STATE_RUN:
             return None
-        if self._system_queue.get(peer):
-            # The vendor sends the system configuration before the radios.
+        before_radio, _before_wlan, _after_wlan = self._system_buckets(peer)
+        if before_radio:
+            # The vendor sends the first system burst before the radios.
             return None
         queue = self._radio_queue.setdefault(peer, list(self.radio_config))
         if not queue:
             return None
-        return self.configuration_update(radio.radio_config(**queue.pop(0)))
+        message = self.configuration_update(radio.radio_config(**queue.pop(0)))
+        if not queue:
+            self._radio_drained.add(peer)
+        return message
 
     def roam_update(self, peer):
         """The roaming control block, once, after the radio configuration.
@@ -497,10 +525,13 @@ class Controller:
         """
         if self.peer(peer)['state'] != STATE_RUN:
             return None
-        if self._radio_queue.get(peer) or self._system_queue.get(peer):
+        if self.system_config is not None:
+            before_radio, before_wlan, _after_wlan = self._system_buckets(peer)
+            if before_radio or before_wlan:
+                return None
+        if self._radio_queue.get(peer):
             # The per-radio block has to land first or the AP acknowledges the
-            # WLAN and never brings the BSS up, and the vendor sends the system
-            # configuration before either.
+            # WLAN and never brings the BSS up.
             return None
         if self.config_template:
             queue = self._template_queue.setdefault(peer, list(self.config_template))
@@ -514,6 +545,8 @@ class Controller:
             if not queue:
                 return None
             wlan = queue.pop(0)
+            if not queue:
+                self._wlan_drained.add(peer)
             elements = vendor_wlan_elements(
                 wlan.get('radio_id', 1), wlan['wlan_id'], wlan.get('ssid', b''),
                 wlan.get('psk', b''),

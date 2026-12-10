@@ -68,11 +68,15 @@ def _handle_dtls(controller, send, data, peer, address):
     session.application_data.clear()
 
     pushes = {}
-    for name, build in (('system', controller.system_update),
-                        ('radio', controller.radio_update),
-                        ('roam', controller.roam_update),
-                        ('wlan', controller.wlan_update)):
-        update = build(peer)
+    pushes = {}
+    steps = (('system', lambda: controller.system_update(peer, 0)),
+             ('radio', lambda: controller.radio_update(peer)),
+             ('system', lambda: controller.system_update(peer, 1)),
+             ('wlan', lambda: controller.wlan_update(peer)),
+             ('system', lambda: controller.system_update(peer, 2)),
+             ('roam', lambda: controller.roam_update(peer)))
+    for name, build in steps:
+        update = build()
         if update is None:
             continue
         for record_out in session.send_application(update):

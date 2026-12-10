@@ -182,3 +182,36 @@ def patch_join_response(frame, mac):
 def names():
     """`{private: symbol}` for every entry, for reporting."""
     return {private: name for _vendor_type, private, _length, name, _payload in PUSH}
+
+# The recorded vendor adoption does not send all of this in one burst. It sends
+# ?? and the small system payloads first, then the per-radio blocks, then the
+# two defences, and only after the services the rest -- including the portal and
+# session synchronisation. Pushing the later payloads before a service makes the
+# AP acknowledge the service and never bring its BSS up.
+PRE_RADIO = (118, 5, 60, 111, 164, 159, 58, 70, 38)
+PRE_WLAN_AFTER_RADIO = (72, 98)
+
+
+def phases(**overrides):
+    """The set split into the three bursts the vendor uses.
+
+    Returns `(before_radio, before_wlan, after_wlan)`, each a list of ready
+    elements. Private types that appear more than once keep their own payloads;
+    only the first entry of a parameterised type is rebuilt from a setting.
+    """
+    built = set()
+    buckets = ([], [], [])
+    for vendor_type, private, _length, _name, payload in PUSH:
+        if private in _PARAMETERISED and private not in built:
+            built.add(private)
+            body = payload_for(private, overrides)
+        else:
+            body = bytes.fromhex(payload)
+        element = radio.vendor_element(private, body, vendor_type=vendor_type)
+        if private in PRE_RADIO:
+            buckets[0].append(element)
+        elif private in PRE_WLAN_AFTER_RADIO:
+            buckets[1].append(element)
+        else:
+            buckets[2].append(element)
+    return buckets

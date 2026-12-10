@@ -478,21 +478,39 @@ class ConfigurationUpdateTests(unittest.TestCase):
         self.assertNotIn(b'two', first)
         self.assertIn(b'two', second)
 
-    def test_system_push_runs_before_the_radio_block(self):
+    def test_system_push_goes_out_in_the_three_bursts_the_vendor_uses(self):
         from openac_research import system_push
+        before_radio, before_wlan, after_wlan = system_push.phases()
         controller = Controller(system_config={},
                                 radio_config=[dict(radio_id=1, channel=6,
-                                                   tx_power_dbm=19, band=1)])
-        self.assertIsNone(controller.system_update(PEER))
+                                                   tx_power_dbm=19, band=1)],
+                                wlan_config=[dict(
+                                    radio_id=1, wlan_id=1, ssid=b'lab', psk=b'aaaaaaaa',
+                                    encryption=1, vlan=1,
+                                    security=dict(private_type=99, secret=b'aaaaaaaa',
+                                                  fields=psk_security_fields(
+                                                      99, 1, 1, auth_type=3,
+                                                      encryption_algorithm=2)))])
         controller.peer(PEER)['state'] = 'run'
-        first = capwap.decode_control(controller.system_update(PEER))
-        self.assertEqual(len(first['elements']), 1)
-        self.assertIsNone(controller.radio_update(PEER))
-        sent = 1
-        while controller.system_update(PEER) is not None:
+        # burst 1 drains before the radios
+        sent = 0
+        while controller.system_update(PEER, 0) is not None:
             sent += 1
-        self.assertEqual(sent, len(system_push.PUSH))
+        self.assertEqual(sent, len(before_radio))
+        # burst 2 waits for the radios, burst 3 for the services
+        self.assertIsNone(controller.system_update(PEER, 1))
+        self.assertIsNone(controller.system_update(PEER, 2))
         self.assertIsNotNone(controller.radio_update(PEER))
+        sent = 0
+        while controller.system_update(PEER, 1) is not None:
+            sent += 1
+        self.assertEqual(sent, len(before_wlan))
+        self.assertIsNone(controller.system_update(PEER, 2))
+        self.assertIsNotNone(controller.wlan_update(PEER))
+        sent = 0
+        while controller.system_update(PEER, 2) is not None:
+            sent += 1
+        self.assertEqual(sent, len(after_wlan))
 
     def test_roam_update_follows_the_radio_block(self):
         controller = Controller(radio_config=[dict(radio_id=1, channel=6,
