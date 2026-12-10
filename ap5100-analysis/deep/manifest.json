@@ -28,7 +28,7 @@
     "openac_research/elf.py": "e4e2c99482c9b57e8cf1b0550e34b150bb8dae7ded27790448d85a8f562ae07b",
     "openac_research/private_elements.py": "7fcfc37e152d32a63a6988f0d0d44295e3ea39050b7ad19d02db544b972b9e42",
     "openac_research/radio.py": "c6c0b3d3ff46bf5618c0b861468fa0d5f6f9b15edf48173b6070ff81efd54b21",
-    "openac_research/roam.py": "867612f0bf76ec54aec2001a40dbca840b9ee24b3d3f7fcbaeba10aedb1d03b7",
+    "openac_research/roam.py": "ec3e82442d70fa7f64fb84922bf34a84e7356ddaee130e1fc9ca20eb188dc61e",
     "openac_research/squashfs.py": "b95367126817fb30736fe0d7448caba442c3b18ddd2db2ca51741c1abb8a4fe4",
     "openac_research/vendor_codec.py": "e7123fec1fd420e4e7bd776640c5b154ccd35211b137703eed882e40a2752243",
     "openac_research/wlan.py": "40de6c56760e9c4e18a03b863f4a27c90999807f190e79eac0d073970e72b0f9"

@@ -432,9 +432,27 @@ k  v  r |  . -65 . -80 20 . 10 |  . -65 . -85 20 . 10 |  .  8  2  . |
 That is 11k/v/r on, the high-performance roaming trigger of -65 dBm for both
 bands, the 2.4 GHz admission floor of -80 dBm and the 5 GHz one of -85 dBm, rate
 triggers of 20 Mbps against low-rate floors of 10 Mbps, a hysteresis of 8 dB and
-a two-minute blacklist. Two bytes are unaccounted for (`01` at offset 3 and `02`
-at offset 20) and are reproduced unchanged; the kick switches are off on this AC,
-so their byte is not identified.
+a two-minute blacklist.
+
+Every byte was then confirmed by a second capture. The AC was set to 11k off,
+11r off, a -66 dBm trigger and **both kick switches on**, one AP was rebooted so
+that a decryptable handshake landed in the capture, and the block that AP
+received was
+
+```
+00 01 00 01 be 01 b0 14 00 0a | 01 be 01 ab 14 00 0a | 01 08 02 02 | 00 * 15
+```
+
+exactly six bytes away from the first: offsets 0 and 2 fall to zero (11k, 11r),
+offsets 4 and 11 become `be` (-66 dBm), and offsets 5 and 12 rise to one. Those
+two sit where a byte is otherwise constant, so they are the 2.4 GHz and 5 GHz
+weak-signal kick switches. A reboot is the only way to make an AP re-handshake:
+a hundred-second link black hole changed nothing in a capture, because the AP
+keeps its DTLS session across it.
+
+The runtime values an AP holds come from its last adoption, and a roaming change
+on the AC pushes nothing, so after an experiment the AP has to be rebooted once
+more after the settings are restored, or it keeps the experimental ones.
 
 Changing a roaming value does **not** push anything: a capture taken while the
 trigger was moved from -65 to -66 shows only the ten-second heartbeats and the

@@ -15,6 +15,12 @@ from openac_research.vendor_codec import decode_element
 RECORDED_PAYLOAD = ('010101' '01bf00b014000a' '01bf00ab14000a' '01080202'
                     + '00' * 15)
 
+# Second capture: the same AC after 11k and 11r were switched off, the trigger
+# moved to -66 dBm and both kick switches turned on, with one AP rebooted so the
+# push could be decrypted.
+RECORDED_KICK_PAYLOAD = ('000100' '01be01b014000a' '01be01ab14000a' '01080202'
+                         + '00' * 15)
+
 LIVE_SETTINGS = {
     '11k_switch': 'on', '11v_switch': 'on', '11r_switch': 'on',
     'rssi_trigger_threshold_high_performance': '-65',
@@ -36,6 +42,21 @@ class FramingTests(unittest.TestCase):
         self.assertEqual(decoded.private_type, 87)
         self.assertEqual((decoded.vendor_field, decoded.vendor_type), (0, 0))
         self.assertEqual(decoded.payload.hex(), RECORDED_PAYLOAD)
+
+    def test_the_kick_capture_matches_byte_for_byte(self):
+        element = roam.roaming_control(band2_trigger=-66, band5_trigger=-66,
+                                       eleven_k=False, eleven_r=False,
+                                       band2_kick=True, band5_kick=True)
+        self.assertEqual(decode_element(element).payload.hex(), RECORDED_KICK_PAYLOAD)
+
+    def test_the_kick_settings_come_from_the_ac_object(self):
+        settings = dict(LIVE_SETTINGS, **{
+            '11k_switch': 'off', '11r_switch': 'off',
+            'rssi_trigger_threshold_high_performance': '-66',
+            '2g_low_rssi_kick': 'on', '5g_low_rssi_kick': 'on'})
+        payload = decode_element(roam.roaming_control(
+            **roam.from_settings(settings, mode='1'))).payload
+        self.assertEqual(payload.hex(), RECORDED_KICK_PAYLOAD)
 
     def test_the_live_ac_settings_reproduce_the_same_block(self):
         element = roam.roaming_control(**roam.from_settings(LIVE_SETTINGS))

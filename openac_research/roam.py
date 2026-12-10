@@ -17,14 +17,14 @@ in it has a home:
 | 2 | `01` | 802.11r | `11r_switch` |
 | 3 | `01` | block present | constant 1 in every capture |
 | 4 | `bf` | roaming trigger, dBm, signed | `rssi_trigger_threshold_high_performance` (-65) |
-| 5 | `00` | | constant |
+| 5 | `00` | weak-signal kick on 2.4 GHz | `2g_low_rssi_kick` |
 | 6 | `b0` | admission floor, dBm, signed | `2g_low_rssi_threshold` (-80) |
 | 7 | `14` | rate trigger, Mbps | `2g_rate_trigger_threshold` (20) |
 | 8 | `00` | | constant |
 | 9 | `0a` | low-rate floor, Mbps | `2g_low_rate_threshold` (10) |
 | 10 | `01` | block present | constant |
 | 11 | `bf` | roaming trigger, dBm, signed | same trigger, 5 GHz |
-| 12 | `00` | | constant |
+| 12 | `00` | weak-signal kick on 5 GHz | `5g_low_rssi_kick` |
 | 13 | `ab` | admission floor, dBm, signed | `5g_low_rssi_threshold` (-85) |
 | 14 | `14` | rate trigger, Mbps | `5g_rate_trigger_threshold` (20) |
 | 15 | `00` | | constant |
@@ -68,10 +68,10 @@ def _byte(value, name):
     return value
 
 
-def _band_block(trigger, low_rssi, rate_trigger, low_rate):
+def _band_block(trigger, low_rssi, rate_trigger, low_rate, kick):
     return bytes([_BLOCK_MARKER,
                   _signed_byte(trigger, 'trigger'),
-                  0,
+                  1 if kick else 0,
                   _signed_byte(low_rssi, 'low rssi'),
                   _byte(rate_trigger, 'rate trigger'),
                   0,
@@ -81,6 +81,7 @@ def _band_block(trigger, low_rssi, rate_trigger, low_rate):
 def roaming_control(*, band2_trigger=-65, band5_trigger=-65, band2_low_rssi=-80,
                     band5_low_rssi=-85, band2_rate_trigger=20,
                     band5_rate_trigger=20, band2_low_rate=10, band5_low_rate=10,
+                    band2_kick=False, band5_kick=False,
                     eleven_k=True, eleven_v=True, eleven_r=True,
                     roam_count=1, default_roam_count=2,
                     roaming_difference=8, blacklist_time=2):
@@ -94,9 +95,9 @@ def roaming_control(*, band2_trigger=-65, band5_trigger=-65, band2_low_rssi=-80,
                      1 if eleven_v else 0,
                      1 if eleven_r else 0])
     payload += _band_block(band2_trigger, band2_low_rssi, band2_rate_trigger,
-                           band2_low_rate)
+                           band2_low_rate, band2_kick)
     payload += _band_block(band5_trigger, band5_low_rssi, band5_rate_trigger,
-                           band5_low_rate)
+                           band5_low_rate, band5_kick)
     payload += bytes([_byte(roam_count, 'roam count'),
                       _byte(roaming_difference, 'roaming difference'),
                       _byte(blacklist_time, 'blacklist time'),
@@ -134,6 +135,8 @@ def from_settings(settings, *, mode=None):
         eleven_k=settings.get('11k_switch') == 'on',
         eleven_v=settings.get('11v_switch') == 'on',
         eleven_r=settings.get('11r_switch') == 'on',
+        band2_kick=settings.get('2g_low_rssi_kick') == 'on',
+        band5_kick=settings.get('5g_low_rssi_kick') == 'on',
         roam_count=int(settings.get('high_performance_roam_cnt', 1)),
         default_roam_count=int(settings.get('default_roam_cnt', 2)),
         roaming_difference=int(settings.get('roaming_dif', 8)),
