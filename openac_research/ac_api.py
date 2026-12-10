@@ -161,6 +161,8 @@ CLIENT_TABLE = 'client_list'
 # Roaming is one global object, not a table, and only these fields are writable
 # from the AC's own page. The recorded `set` carries exactly these ten.
 ROAM_NAME = 'roam'
+BALANCE_NAME = 'settings'
+MODE_NAME = 'wireless_network_mode'
 ROAM_WRITABLE = ('11k_switch', '11v_switch', '11r_switch',
                  'rssi_trigger_threshold_high_performance',
                  '2g_roaming_threshold_type', '2g_rssi_trigger_threshold',
@@ -279,6 +281,34 @@ class AcApi:
         return answer
 
     # --- configuration --------------------------------------------------
+
+    def balance_settings(self):
+        """The load-balancing configuration, one global object named `settings`.
+
+        Read from the 负载均衡 page: `usr_threshold` clients per radio,
+        `rssi_threshold` in dBm, `dif_threshold` as the client-count difference
+        that triggers a move, `max_fail_num` and `mode` (`session`).
+        """
+        rows = self.call({'method': 'get', 'apmng_balance': {'name': BALANCE_NAME}})
+        settings = rows.get('apmng_balance', {}).get(BALANCE_NAME)
+        if settings is None:
+            raise AcApiError('no %s in the answer' % BALANCE_NAME,
+                             rows.get('error_code'))
+        return settings
+
+    def wireless_network_mode(self):
+        """The 无线网络模式 object: configured mode, effective mode, and timings.
+
+        `wireless_network_mode` is what the page is set to (0 智能, 1 高性能)
+        while `cur_wireless_network_mode` is what is in force right now; the
+        roaming block follows the effective one.
+        """
+        rows = self.call({'method': 'get', 'apmng_roam': {'name': MODE_NAME}})
+        settings = rows.get('apmng_roam', {}).get(MODE_NAME)
+        if settings is None:
+            raise AcApiError('no %s in the answer' % MODE_NAME,
+                             rows.get('error_code'))
+        return settings
 
     def roam_settings(self):
         """The roaming configuration, as `apmng_roam` / `name: roam` returns it.

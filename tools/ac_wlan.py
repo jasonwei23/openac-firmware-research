@@ -8,6 +8,7 @@
     python tools/ac_wlan.py --host 192.168.99.253 --password ... clients
     python tools/ac_wlan.py --host 192.168.99.253 --password ... roam
     python tools/ac_wlan.py --host 192.168.99.253 --password ... roam --set 11k_switch=off
+    python tools/ac_wlan.py --host 192.168.99.253 --password ... balance
 
 The password is taken from --password, then $AC_PASSWORD, then a prompt, so it
 never has to sit in a shell history.
@@ -32,7 +33,7 @@ def describe(fields):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('action', choices=('list', 'add', 'delete', 'aps', 'clients', 'roam'))
+    parser.add_argument('action', choices=('list', 'add', 'delete', 'aps', 'clients', 'roam', 'balance'))
     parser.add_argument('values', nargs='*', help='SSID for add, serv_ids for delete')
     parser.add_argument('--host', default=os.environ.get('AC_HOST', '192.168.99.253'))
     parser.add_argument('--user', default='admin')
@@ -69,6 +70,17 @@ def main(argv=None):
             print('%-17s %-15s %-16s %-6s %s' % (
                 client['mac'], client['ip'] or '-', client['ssid'] or '-',
                 client['ap_name'] or '-', radios))
+        return 0
+
+    if args.action == 'balance':
+        for key, value in sorted(api.balance_settings().items()):
+            if key.startswith('.'):
+                continue
+            print('%-24s %s' % (key, value))
+        mode = api.wireless_network_mode()
+        print('%-24s %s (effective %s)' % ('wireless_network_mode',
+                                           mode.get('wireless_network_mode'),
+                                           mode.get('cur_wireless_network_mode')))
         return 0
 
     if args.action == 'roam':

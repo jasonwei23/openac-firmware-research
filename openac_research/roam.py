@@ -29,10 +29,10 @@ in it has a home:
 | 14 | `14` | rate trigger, Mbps | `5g_rate_trigger_threshold` (20) |
 | 15 | `00` | | constant |
 | 16 | `0a` | low-rate floor, Mbps | `5g_low_rate_threshold` (10) |
-| 17 | `01` | | constant |
+| 17 | `01` | attempts allowed in high-performance mode | `high_performance_roam_cnt` (1) |
 | 18 | `08` | hysteresis in dB | `roaming_dif` (8) |
 | 19 | `02` | minutes a steered client is left alone | `blacklist_restrict_time` (2) |
-| 20 | `02` | | constant |
+| 20 | `02` | attempts allowed otherwise | `default_roam_cnt` (2) |
 | 21-35 | `00` | | unused |
 
 Two readings are worth stating because they are not guesses. The trigger byte
@@ -52,11 +52,7 @@ from . import radio
 PRIVATE_ROAMING_CONTROL = 87
 
 _BLOCK_MARKER = 0x01
-_RECORD_TAIL = 0x01
 
-# The captures all carry these bytes unchanged; no AC field has been found for
-# them, so they are reproduced as they are.
-_TAIL_CONSTANT = 0x02
 _PADDING = 15
 
 
@@ -86,6 +82,7 @@ def roaming_control(*, band2_trigger=-65, band5_trigger=-65, band2_low_rssi=-80,
                     band5_low_rssi=-85, band2_rate_trigger=20,
                     band5_rate_trigger=20, band2_low_rate=10, band5_low_rate=10,
                     eleven_k=True, eleven_v=True, eleven_r=True,
+                    roam_count=1, default_roam_count=2,
                     roaming_difference=8, blacklist_time=2):
     """One element 37 / private 87 carrying the roaming settings of both radios.
 
@@ -100,22 +97,25 @@ def roaming_control(*, band2_trigger=-65, band5_trigger=-65, band2_low_rssi=-80,
                            band2_low_rate)
     payload += _band_block(band5_trigger, band5_low_rssi, band5_rate_trigger,
                            band5_low_rate)
-    payload += bytes([_RECORD_TAIL,
+    payload += bytes([_byte(roam_count, 'roam count'),
                       _byte(roaming_difference, 'roaming difference'),
                       _byte(blacklist_time, 'blacklist time'),
-                      _TAIL_CONSTANT])
+                      _byte(default_roam_count, 'default roam count')])
     payload += bytes(_PADDING)
     return radio.vendor_element(PRIVATE_ROAMING_CONTROL, payload)
 
 
-def from_settings(settings):
+def from_settings(settings, *, mode=None):
     """Keywords for `roaming_control()` from an `apmng_roam` / `roam` object.
 
     In "高性能" mode (`wireless_network_mode` 1) the AC uses
     `rssi_trigger_threshold_high_performance` for both bands, which is the value
     its page shows as 触发漫游RSSI阈值; otherwise each band keeps its own.
     """
-    high_performance = str(settings.get('wireless_network_mode', '1')) == '1'
+    if mode is None:
+        mode = settings.get('cur_wireless_network_mode',
+                            settings.get('real_wireless_network_mode', '1'))
+    high_performance = str(mode) == '1'
     if high_performance:
         band2_trigger = band5_trigger = int(
             settings.get('rssi_trigger_threshold_high_performance', -65))
@@ -134,5 +134,7 @@ def from_settings(settings):
         eleven_k=settings.get('11k_switch') == 'on',
         eleven_v=settings.get('11v_switch') == 'on',
         eleven_r=settings.get('11r_switch') == 'on',
+        roam_count=int(settings.get('high_performance_roam_cnt', 1)),
+        default_roam_count=int(settings.get('default_roam_cnt', 2)),
         roaming_difference=int(settings.get('roaming_dif', 8)),
         blacklist_time=int(settings.get('blacklist_restrict_time', 2)))

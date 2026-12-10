@@ -220,6 +220,26 @@ class ShapeTests(unittest.TestCase):
             AcApi(transport=Transport(logged_in([{}])),
                   password='secret').set_roam_settings(stats_interval='5')
 
+    def test_balance_and_network_mode_read_the_objects_the_page_reads(self):
+        transport = Transport(logged_in([
+            {'apmng_balance': {'settings': {
+                'usr_threshold': '20', 'rssi_threshold': '-75',
+                'dif_threshold': '4', 'max_fail_num': '3',
+                'mode': 'session', 'enable': 'off'}}},
+            {'apmng_roam': {'wireless_network_mode': {
+                'wireless_network_mode': '0', 'cur_wireless_network_mode': '1',
+                'high_performance_roam_cnt': '1', 'default_roam_cnt': '2'}}}]))
+        api = AcApi(transport=transport, password='secret')
+        balance = api.balance_settings()
+        self.assertEqual((balance['usr_threshold'], balance['mode']), ('20', 'session'))
+        mode = api.wireless_network_mode()
+        self.assertEqual((mode['wireless_network_mode'],
+                          mode['cur_wireless_network_mode']), ('0', '1'))
+        self.assertEqual(transport.posted[2][1],
+                         {'method': 'get', 'apmng_balance': {'name': 'settings'}})
+        self.assertEqual(transport.posted[3][1],
+                         {'method': 'get', 'apmng_roam': {'name': 'wireless_network_mode'}})
+
     def test_delete_sends_one_filter_entry_per_id(self):
         transport = Transport(logged_in([{'error_code': 0}]))
         api = AcApi(transport=transport, password='secret')

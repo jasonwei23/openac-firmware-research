@@ -448,7 +448,18 @@ something when a client is actually steered, which arrives as private 89
 
 ## Load balancing and band steering
 
-`apmng_balance` and `apmng_band_navigation` answer `{"name": ...}` reads with an
-empty list, and their pages (`ac_balance`) exist in the navigation tree. Nothing
-has been captured from either; they need the same treatment, starting from the
-page's own request.
+`apmng_balance` is a global object read as `{"name": "settings"}` and it is on
+this AC, disabled but configured: `usr_threshold` 20 clients per radio,
+`rssi_threshold` -75 dBm, `dif_threshold` 4, `max_fail_num` 3, `mode` `session`.
+The 无线网络模式 page reads `{"name": "wireless_network_mode"}` from the same
+`apmng_roam` namespace, and its `cur_wireless_network_mode` (1, 高性能) is what
+selects the -65 dBm roaming trigger in the private 87 block, not the per-band
+`2g_rssi_trigger_threshold`.
+
+What is **not** known is what either feature sends to an AP. `enable` is off, so
+capturing the load-balancing action means turning it on and pushing a client
+across `usr_threshold` — and `apmng_band_navigation` answers empty, so its
+request shape has only been read from the page's string table.
+
+`tools/ac_wlan.py balance` prints the load-balancing settings and the effective
+network mode.

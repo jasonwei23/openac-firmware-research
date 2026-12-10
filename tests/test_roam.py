@@ -23,6 +23,9 @@ LIVE_SETTINGS = {
     '2g_rate_trigger_threshold': '20', '5g_rate_trigger_threshold': '20',
     '2g_low_rate_threshold': '10', '5g_low_rate_threshold': '10',
     'roaming_dif': '8', 'blacklist_restrict_time': '2',
+    # From the ?????? page: configured ????, currently ???.
+    'wireless_network_mode': '0', 'cur_wireless_network_mode': '1',
+    'high_performance_roam_cnt': '1', 'default_roam_cnt': '2',
 }
 
 
@@ -38,14 +41,14 @@ class FramingTests(unittest.TestCase):
         element = roam.roaming_control(**roam.from_settings(LIVE_SETTINGS))
         self.assertEqual(decode_element(element).payload.hex(), RECORDED_PAYLOAD)
 
-    def test_the_high_performance_trigger_wins_over_the_per_band_ones(self):
-        settings = dict(LIVE_SETTINGS, wireless_network_mode='1')
+    def test_the_effective_mode_picks_the_trigger(self):
+        # Configured ???? but currently ???: the high-performance trigger.
         payload = decode_element(
-            roam.roaming_control(**roam.from_settings(settings))).payload
+            roam.roaming_control(**roam.from_settings(LIVE_SETTINGS))).payload
         self.assertEqual((payload[4], payload[11]), (0xbf, 0xbf))
-        settings['wireless_network_mode'] = '0'
-        payload = decode_element(
-            roam.roaming_control(**roam.from_settings(settings))).payload
+        # Same settings, not in high-performance mode any more.
+        payload = decode_element(roam.roaming_control(
+            **roam.from_settings(LIVE_SETTINGS, mode='0'))).payload
         self.assertEqual((payload[4], payload[11]), (0xb5, 0xb0))
 
     def test_each_field_moves_its_own_byte(self):
@@ -58,6 +61,11 @@ class FramingTests(unittest.TestCase):
         self.assertEqual(payload[13], 0xa6)
         self.assertEqual(payload[9], 6)
         self.assertEqual((payload[18], payload[19]), (4, 5))
+
+    def test_the_two_attempt_counts_have_their_own_bytes(self):
+        payload = decode_element(roam.roaming_control(
+            roam_count=3, default_roam_count=5)).payload
+        self.assertEqual((payload[17], payload[20]), (3, 5))
 
     def test_bad_values_are_rejected(self):
         with self.assertRaises(ValueError):
