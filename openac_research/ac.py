@@ -129,6 +129,12 @@ def main(argv=None):
                         help='authType byte; AC100 UI: 1 WPA, 2 WPA2, 3 auto (default 3)')
     parser.add_argument('--enc-alg', type=int, default=2,
                         help='encAlg byte; AC100 UI: 0 auto, 1 TKIP, 2 AES (default 2)')
+    parser.add_argument('--system-push', action='store_true',
+                        help='push the system configuration a real AC sends before the '
+                             'radio block (27 vendor payloads)')
+    parser.add_argument('--ac-mac', metavar='MAC',
+                        help='MAC written into the ac_info element of a recorded Join '
+                             'Response, so the AP sees this AC and not the vendor one')
     parser.add_argument('--roam', action='store_true',
                         help='push the roaming control block (private 87) once the AP is '
                              'in Run, using the thresholds of a live AC100')
@@ -141,6 +147,10 @@ def main(argv=None):
                              'fields are rssi_restrict:rssi_kick, for weak-signal kick')
     args = parser.parse_args(argv)
 
+    ac_mac = args.ac_mac
+    system_config = None
+    if args.system_push:
+        system_config = {}
     roam_control = None
     if args.roam:
         roam_control = {}
@@ -228,6 +238,7 @@ def main(argv=None):
                             status_template=status_template,
                             wlan_encoding=args.wlan_encoding,
                             radio_config=radio_config, roam_control=roam_control,
+                            system_config=system_config, ac_mac=ac_mac,
                             private_key=private_key, certificate=certificate)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)

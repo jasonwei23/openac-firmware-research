@@ -17,7 +17,7 @@ Scope, stated plainly:
     against a real AP: nothing here knows yet what the AP accepts after Join.
 """
 from . import (capwap, clients, crypto, dtls, elements as element_types, radio,
-               roam, vendor_codec)
+               roam, system_push, vendor_codec)
 from .vendor_codec import (ELEMENT_TYPE as VENDOR_ELEMENT_TYPE, OBSERVED_VENDOR_FIELD,
                           VendorElement, encode_element as encode_vendor)
 from .wlan import encode_add_wlan, encode_radio, encode_security, encode_wlan_list
@@ -216,7 +216,8 @@ class Controller:
                  vendor_type=0, allow_plaintext_control=False, wlan_config=None,
                  discovery_template=None, private_key=None, certificate=None,
                  config_template=None, join_template=None, status_template=None,
-                 wlan_encoding='vendor', radio_config=None, roam_control=None):
+                 wlan_encoding='vendor', radio_config=None, roam_control=None,
+                 system_config=None, ac_mac=None):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
@@ -240,6 +241,11 @@ class Controller:
         self.radio_config = list(radio_config or [])
         self.roam_control = roam_control
         self._roam_sent = set()
+        self.system_config = system_config
+        self._system_queue = {}
+        self.ac_mac = ac_mac
+        if ac_mac and join_template is not None and not config_template:
+            self.join_template = system_push.patch_join_response(join_template, ac_mac)
         self.clients = clients.ClientTable()
 
     def dtls_session(self, peer):
@@ -413,6 +419,25 @@ class Controller:
             except ValueError:
                 continue
 
+    def system_update(self, peer):
+        """The system configuration the vendor sends before the radio block.
+
+        One element per Configuration Update Request, in the order the vendor
+        uses, so the AP paces the sequence with its own responses.
+        """
+        if self.system_config is None:
+            return None
+        if self.peer(peer)['state'] != STATE_RUN:
+            return None
+        queue = self._system_queue.get(peer)
+        if queue is None:
+            queue = self._system_queue[peer] = system_push.system_elements(
+                **self.system_config)
+            queue.reverse()
+        if not queue:
+            return None
+        return self.configuration_update([queue.pop()])
+
     def radio_update(self, peer):
         """Per-radio configuration, one message per radio, after the peer is in Run.
 
@@ -424,6 +449,9 @@ class Controller:
         if not self.radio_config:
             return None
         if self.peer(peer)['state'] != STATE_RUN:
+            return None
+        if self._system_queue.get(peer):
+            # The vendor sends the system configuration before the radios.
             return None
         queue = self._radio_queue.setdefault(peer, list(self.radio_config))
         if not queue:
@@ -456,9 +484,10 @@ class Controller:
         """
         if self.peer(peer)['state'] != STATE_RUN:
             return None
-        if self._radio_queue.get(peer):
+        if self._radio_queue.get(peer) or self._system_queue.get(peer):
             # The per-radio block has to land first or the AP acknowledges the
-            # WLAN and never brings the BSS up.
+            # WLAN and never brings the BSS up, and the vendor sends the system
+            # configuration before either.
             return None
         if self.config_template:
             queue = self._template_queue.setdefault(peer, list(self.config_template))

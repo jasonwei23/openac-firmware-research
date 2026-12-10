@@ -88,9 +88,14 @@ def _signed_byte(value, name):
     return value & 0xff
 
 
-def vendor_element(private_type, payload):
-    """One element 37 with the zero vendor field the radio block uses."""
-    return encode_vendor(VendorElement(vendor_field=0, vendor_type=0,
+def vendor_element(private_type, payload, vendor_type=0):
+    """One element 37 with the zero vendor field these messages use.
+
+    `vendor_type` is zero for the radio and roaming blocks; a handful of the
+    system payloads carry the private type there instead, which the capture
+    shows and this parameter keeps.
+    """
+    return encode_vendor(VendorElement(vendor_field=0, vendor_type=vendor_type,
                                        private_type=private_type,
                                        payload=bytes(payload)))
 

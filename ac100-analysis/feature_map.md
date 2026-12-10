@@ -165,7 +165,7 @@ are honestly **missing**:
 | 固件升级 | `apmng_upgrade` | — | standard CAPWAP image data, unimplemented |
 | 易展 / mesh | `apmng_mesh` | — | vendor-specific |
 | WIPS / 深度检测 | `apmng_sensor` | — | vendor-specific |
-| ARP 防护、DHCP 防护、广播风暴抑制 | `apmng_arpdefend`, `apmng_dhcp_defense`, `apmng_bcast_storm_ctrl` | per-service switches | private element not captured |
+| ARP ???DHCP ????????? | `apmng_arpdefend`, `apmng_dhcp_defense`, `apmng_bcast_storm_ctrl` | **reproduced**: private 70 `storm_control` (enable + rate, built from `apmng_bcast_storm_ctrl`), 71 `dhcp_defend`, 72 `arp_defend`, 97 `dhcpv6_filter`, 98 `nd_filter`, all sent and acknowledged on hardware |
 | 定时重启、LED、日志 | `apmng_set`, `apmng_status` | `led_status`, `online_time` | standard or vendor-only |
 
 ## Method: the vendor AC is the oracle

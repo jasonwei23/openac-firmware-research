@@ -68,7 +68,8 @@ def _handle_dtls(controller, send, data, peer, address):
     session.application_data.clear()
 
     pushes = {}
-    for name, build in (('radio', controller.radio_update),
+    for name, build in (('system', controller.system_update),
+                        ('radio', controller.radio_update),
                         ('roam', controller.roam_update),
                         ('wlan', controller.wlan_update)):
         update = build(peer)
@@ -81,6 +82,7 @@ def _handle_dtls(controller, send, data, peer, address):
     return dict(peer=address, bytes=len(data), event='dtls',
                 dtls_state=session.state, records=len(replies),
                 answered=answered, wlan_pushed=pushes.get('wlan', False),
+                system_pushed=pushes.get('system', False),
                 radio_pushed=pushes.get('radio', False),
                 roam_pushed=pushes.get('roam', False),
                 clients=controller.clients.summary(),

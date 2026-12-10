@@ -104,8 +104,25 @@ symbol table, `ap5100-analysis/ap_protocol_map.csv`):
 | 159 | `telnet_config` | 3 | missing | Telnet |
 | 164 | `mng_mode_button_status` | 4 | missing | 管理模式按钮 |
 
-Three of twenty-nine. That is the honest measure of "the whole AC": **10 % of
-what a real adoption contains.**
+Twenty-four of the twenty-nine are now **reproduced** by
+`openac_research/system_push.py` - every payload above except 87 (built by
+`roam.py` from the AC's settings) and 89/90 (per-client actions that carry a
+client MAC from the capture and must not be replayed). Five of the twenty-four
+are built from a live setting rather than replayed: 70 `storm_control` from
+`apmng_bcast_storm_ctrl`, 157 `set_roam_silence_mode` from
+`high_performance_silence_time`, 5 `client_keep_alive`, 159 `telnet_config`, and
+private 27 `ac_info` (the AC's MAC, patched into the recorded Join Response by
+`--ac-mac`). The rest are the captured bytes, because no AC field has been
+matched to them yet.
+
+Verified on hardware: with `--system-push`, both APs answered **30 of 30**
+Configuration Updates with result code 0, and their client events kept arriving
+throughout - seven clients with live RSSI in the controller's table while it
+stood in for the AC.
+
+That closes the *transport* of these features, not their meaning. The
+configuration behind the payloads we replay is not mapped field by field yet, so
+a setting changed on a real AC would not reach the AP through us.
 
 ## 6. The gaps, in the order they matter
 
@@ -161,7 +178,9 @@ what a real adoption contains.**
 
 ## 8. In one sentence
 
-An AP can be adopted, given a WLAN, tuned, observed and steered; it cannot yet
-be authenticated, meshed, self-optimised, rate-limited, protected, upgraded or
-managed remotely. Of the messages a real adoption carries, this project speaks
-three of twenty-nine.
+An AP can be adopted, given a WLAN, tuned, observed and steered, and it now
+receives the same configuration payloads a vendor AC sends it, in the same
+order, all acknowledged; it cannot yet be authenticated, meshed,
+self-optimised, rate-limited, protected, upgraded or managed remotely. Of the
+twenty-nine payload types a real adoption carries, twenty-four are reproduced
+and three are read.

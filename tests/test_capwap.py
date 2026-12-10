@@ -442,6 +442,22 @@ class ConfigurationUpdateTests(unittest.TestCase):
         self.assertIsNone(controller.radio_update(PEER))
         self.assertIsNotNone(controller.wlan_update(PEER))
 
+    def test_system_push_runs_before_the_radio_block(self):
+        from openac_research import system_push
+        controller = Controller(system_config={},
+                                radio_config=[dict(radio_id=1, channel=6,
+                                                   tx_power_dbm=19, band=1)])
+        self.assertIsNone(controller.system_update(PEER))
+        controller.peer(PEER)['state'] = 'run'
+        first = capwap.decode_control(controller.system_update(PEER))
+        self.assertEqual(len(first['elements']), 1)
+        self.assertIsNone(controller.radio_update(PEER))
+        sent = 1
+        while controller.system_update(PEER) is not None:
+            sent += 1
+        self.assertEqual(sent, len(system_push.PUSH))
+        self.assertIsNotNone(controller.radio_update(PEER))
+
     def test_roam_update_follows_the_radio_block(self):
         controller = Controller(radio_config=[dict(radio_id=1, channel=6,
                                                    tx_power_dbm=19, band=1),

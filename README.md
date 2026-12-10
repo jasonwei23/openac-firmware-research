@@ -90,7 +90,8 @@ and imports still work. Run the commands from the repository root.
 | Control plane | CAPWAP header, control header and message element codecs; AC state machine; Discovery answers and configuration builders |
 | AC web API | login, WLAN service create/read/delete, the AP list, the client list and the roaming settings, in `openac_research/ac_api.py`, driven by `tools/ac_wlan.py` |
 | Radio config | per-radio push (state, channel, power, RSSI thresholds, 11ac/11ax rate elements) in `openac_research/radio.py`, pinned to two captures |
-| Roaming | the 36-byte control block (11k/v/r, per-band trigger, floors, rate thresholds, hysteresis) in `openac_research/roam.py`, pinned to four captures |
+| Roaming | the 36-byte control block (11k/v/r, per-band trigger, kick switches, floors, rate thresholds, hysteresis) in `openac_research/roam.py`, pinned to four captures |
+| System push | the 24 configuration payloads a real adoption carries besides radios and WLANs, in the vendor's order, in `openac_research/system_push.py` |
 | Clients | association, deassociation and address events decoded into a live client table in `openac_research/clients.py` |
 
 Decode one complete element 37 to JSON:
@@ -259,6 +260,17 @@ event log reports a client count and the weakest RSSI as clients join and leave.
 Per-feature status against the vendor AC is in
 [ac100-analysis/feature_map.md](ac100-analysis/feature_map.md).
 
+`--system-push` sends the system configuration a real adoption starts with ?
+twenty-four vendor payloads named by the AP's symbol table, from mesh control to
+the storm/DHCP/ARP defences, LED, Telnet, statistics and the portal
+synchronisation ? one Configuration Update each, in the vendor's order, before
+the radio block. Five of them are built from settings rather than replayed:
+`storm_control` from `apmng_bcast_storm_ctrl`, `set_roam_silence_mode` from
+`high_performance_silence_time`, and the keepalive, Telnet and management
+password. `--ac-mac` rewrites the `ac_info` element inside a recorded Join
+Response so the AP sees this AC's address. Both APs answered 30 of 30 of these
+updates with result code 0 on hardware.
+
 `--roam` pushes the roaming control block (element 37 / private 87) after the
 per-radio configuration: the 11k/v/r switches, both bands' roaming trigger, both
 admission floors, both rate thresholds, the hysteresis and the blacklist time.
@@ -373,8 +385,8 @@ treated as interoperability.
 
 The full backlog, page by page against the AC's own menu, is
 [ac100-analysis/capability_gaps.md](ac100-analysis/capability_gaps.md): of the
-twenty-nine vendor payload types a real adoption carries, this project speaks
-three.
+twenty-nine vendor payload types a real adoption carries, twenty-four are
+reproduced and three are read; what is missing is meaning, not transport.
 
 - Provision a brand-new AP from this controller alone. A WLAN can now be
   created and broadcast (`--ssid` with a valid `--encryption`), several SSIDs
