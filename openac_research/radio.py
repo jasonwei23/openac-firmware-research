@@ -27,8 +27,8 @@ The message is five standard elements followed by four or five vendor elements:
     | --- | --- | --- |
     | 8 | `radio, mode` + 24 bytes | RSSI admission floor and kick threshold |
     | 10 | `radio, 0x0c` + 53 bytes | rate set |
-    | 43 | `radio, 0, 0x0b, 0` | 5 GHz only, meaning not established |
-    | 160 | `radio, 0, 0x17, 0` | meaning not established |
+    | 43 | `radio, 0, 0x0b, 0` | 11ac rate set, sent on 5 GHz only |
+    | 160 | `radio, 0, 0x17, 0` | 11ax rate set |
     | 142 | `radio, 0, 1, 0, 0, 0, 0, band` | band marker `0x0b` / `0x0c` |
 
 The two-byte prefix inside each vendor payload is the part that a naive reading
@@ -54,8 +54,8 @@ ELEMENT_WTP_RADIO_CONFIGURATION = 1046
 
 PRIVATE_CUSTOM_RADIO_PARAM = 8
 PRIVATE_RATE = 10
-PRIVATE_FIVE_GHZ_ONLY = 43
-PRIVATE_UNKNOWN_160 = 160
+PRIVATE_11AC_RATE = 43
+PRIVATE_11AX_RATE = 160
 PRIVATE_FRAME_RATE_CONTROL = 142
 
 # `rf_entry.mode` for the two captured radios: 12 on 2.4 GHz, 13 on 5 GHz.
@@ -63,10 +63,10 @@ MODE_BY_BAND = {1: 12, 2: 13}
 # Last byte of private 142, by band.
 BAND_MARKER = {1: 0x0b, 2: 0x0c}
 # Middle byte of private 43, which the 5 GHz capture carries as 0x0b.
-FIVE_GHZ_ONLY_CONSTANT = 0x0b
+RATE_11AC_CONSTANT = 0x0b
 # Second byte of private 10, 0x0c for both radios in both captures.
 RATE_SET_CONSTANT = 0x0c
-TIMING_CONSTANT = 0x17
+RATE_11AX_CONSTANT = 0x17
 
 # Captured from the vendor AC. Byte 15 of the 24-byte body is the RSSI admission
 # floor, byte 17 the weak-signal kick threshold (both signed), byte 16 is 1.
@@ -184,18 +184,18 @@ def rate_set(radio_id):
                           bytes([radio_id, RATE_SET_CONSTANT]) + RATE_SET)
 
 
-def timing_element(radio_id):
-    """Private 160: one four-byte field whose meaning is not established."""
+def rate_11ax(radio_id):
+    """Private 160, `CWVendorInfo_11ax_rate`: one four-byte 11ax rate field."""
     _uint(radio_id, 0xff, 'radio id')
-    return vendor_element(PRIVATE_UNKNOWN_160,
-                          bytes([radio_id, 0, TIMING_CONSTANT, 0]))
+    return vendor_element(PRIVATE_11AX_RATE,
+                          bytes([radio_id, 0, RATE_11AX_CONSTANT, 0]))
 
 
-def five_ghz_element(radio_id):
-    """Private 43: present on the 5 GHz radio only, meaning not established."""
+def rate_11ac(radio_id):
+    """Private 43, `CWVendorInfo_11ac_rate`: only the 5 GHz radio carries it."""
     _uint(radio_id, 0xff, 'radio id')
-    return vendor_element(PRIVATE_FIVE_GHZ_ONLY,
-                          bytes([radio_id, 0, FIVE_GHZ_ONLY_CONSTANT, 0]))
+    return vendor_element(PRIVATE_11AC_RATE,
+                          bytes([radio_id, 0, RATE_11AC_CONSTANT, 0]))
 
 
 def frame_rate_control(radio_id, band=1):
@@ -275,7 +275,7 @@ def radio_config(radio_id, channel, tx_power_dbm, *, band=1, mode=None,
                                    rssi_kick=rssi_kick),
                 rate_set(radio_id)]
     if band == 2:
-        elements.append(five_ghz_element(radio_id))
-    elements.append(timing_element(radio_id))
+        elements.append(rate_11ac(radio_id))
+    elements.append(rate_11ax(radio_id))
     elements.append(frame_rate_control(radio_id, band))
     return elements

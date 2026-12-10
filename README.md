@@ -28,11 +28,12 @@ vendor conversation are in
 3. [AC100 initial analysis](ac100-analysis/analysis.txt)
 4. [AC100 hardware session: real Discovery, real DTLS, where it stops](ac100-analysis/hardware_interop.md)
 5. [What a full AC has to send: the vendor push mapped element by element](ac100-analysis/control_plane_map.md)
-6. [AC300 element registry and private codecs](ac300-analysis/analysis.md) —
+6. [Every AC page against this project's coverage, and what is still missing](ac100-analysis/capability_gaps.md)
+7. [AC300 element registry and private codecs](ac300-analysis/analysis.md) —
    [221 element types](ac300-analysis/element_map.csv) / [JSON](ac300-analysis/element_map.json)
-7. [94 AP private descriptor objects](ap5100-analysis/ap_protocol_map.csv) / [JSON](ap5100-analysis/ap_protocol_map.json)
-8. [Protocol layouts and open fields](ap5100-analysis/deep/protocol_shapes.json)
-9. [Static constants and dependency checks](ap5100-analysis/deep/static_evidence.json)
+8. [94 AP private descriptor objects](ap5100-analysis/ap_protocol_map.csv) / [JSON](ap5100-analysis/ap_protocol_map.json)
+9. [Protocol layouts and open fields](ap5100-analysis/deep/protocol_shapes.json)
+10. [Static constants and dependency checks](ap5100-analysis/deep/static_evidence.json)
 
 Earlier reports keep the evidence boundary of their stage; prefer
 `ap5100-analysis/deep/` for current conclusions. The third-party AC100 V6
@@ -88,7 +89,7 @@ and imports still work. Run the commands from the repository root.
 | ELF | ARM little-endian / MIPS big-endian ELF32 metadata, direct dependency checks, AP private descriptor analysis |
 | Control plane | CAPWAP header, control header and message element codecs; AC state machine; Discovery answers and configuration builders |
 | AC web API | login, WLAN service create/read/delete, the AP list, the client list and the roaming settings, in `openac_research/ac_api.py`, driven by `tools/ac_wlan.py` |
-| Radio config | per-radio push (state, channel, power, RSSI thresholds, rate set) in `openac_research/radio.py`, pinned to two captures |
+| Radio config | per-radio push (state, channel, power, RSSI thresholds, 11ac/11ax rate elements) in `openac_research/radio.py`, pinned to two captures |
 | Roaming | the 36-byte control block (11k/v/r, per-band trigger, floors, rate thresholds, hysteresis) in `openac_research/roam.py`, pinned to four captures |
 | Clients | association, deassociation and address events decoded into a live client table in `openac_research/clients.py` |
 
@@ -217,7 +218,8 @@ conversation. That is the path that brings a real AP's radios up today.
 
 `--radio radio:channel:power[:rssi_restrict:rssi_kick]` (repeatable) sets the
 per-radio block: radio administrative state, channel, TX power in dBm, the two
-RSSI thresholds, the rate set and the band marker.
+RSSI thresholds and the rate elements the AP's own symbol table calls `CWVendorInfo_rate`,
+`_11ac_rate`, `_11ax_rate` and `_frame_rate_control`.
 
 ```bash
 python -m openac_research.ac --bind-device brac0 \
@@ -368,6 +370,11 @@ Discovery is observed; missing input, a crash or one-way traffic is never
 treated as interoperability.
 
 ## Next steps
+
+The full backlog, page by page against the AC's own menu, is
+[ac100-analysis/capability_gaps.md](ac100-analysis/capability_gaps.md): of the
+twenty-nine vendor payload types a real adoption carries, this project speaks
+three.
 
 - Provision a brand-new AP from this controller alone. A WLAN can now be
   created and broadcast (`--ssid` with a valid `--encryption`), several SSIDs

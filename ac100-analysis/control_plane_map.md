@@ -137,7 +137,7 @@ messages and every radio one:
 | --- | --- | --- |
 | WLAN add | `0x0033DD01` | element 1024 (radio, wlan, capability `0x8000`, flags `00 00 00 01 01`, SSID) + element 37 private 99 (security) |
 | WLAN extension | type 7 | element 37 **private 192**, 13 bytes: `radio_id`, `00 00 00 08`, then `01 00 00 00 03 02 01 00` |
-| Radio config | type 7 | element 31, standard 1028 / 1030 / 1041 / 1046, plus private 8 (26 B), private 10 (55 B), private 43 or 160, private 142 (8 B) |
+| Radio config | type 7 | element 31, standard 1028 / 1030 / 1041 / 1046, plus private 8 `custom_radio_param` (26 B), 10 `rate` (55 B), 43 `11ac_rate` or 160 `11ax_rate`, 142 `frame_rate_control` (8 B) |
 
 Private 192 is the "config extension" the repository had listed as opaque: the
 measured payload is `radio_id + uint32 length + 8 bytes`, and the eight bytes

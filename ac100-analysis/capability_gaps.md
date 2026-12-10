@@ -1,0 +1,167 @@
+# What the AC does, and what this project still does not
+
+The list on the left is the AC's own navigation tree, read from
+`/web-static/localResult.js` (`menu.advance_menu`). The status on the right is
+taken from this repository: a capability is only marked **reproduced** when this
+project emits the same bytes the vendor AC emits and that has been checked on
+hardware.
+
+Legend
+
+| mark | meaning |
+| --- | --- |
+| **reproduced** | we generate the same bytes, verified on a real AP |
+| **decoded** | we parse it, we do not send it |
+| **readable** | reachable through the AC's own JSON API, read only |
+| **missing** | nothing |
+
+Twelve top-level menus, eighty-eight configurable pages. About forty-five of
+them are wireless; the rest are the AC as a box (interfaces, routes, logging).
+
+## 1. The inventory
+
+| Menu | Root menu name | Pages | Wireless |
+| --- | --- | --- | --- |
+| 系统状态 | `sys-status` | 运行状态, 客户端状态, AP状态, 认证状态, 无感知认证用户 | yes |
+| 网络设置 | `network-setting` | 接口设置, 流量统计, 静态路由 ×3, DHCP ×4, 客户端列表 ×2, SLAAC, 静态地址 ×2, VLAN 设置, 端口设置, 端口统计/监控/限速/参数/状态, DNS 代理 | no |
+| AP管理 | `ap-manage` | AP管理, AP升级, 负载均衡, 智能漫游, 无线网络模式, 组播侦听/查询/组播IP | yes |
+| 无线终端管理 | `wireless_terminal_mngr` | 无线终端管理, 终端识别 | yes |
+| 射频管理 | `ac_rdmngr` | 射频管理, 射频调优, 速率设置, 频谱导航 | yes |
+| 无线服务 | `apmng_wserv` | 无线服务, VLAN池 | yes |
+| 无线安全 | `apmng_netmt` | 安全检测, 检测测试, 深度检测, 无线安全防护 | yes |
+| 易展设备 | `apmng_mesh` | 易展设备列表, 易展升级, 拓扑, 易展无线终端 | yes |
+| 认证管理 | `portal` | 认证模板, 多Portal, 云Portal, 远程Portal, CMCC, 免认证策略, Portal 参数, 802.1X, MAC 认证, 用户管理, 认证服务器, RADIUS, LDAP, 黑白名单 ×2 | yes |
+| 安全管理 | `ac-security` | 广播风暴抑制, DHCP 防护 ×2, ARP 防护 ×2 | yes |
+| 云管理 | `cloud_mngr` | 全局配置, UCL 认证 | partly |
+| 系统工具 | `sys-tools` | 账号 ×3, 恢复出厂, 备份恢复, 重启, 升级, 系统管理, 诊断 ×2, Telnet, AP 抓包, 时间设置, 日志 ×4 | no |
+
+## 2. What is reproduced
+
+| Capability | Air format | Evidence |
+| --- | --- | --- |
+| WLAN service: SSID, security, VLAN, broadcast | element 1024 + vendor 37 / private 99 (26-byte security record) | a real AP broadcast a new SSID |
+| Radio configuration: state, channel, bandwidth, power | elements 31, 1028, 1030, 1041, 1046 and 37 / private 8, 10, 43, 160, 142 | a real AP moved 6→11 and 52→149 dBm 27→17 |
+| Roaming configuration: 11k/v/r, per-band trigger, kick switches, floors, rate thresholds, hysteresis, blacklist | 37 / private 87 (36 bytes) | two captures, every byte confirmed by a differential test |
+| Adopting an AP end to end | Discovery, Join, Configuration Status, Change State, Echo, Event, Reset, DTLS 1.0 with the vendor identity | two real APs join, reach Run and serve traffic |
+
+One dependency is part of the format: the per-radio block only takes effect when
+it is sent where the vendor sends it, inside the recorded configuration
+sequence. On its own an AP answers `result=0` and changes nothing.
+
+## 3. What is decoded
+
+| Capability | Air format |
+| --- | --- |
+| Client appearance, departure and address | private 2 `sta_asso_req_info` (MAC + RSSI, two shapes), 3, 77 |
+| A client actually roaming | private 89 `roaming_result` (band, AP that lost it, AP that gained it, client MAC, target radio) and 90 `sta_deauth_implicitly_res_info` |
+| The AP's radio state and statistics | private 37 `wireless_res_info`, 45 `_ex` |
+| WLAN list, config version, clock | private 30, 32, 65, 141 |
+
+## 4. What is only readable
+
+| Capability | Call |
+| --- | --- |
+| Load balancing | `apmng_balance {"name":"settings"}` — 20 clients per radio, -75 dBm, difference 4, session mode, currently `enable: off` |
+| Wireless network mode | `apmng_roam {"name":"wireless_network_mode"}` — set to 智能, running 高性能 |
+| APs, radios, per-radio client counts, channel load | `apmng_status ap_list` |
+| Clients with brand, OS, VLAN, per-band RSSI and rate | `apmng_client client_list` |
+| All 56 radio fields (`mode`, `short_gi`, `supp_11ax`, `twt`, `ofdma`, ...) | `apmng_rf rf_entry` |
+| All WLAN service fields | `apmng_wserv wlan_serv` |
+
+## 5. What an adoption really contains
+
+The point of this section is the size of the gap. A capture of the vendor AC
+adopting one AP carries these vendor payload types (names from the AP's own
+symbol table, `ap5100-analysis/ap_protocol_map.csv`):
+
+| private | symbol | bytes | here | belongs to |
+| --- | --- | --- | --- | --- |
+| 87 | `roaming_control` | 36 | **reproduced** | 智能漫游 |
+| 89 | `roaming_result` | 55 | decoded | 漫游结果 |
+| 90 | `sta_deauth_implicitly_res_info` | 8 | decoded | 隐式去认证 |
+| 42 | `portal_syn_info` | 70 / 962 / **1034** | missing | 服务与 Portal 同步（最大的一块） |
+| 4 | `sta_asso_res_info` | 18 | missing | 关联应答 |
+| 5 | `client_keep_alive` | 8 | missing | 客户端保活 |
+| 27 | `ac_info` | 6 | missing | AC 信息 |
+| 29 | `tunnel_mode` | 4 | missing | 隧道模式 |
+| 38 | `sw_info` | 8 | missing | 软件信息 |
+| 56 / 57 / 111 | `led_status` / `led_op` / `led_mode_control` | 4 / 4 / 4 | missing | LED |
+| 58 | `tps_info` | 4 | missing | 供电信息 |
+| 60 | `offline_self_mngr` | 24 | missing | 离线自治 |
+| 61 | `usr_password` | 128 | missing | AP 管理口令 |
+| 70 | `storm_control` | 5 | missing | 广播风暴抑制 |
+| 71 | `dhcp_defend` | 6 | missing | DHCP 防护 |
+| 72 | `arp_defend` | 6 | missing | ARP 防护 |
+| 73 | `pmk_request` | 101 | missing | 802.11r PMK 缓存 |
+| 85 | `statistics_control` | 9 | missing | 统计开关 |
+| 97 / 98 | `dhcpv6_filter` / `nd_filter` | 6 / 6 | missing | IPv6 防护 |
+| 102 | `working_channel_list` | 24 | missing | 射频调优候选信道 |
+| 118 | `mesh_control` | 7 / 8 / 161 | missing | 易展 |
+| 131 | `tdcp_config` | 90 | missing | 云/维管通道 |
+| 133 | `cfg_check_rslt` | 1 | missing | 配置校验结果 |
+| 143 | `sub_capability_control` | 32 | missing | 能力子项 |
+| 157 | `set_roam_silence_mode` | 3 | missing | 漫游静默 |
+| 159 | `telnet_config` | 3 | missing | Telnet |
+| 164 | `mng_mode_button_status` | 4 | missing | 管理模式按钮 |
+
+Three of twenty-nine. That is the honest measure of "the whole AC": **10 % of
+what a real adoption contains.**
+
+## 6. The gaps, in the order they matter
+
+1. **Authentication — nothing at all.** Portal (five templates, free-access
+   policy, parameters), 802.1X, MAC authentication, user management, RADIUS,
+   LDAP, black and white lists, 无感知认证. Air: private 1 `sta_auth_req_info`,
+   19 `_res`, 40/41/42 `portal_*`, 73 `pmk_request`. Without this an AP we adopt
+   can serve an open or PSK network and nothing else.
+2. **易展 / Mesh.** Air: 117, 118, 150, 170–179. Four pages. Our APs run as
+   ordinary standalone APs only.
+3. **射频调优 (RRM).** Air: 92 `rrm_ndp_params`, 93 `rrm_neigh_list`, 102
+   `working_channel_list`, 6 `channel_operation`, 34 `channel`, 155
+   `channel_scan_start`. We read the parameters (`rf_check_circle` 8,
+   `rf_chnl_occup_threshold`, `rf_chnl_tolerance`) and make no decisions.
+4. **频谱导航 and 速率设置.** The rate elements (10, 43, 160, 142) are
+   reproduced only as the two constants that correspond to `mode` 12 and 13;
+   they cannot be changed yet. Private 69 `rate_limit` has not been captured and
+   band navigation answers empty for every name tried.
+5. **Security defence (70, 71, 72, 97, 98, 100).** Every adoption carries these;
+   we send none of them. An AP keeps its defaults, which happen to match this
+   AC's defaults — so the gap is invisible until someone changes one.
+6. **无线安全 / WIPS / 深度检测.** Four pages, no protocol evidence at all, not
+   even a named private type.
+7. **AP management.** Grouping, authorisation, whitelist (`apmng_set`);
+   **AP 升级** (CAPWAP image data, standard and unimplemented); **AP 抓包**
+   (remote capture); LED (56/57/111/164); Telnet (159).
+8. **组播**: IGMP snooping, query, multicast-to-unicast. Nothing.
+9. **VLAN 池 and VLAN binding.** The WLAN `vlan` field is writable, but the
+   pool semantics are unknown; the 962- and 1034-byte private 42 payloads are the
+   most likely carrier.
+10. **Client detail.** Private 82 (per-client statistics, 38-byte stride) is
+    structurally located but not parsed; private 4 `sta_asso_res_info` has been
+    seen and not decoded; the brand and OS columns come from the AC and their AP
+    source is unknown.
+11. **The AC as a box.** Interfaces, routes, DHCP, VLANs, ports, DNS (20 pages);
+    backup, factory reset, scheduled reboot, logging, audit, reports, diagnosis
+    (17 pages). These are device features, not CAPWAP: a replacement needs an
+    equivalent implementation rather than a protocol copy.
+
+## 7. Where to dig next
+
+1. **Private 42 `portal_syn_info`.** One instance is 1034 bytes. It is the
+   largest payload in an adoption and the most likely carrier of the service
+   table, the VLAN pool and the portal bindings — decoding it opens several
+   pages at once.
+2. **Configure load balancing and one authentication method on the vendor AC and
+   diff a capture.** Every other gap in this list is blocked on the same thing:
+   the vendor only sends a feature's bytes when that feature is not at its
+   default, so each one needs to be switched on first.
+3. **Band navigation and RRM pages refuse `{"name": ...}` reads.** Their request
+   shapes have to be recorded from the page itself, the way 智能漫游 and
+   `apmng_client` were, rather than guessed.
+
+## 8. In one sentence
+
+An AP can be adopted, given a WLAN, tuned, observed and steered; it cannot yet
+be authenticated, meshed, self-optimised, rate-limited, protected, upgraded or
+managed remotely. Of the messages a real adoption carries, this project speaks
+three of twenty-nine.

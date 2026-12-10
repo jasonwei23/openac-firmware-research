@@ -45,7 +45,7 @@ in place a real AP broadcast the vendor's two SSIDs plus our own
 | | |
 | --- | --- |
 | AC config | `apmng_rf` / `rf_entry`, one row per AP radio (`rf_id` 1/2 here, 17/18 on the second AP) |
-| Air | Configuration Update: elements 31, 1028, 1030, 1041, 1046, then four or five vendor elements wrapped in element 37 with a **zero** vendor field and a **zero** vendor type: private 8, 10, 43 (5 GHz only), 160, 142 |
+| Air | Configuration Update: elements 31, 1028, 1030, 1041, 1046, then four or five vendor elements wrapped in element 37 with a **zero** vendor field and a **zero** vendor type: private 8 `custom_radio_param`, 10 `rate`, 43 `11ac_rate` (5 GHz only), 160 `11ax_rate`, 142 `frame_rate_control` |
 | Status | **reproduced**, and verified on a live radio |
 
 Captured values and what our encoder produces, byte for byte:
