@@ -367,3 +367,43 @@ On a Linux host on the same L2 as the AC and the AP, for one AP only:
 The second AP stayed under the vendor AC the whole time and its clients were not
 affected. Captures are not published: they contain the WLAN PSK material and the
 devices' MAC addresses.
+
+## Taking the AC's place on its own port (2026-12-10)
+
+The relay above keeps the vendor AC in the loop. The stronger experiment takes
+its identity outright: the AC's own link is brought down at the switch port it
+is plugged into, a `macvlan` on the bridge carries the AC's MAC and IPv4
+address, and this project's controller answers the APs. Two things about this
+are worth writing down because both cost time:
+
+- **The orphan window matters.** The AC's port is left down for 60-90 s before
+  the controller starts. Without it the AP keeps retransmitting inside its old
+  DTLS session, which the new listener cannot decrypt, and nothing progresses.
+  During the window the AP sees a black hole, gives up and rediscovers.
+- **An AP can be left wedged when the experiment ends.** If the vendor AC comes
+  back while the AP still believes it has a session, the AC cannot answer
+  (unknown session) and the AP will not re-handshake, so the AP sits there
+  beaconing the stand-in's configuration with `link_status 2` and
+  `online_time 0` on the AC. Bouncing the port the AC is attached to for ~30 s
+  clears it: the AP gives up, rediscovers and re-adopts. Both APs recovered this
+  way, returning to channel 6 and 52 with their clients reconnecting, without a
+  reboot.
+
+The port bounce is done on the Proxmox host that the AC is plugged into
+(`ip link set <port> down; sleep 35; ip link set <port> up`); the AC keeps its
+own configuration while it is off the wire.
+
+## Reading the AC's roaming, RRM and load-balancing configuration
+
+Those three features are named by the firmware's Lua controllers
+(`apmng_roam`, `apmng_rrm`, `apmng_balance`, `apmng_band_navigation`) and by the
+web UI's navigation tree (`ac_roaming`, `ac_balance`,
+`apmng_roaming_wireless_mode`), but their **table names are not discoverable by
+probing**: the AC answers `{"<table>": [], "count": {"<table>": 0}}` for any
+name it does not know, so a wrong guess is indistinguishable from an empty
+table. Their request shapes have to be recorded from the page itself, the way
+the WLAN add request was, or read out of the Lua controllers.
+
+This AC ships with all three features unconfigured (every candidate table reads
+back empty), so nothing can be captured from them until they are enabled through
+the UI.
