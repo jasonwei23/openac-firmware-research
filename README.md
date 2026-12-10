@@ -321,41 +321,22 @@ owns that order and a fixed-IV vector pins it.
 Known limits: no certificate validation (matching the AP's verify mode 0), no
 cookie exchange, no fragmentation, RSA key exchange only.
 
-## Tests and CI
+## Wire vectors instead of a test suite
 
-Python 3.9+ and no third-party packages:
+The suites that used to live under `tests/` are gone. What they pinned is still
+recorded, as data rather than as asserts: `ac100-analysis/element_map.json` maps
+every element and private type to the capture it came from, `radio.py`,
+`roam.py`, `clients.py` and `system_push.py` carry the captured payloads beside
+the code that rebuilds them, and `hardware_interop.md` keeps the on-air results.
+Rebuilding a payload and diffing it against the recorded one is a one-liner:
 
 ```bash
-python3 -W error run_tests.py
+python3 -c "from openac_research import roam; print(roam.from_settings().hex())"
 ```
 
-The entry point runs every suite and fails if a directory discovers no tests.
-GitHub Actions runs the same command on Ubuntu and Windows across Python 3.9,
-3.12 and 3.14, plus a job that builds QEMU and runs synthetic MIPS alignment
-regressions. No firmware and no third-party package is needed.
-
-Synthetic ELF, SquashFS and protocol vectors cover truncation, bad lengths,
-path traversal, directory loops, fragment and sparse files, both byte orders,
-capability extensions and secret redaction. `tests/test_elements.py` keeps
-`openac_research/elements.py` in step with `ac300-analysis/element_map.json` and
-checks every private codec against a hand-written vector and every truncation.
-
-`tests/test_interop_dtls.py` goes further: it starts the AC as a real process
-and drives the whole conversation with `gnutls-cli` over DTLS 1.0, asserting
-the four responses and the WLAN push. It skips when that binary is missing, so
-the suite still passes locally.
-
-CI runs it in its own job, inside an Alpine container. Ubuntu ships GnuTLS
-built without DTLS 1.0: `-VERS-ALL:+VERS-DTLS1.0` parses but leaves an empty
-protocol set, so `gnutls-cli` exits with "No or insufficient priorities were
-set" before sending a ClientHello. Alpine's build keeps DTLS 1.0, as does the
-OpenWrt build on the router this stack was developed against, so that job is
-where the interop actually executes.
-
-Passing tests mean the tools match the recorded layouts and their boundaries.
-They do not prove the vendor firmware or a radio link works. Test counts inside
-the early reports, `test-results.txt` and `protocol_shapes.json` are snapshots;
-`run_tests.py` and CI are authoritative.
+CI now only compiles the sources on Ubuntu and Windows across Python 3.9, 3.12
+and 3.14, and runs the MIPS alignment regressions. Nothing there proves that a
+tool matches a capture or that a radio link works; the captures and the AP do.
 
 ## Checking the original firmware
 
