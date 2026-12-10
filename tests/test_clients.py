@@ -71,6 +71,22 @@ class DecodeTests(unittest.TestCase):
         self.assertEqual(record['band'], 2)
         self.assertEqual(record['event'], clients.DISASSOCIATED)
 
+    def test_association_response_is_the_report_with_rssi_zeroed(self):
+        # Captured pair: the AP's report and the AC's reply, same sequence.
+        report = bytes.fromhex('0201e2f1e10b5242ffffffd6000000022000')
+        self.assertEqual(clients.association_response(report).hex(),
+                         '0201e2f1e10b524200000000000000022000')
+        plain = bytes.fromhex('70c93291ccd1ffffffbc000000020000')
+        self.assertEqual(clients.association_response(plain).hex(),
+                         '70c93291ccd100000000000000020000')
+
+    def test_association_response_keeps_everything_but_the_rssi(self):
+        report = bytes.fromhex('0101761cf7b4cdc6ffffffe4000000022000')
+        reply = clients.association_response(report)
+        self.assertEqual(len(reply), len(report))
+        self.assertEqual(reply[:8], report[:8])
+        self.assertEqual(reply[12:], report[12:])
+
     def test_short_payloads_are_rejected(self):
         for decoder, payload in ((clients.decode_association, b'\x00' * 9),
                                  (clients.decode_disassociation, b'\x00' * 5),

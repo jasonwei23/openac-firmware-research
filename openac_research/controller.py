@@ -376,9 +376,9 @@ class Controller:
             record['state'] = STATE_RUN
             return self._change_state_response(sequence)
         if msg_type == capwap.MSG_WTP_EVENT_REQUEST:
-            self._record_client_events(message, peer)
+            replies = self._record_client_events(message, peer)
             return capwap.encode_control(capwap.MSG_WTP_EVENT_RESPONSE, sequence,
-                                         result_code_element(RESULT_SUCCESS),
+                                         result_code_element(RESULT_SUCCESS) + replies,
                                          vendor_length=True)
         if msg_type == capwap.MSG_ECHO_REQUEST:
             return capwap.encode_control(capwap.MSG_ECHO_RESPONSE, sequence,
@@ -404,6 +404,7 @@ class Controller:
         at a time; the AC's own client list is built from exactly these, which
         is where its RSSI column comes from.
         """
+        replies = b''
         for kind, value in message.get('elements', []):
             if kind != VENDOR_ELEMENT_TYPE:
                 continue
@@ -412,12 +413,23 @@ class Controller:
                 element = vendor_codec.decode_element(raw)
             except ValueError:
                 continue
+            if element.private_type == clients.PRIVATE_STA_ASSOC:
+                # The vendor AC answers every association report with private 4,
+                # the same payload with the RSSI zeroed.
+                try:
+                    body = clients.association_response(element.payload)
+                except ValueError:
+                    body = None
+                if body is not None:
+                    replies += radio.vendor_element(clients.PRIVATE_STA_ASSOC_RES,
+                                                   body, vendor_type=4)
             if element.private_type not in clients.CLIENT_EVENT_TYPES:
                 continue
             try:
                 self.clients.apply(element.private_type, element.payload, ap=peer[0])
             except ValueError:
                 continue
+        return replies
 
     def system_update(self, peer):
         """The system configuration the vendor sends before the radio block.

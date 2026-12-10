@@ -407,6 +407,24 @@ class ConfigurationUpdateTests(unittest.TestCase):
         self.assertEqual(second['elements'][3][1].hex(), '0200001b')
         self.assertIsNone(controller.radio_update(PEER))
 
+    def test_an_association_report_is_acknowledged(self):
+        controller = Controller()
+        controller.peer(PEER)['state'] = 'run'
+        payload = bytes.fromhex('0201e2f1e10b5242ffffffd6000000022000')
+        element = encode_vendor(VendorElement(vendor_field=OBSERVED_VENDOR_FIELD,
+                                             vendor_type=2, private_type=2,
+                                             payload=payload))
+        reply = controller.handle(capwap.encode_control(
+            capwap.MSG_WTP_EVENT_REQUEST, 9, element, vendor_length=True), PEER, trusted=True)
+        message = capwap.decode_control(reply)
+        self.assertEqual(message['msg_type'], capwap.MSG_WTP_EVENT_RESPONSE)
+        self.assertEqual([kind for kind, _body in message['elements']], [33, 37])
+        body = message['elements'][1][1]
+        private = decode_element(capwap.encode_element(37, bytes(body)))
+        self.assertEqual(private.private_type, 4)
+        self.assertEqual(private.vendor_type, 4)
+        self.assertEqual(private.payload.hex(), '0201e2f1e10b524200000000000000022000')
+
     def test_client_events_in_a_wtp_event_request_reach_the_table(self):
         controller = Controller()
         controller.peer(PEER)['state'] = 'run'

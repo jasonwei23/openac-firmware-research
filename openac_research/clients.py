@@ -28,6 +28,7 @@ bytes rather than given a name it has not earned.
 import struct
 
 PRIVATE_STA_ASSOC = 2
+PRIVATE_STA_ASSOC_RES = 4
 PRIVATE_STA_DISASSOC = 3
 PRIVATE_STA_IP = 77
 PRIVATE_ROAMING_RESULT = 89
@@ -88,6 +89,24 @@ def decode_station_ip(payload):
         raise ValueError('station address report too short')
     return dict(mac=_mac(payload[2:8]), ipv4='.'.join(
         str(value) for value in payload[-4:]), family=payload[8])
+
+
+def association_response(payload):
+    """Private 4, `sta_asso_res_info`: the AC's acknowledgement of an association.
+
+    Every captured pair follows one rule: the AC sends back the AP's own report
+    with the four RSSI bytes zeroed, inside a WTP Event Response that carries the
+    request's sequence id.
+
+        report  02 01 e2 f1 e1 0b 52 42 | ff ff ff d6 | 00 00 00 02 | 20 00
+        reply   02 01 e2 f1 e1 0b 52 42 | 00 00 00 00 | 00 00 00 02 | 20 00
+    """
+    payload = bytearray(payload)
+    offset = 8 if len(payload) >= 18 and payload[0] in (1, 2) and payload[1] == 1 else 6
+    if len(payload) < offset + 4:
+        raise ValueError('association report shorter than MAC plus RSSI')
+    payload[offset:offset + 4] = bytes(4)
+    return bytes(payload)
 
 
 def decode_roaming_result(payload):
