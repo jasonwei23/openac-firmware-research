@@ -182,6 +182,44 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(second['vlan_id'], 1)
         self.assertEqual(transport.posted[2][1]['apmng_client']['filter'], [{}])
 
+    def test_roam_read_uses_a_name_not_a_table(self):
+        transport = Transport(logged_in([{'apmng_roam': {'roam': {
+            '11k_switch': 'on', '2g_rssi_trigger_threshold': '-75'}}}]))
+        settings = AcApi(transport=transport, password='secret').roam_settings()
+        self.assertEqual(settings['2g_rssi_trigger_threshold'], '-75')
+        self.assertEqual(transport.posted[2][1],
+                         {'method': 'get', 'apmng_roam': {'name': 'roam'}})
+
+    def test_roam_write_matches_the_recorded_request(self):
+        # Recorded from the AC's own page while saving the roaming settings.
+        current = {key: 'off' for key in ac_api.ROAM_WRITABLE}
+        current.update({'11k_switch': 'on', '11v_switch': 'on', '11r_switch': 'on',
+                        'rssi_trigger_threshold_high_performance': '-65',
+                        '2g_roaming_threshold_type': ['rssi'],
+                        '2g_rssi_trigger_threshold': '-75',
+                        '5g_roaming_threshold_type': ['rssi'],
+                        '5g_rssi_trigger_threshold': '-80'})
+        transport = Transport(logged_in([{'apmng_roam': {'roam': current}},
+                                         {'error_code': 0}]))
+        AcApi(transport=transport, password='secret').set_roam_settings(
+            **{'11k_switch': 'on', '11v_switch': 'on', '11r_switch': 'on',
+               'rssi_trigger_threshold_high_performance': '-66',
+               '2g_roaming_threshold_type': ['rssi'],
+               '2g_rssi_trigger_threshold': '-75', '2g_low_rssi_kick': 'off',
+               '5g_roaming_threshold_type': ['rssi'],
+               '5g_rssi_trigger_threshold': '-80', '5g_low_rssi_kick': 'off'})
+        payload = transport.posted[3][1]
+        self.assertEqual(payload['method'], 'set')
+        self.assertEqual(payload['apmng_roam']['roam'][
+            'rssi_trigger_threshold_high_performance'], '-66')
+        self.assertEqual(sorted(payload['apmng_roam']['roam']),
+                         sorted(ac_api.ROAM_WRITABLE))
+
+    def test_roam_write_refuses_a_field_the_page_never_sends(self):
+        with self.assertRaises(ValueError):
+            AcApi(transport=Transport(logged_in([{}])),
+                  password='secret').set_roam_settings(stats_interval='5')
+
     def test_delete_sends_one_filter_entry_per_id(self):
         transport = Transport(logged_in([{'error_code': 0}]))
         api = AcApi(transport=transport, password='secret')

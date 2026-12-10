@@ -6,6 +6,8 @@
     python tools/ac_wlan.py --host 192.168.99.253 --password ... delete 3 4
     python tools/ac_wlan.py --host 192.168.99.253 --password ... aps
     python tools/ac_wlan.py --host 192.168.99.253 --password ... clients
+    python tools/ac_wlan.py --host 192.168.99.253 --password ... roam
+    python tools/ac_wlan.py --host 192.168.99.253 --password ... roam --set 11k_switch=off
 
 The password is taken from --password, then $AC_PASSWORD, then a prompt, so it
 never has to sit in a shell history.
@@ -30,7 +32,7 @@ def describe(fields):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('action', choices=('list', 'add', 'delete', 'aps', 'clients'))
+    parser.add_argument('action', choices=('list', 'add', 'delete', 'aps', 'clients', 'roam'))
     parser.add_argument('values', nargs='*', help='SSID for add, serv_ids for delete')
     parser.add_argument('--host', default=os.environ.get('AC_HOST', '192.168.99.253'))
     parser.add_argument('--user', default='admin')
@@ -38,6 +40,8 @@ def main(argv=None):
     parser.add_argument('--open', action='store_true', help='add an open network')
     parser.add_argument('--wpa2', metavar='PSK', help='add a WPA/WPA2-PSK network')
     parser.add_argument('--wpa3', metavar='PSK', help='add a WPA2/WPA3-SAE network')
+    parser.add_argument('--set', action='append', default=[], metavar='FIELD=VALUE',
+                        help='roam: write one setting, repeatable, e.g. 11k_switch=off')
     args = parser.parse_args(argv)
 
     password = args.password or getpass.getpass('AC password for %s: ' % args.user)
@@ -65,6 +69,23 @@ def main(argv=None):
             print('%-17s %-15s %-16s %-6s %s' % (
                 client['mac'], client['ip'] or '-', client['ssid'] or '-',
                 client['ap_name'] or '-', radios))
+        return 0
+
+    if args.action == 'roam':
+        if not args.set:
+            for key, value in sorted(api.roam_settings().items()):
+                if key.startswith('.'):
+                    continue
+                print('%-40s %s' % (key, value if not isinstance(value, list) else ','.join(value)))
+            return 0
+        changes = {}
+        for pair in args.set:
+            if '=' not in pair:
+                parser.error('--set needs FIELD=VALUE, got %r' % pair)
+            key, value = pair.split('=', 1)
+            changes[key.strip()] = value.strip()
+        api.set_roam_settings(**changes)
+        print('wrote %s' % ', '.join(sorted(changes)))
         return 0
 
     if args.action == 'add':

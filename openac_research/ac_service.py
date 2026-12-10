@@ -69,6 +69,7 @@ def _handle_dtls(controller, send, data, peer, address):
 
     pushes = {}
     for name, build in (('radio', controller.radio_update),
+                        ('roam', controller.roam_update),
                         ('wlan', controller.wlan_update)):
         update = build(peer)
         if update is None:
@@ -81,6 +82,7 @@ def _handle_dtls(controller, send, data, peer, address):
                 dtls_state=session.state, records=len(replies),
                 answered=answered, wlan_pushed=pushes.get('wlan', False),
                 radio_pushed=pushes.get('radio', False),
+                roam_pushed=pushes.get('roam', False),
                 clients=controller.clients.summary(),
                 messages=[message['message'] for message, _raw in pending],
                 reason=session.alert[1] if session.alert else None)

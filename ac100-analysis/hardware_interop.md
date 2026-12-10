@@ -393,17 +393,62 @@ The port bounce is done on the Proxmox host that the AC is plugged into
 (`ip link set <port> down; sleep 35; ip link set <port> up`); the AC keeps its
 own configuration while it is off the wire.
 
-## Reading the AC's roaming, RRM and load-balancing configuration
+## ????, and how its configuration really reads
 
-Those three features are named by the firmware's Lua controllers
-(`apmng_roam`, `apmng_rrm`, `apmng_balance`, `apmng_band_navigation`) and by the
-web UI's navigation tree (`ac_roaming`, `ac_balance`,
-`apmng_roaming_wireless_mode`), but their **table names are not discoverable by
-probing**: the AC answers `{"<table>": [], "count": {"<table>": 0}}` for any
-name it does not know, so a wrong guess is indistinguishable from an empty
-table. Their request shapes have to be recorded from the page itself, the way
-the WLAN add request was, or read out of the Lua controllers.
+| | |
+| --- | --- |
+| AC config | `apmng_roam`, **`{"name": "roam"}`**, one global object -- not a table |
+| Air | Configuration Update carrying element 37 / private 87 `CWVendorInfo_roaming_control`, 36 bytes |
+| Status | **reproduced** for the configuration; the action is private 89/90 |
 
-This AC ships with all three features unconfigured (every candidate table reads
-back empty), so nothing can be captured from them until they are enabled through
-the UI.
+The AC's page (`/stok=<stok>/userrpm/apmng_roaming.htm`, under **AP?? ?
+????**) reads with `{"method":"get","apmng_roam":{"name":"roam"}}` and writes
+with
+
+```json
+{"method":"set","apmng_roam":{"roam":{
+  "11k_switch":"on","11v_switch":"on","11r_switch":"on",
+  "rssi_trigger_threshold_high_performance":"-65",
+  "2g_roaming_threshold_type":["rssi"],"2g_rssi_trigger_threshold":"-75","2g_low_rssi_kick":"off",
+  "5g_roaming_threshold_type":["rssi"],"5g_rssi_trigger_threshold":"-80","5g_low_rssi_kick":"off"}}}
+```
+
+Those ten fields are the whole writable surface. The object also returns
+`roaming_dif`, `blacklist_restrict_time`, `stats_interval` and the rate
+thresholds, which the page never writes.
+
+Probing was what made this look impossible: a table name the AC does not know
+comes back as `{"<name>": [], "count": {"<name>": 0}}`, indistinguishable from
+an empty table, and roaming is not a table at all.
+
+The block that reaches the APs is the same 36 bytes on every AP in four separate
+captures, and each value in it matches the live settings:
+
+```
+01 01 01 | 01 bf 00 b0 14 00 0a | 01 bf 00 ab 14 00 0a | 01 08 02 02 | 00 * 15
+k  v  r |  . -65 . -80 20 . 10 |  . -65 . -85 20 . 10 |  .  8  2  . |
+```
+
+That is 11k/v/r on, the high-performance roaming trigger of -65 dBm for both
+bands, the 2.4 GHz admission floor of -80 dBm and the 5 GHz one of -85 dBm, rate
+triggers of 20 Mbps against low-rate floors of 10 Mbps, a hysteresis of 8 dB and
+a two-minute blacklist. Two bytes are unaccounted for (`01` at offset 3 and `02`
+at offset 20) and are reproduced unchanged; the kick switches are off on this AC,
+so their byte is not identified.
+
+Changing a roaming value does **not** push anything: a capture taken while the
+trigger was moved from -65 to -66 shows only the ten-second heartbeats and the
+usual event responses. Roaming is an AC-side decision -- the AP is only told
+something when a client is actually steered, which arrives as private 89
+`CWVendorInfo_roaming_result` (client MAC, target) and private 90
+`sta_deauth_implicitly_res_info`.
+
+`tools/ac_wlan.py roam` reads the settings and `--set field=value` writes one;
+`--roam` on the controller pushes the block.
+
+## Load balancing and band steering
+
+`apmng_balance` and `apmng_band_navigation` answer `{"name": ...}` reads with an
+empty list, and their pages (`ac_balance`) exist in the navigation tree. Nothing
+has been captured from either; they need the same treatment, starting from the
+page's own request.

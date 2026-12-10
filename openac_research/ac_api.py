@@ -158,6 +158,15 @@ def parse_access_points(answer):
 
 CLIENT_TABLE = 'client_list'
 
+# Roaming is one global object, not a table, and only these fields are writable
+# from the AC's own page. The recorded `set` carries exactly these ten.
+ROAM_NAME = 'roam'
+ROAM_WRITABLE = ('11k_switch', '11v_switch', '11r_switch',
+                 'rssi_trigger_threshold_high_performance',
+                 '2g_roaming_threshold_type', '2g_rssi_trigger_threshold',
+                 '2g_low_rssi_kick', '5g_roaming_threshold_type',
+                 '5g_rssi_trigger_threshold', '5g_low_rssi_kick')
+
 
 def _mac(text):
     """The AC writes `50-88-11-69-DC-2C`; the wire and our tables use colons."""
@@ -270,6 +279,36 @@ class AcApi:
         return answer
 
     # --- configuration --------------------------------------------------
+
+    def roam_settings(self):
+        """The roaming configuration, as `apmng_roam` / `name: roam` returns it.
+
+        This is not a table: the AC answers `{"name": "roam"}` with one global
+        object, which is why probing `table: roam` looks like an empty table.
+        """
+        rows = self.call({'method': 'get', 'apmng_roam': {'name': ROAM_NAME}})
+        settings = rows.get('apmng_roam', {}).get(ROAM_NAME)
+        if settings is None:
+            raise AcApiError('no %s in the answer' % ROAM_NAME,
+                             rows.get('error_code'))
+        return settings
+
+    def set_roam_settings(self, **changes):
+        """Write the roaming configuration, one field at a time.
+
+        Only the ten fields the page's own `set` carries are accepted; the rest
+        of what the read returns (`stats_interval`, the rate thresholds) is not
+        writable from the UI and is left alone.
+        """
+        unknown = sorted(set(changes) - set(ROAM_WRITABLE))
+        if unknown:
+            raise ValueError('not writable: %s' % ', '.join(unknown))
+        settings = self.roam_settings()
+        payload = {key: settings[key] for key in ROAM_WRITABLE}
+        for key, value in changes.items():
+            payload[key] = value
+        self.call({'method': 'set', 'apmng_roam': {ROAM_NAME: payload}})
+        return payload
 
     def wlan_services(self):
         return parse_services(self.call({

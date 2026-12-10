@@ -17,7 +17,7 @@ Scope, stated plainly:
     against a real AP: nothing here knows yet what the AP accepts after Join.
 """
 from . import (capwap, clients, crypto, dtls, elements as element_types, radio,
-               vendor_codec)
+               roam, vendor_codec)
 from .vendor_codec import (ELEMENT_TYPE as VENDOR_ELEMENT_TYPE, OBSERVED_VENDOR_FIELD,
                           VendorElement, encode_element as encode_vendor)
 from .wlan import encode_add_wlan, encode_radio, encode_security, encode_wlan_list
@@ -216,7 +216,7 @@ class Controller:
                  vendor_type=0, allow_plaintext_control=False, wlan_config=None,
                  discovery_template=None, private_key=None, certificate=None,
                  config_template=None, join_template=None, status_template=None,
-                 wlan_encoding='vendor', radio_config=None):
+                 wlan_encoding='vendor', radio_config=None, roam_control=None):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
@@ -238,6 +238,8 @@ class Controller:
         self._radio_queue = {}
         self._template_queue = {}
         self.radio_config = list(radio_config or [])
+        self.roam_control = roam_control
+        self._roam_sent = set()
         self.clients = clients.ClientTable()
 
     def dtls_session(self, peer):
@@ -427,6 +429,21 @@ class Controller:
         if not queue:
             return None
         return self.configuration_update(radio.radio_config(**queue.pop(0)))
+
+    def roam_update(self, peer):
+        """The roaming control block, once, after the radio configuration.
+
+        The vendor AC sends private 87 in its own Configuration Update Request,
+        separate from the per-radio block, and addressed to each AP.
+        """
+        if self.roam_control is None or peer in self._roam_sent:
+            return None
+        if self.peer(peer)['state'] != STATE_RUN:
+            return None
+        if self._radio_queue.get(peer):
+            return None
+        self._roam_sent.add(peer)
+        return self.configuration_update([roam.roaming_control(**self.roam_control)])
 
     def wlan_update(self, peer):
         """Next Configuration Update Request owed to this peer.

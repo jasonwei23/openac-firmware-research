@@ -156,10 +156,10 @@ are honestly **missing**:
 
 | Feature | Module | What is known | Why it is missing |
 | --- | --- | --- | --- |
-| 智能漫游 / 802.11k/v/r | `apmng_roam` | thresholds `2g/5g_rssi_trigger_threshold`, `low_rssi_kick`, `low_rssi_threshold`, switches `11k/11v/11r`; the table is empty on this AC | the action is private 87 `roaming_control` / 89 `roaming_result`; never captured |
-| 射频调优 (RRM/DCS) | `apmng_rrm`, `rf_entry.rf_chnl_dcs` | `rf_check_circle` 8, `rf_chnl_occup_threshold`, `rf_chnl_tolerance` | AP→AC `private 102 working_channel_list` seen, AC→AP decision never seen |
-| 负载均衡 | `apmng_balance` | table empty | format unknown |
-| 频谱导航 (band steering) | `apmng_band_navigation` | table empty | format unknown |
+| 智能漫游 / 802.11k/v/r | `apmng_roam` | **reproduced**: the AC pushes private 87 (`CWVendorInfo_roaming_control`, 36 bytes) with the 11k/v/r switches, both bands' roaming trigger, both admission floors, both rate thresholds, `roaming_dif` and `blacklist_restrict_time`. See `openac_research/roam.py` | the *action* is private 89 `roaming_result`, which needs a client to actually be steered |
+| 射频调优 (RRM/DCS) | `apmng_rrm`, `rf_entry.rf_chnl_dcs` | `rrm_status` is readable; `rf_check_circle` 8, `rf_chnl_occup_threshold`, `rf_chnl_tolerance` | AP→AC `private 102 working_channel_list` seen, AC→AP decision never seen |
+| 负载均衡 | `apmng_balance`, page `ac_balance` | page exists, `{"name": "balance"}` reads back empty | format unknown |
+| 频谱导航 (band steering) | `apmng_band_navigation` | page string table exists, `{"name": "band_navigation"}` empty | format unknown |
 | AP 管理、分组、授权 | `apmng_set` | group/whitelist config | vendor-specific |
 | 固件升级 | `apmng_upgrade` | — | standard CAPWAP image data, unimplemented |
 | 易展 / mesh | `apmng_mesh` | — | vendor-specific |

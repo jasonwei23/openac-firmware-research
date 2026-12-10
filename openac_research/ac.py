@@ -129,6 +129,11 @@ def main(argv=None):
                         help='authType byte; AC100 UI: 1 WPA, 2 WPA2, 3 auto (default 3)')
     parser.add_argument('--enc-alg', type=int, default=2,
                         help='encAlg byte; AC100 UI: 0 auto, 1 TKIP, 2 AES (default 2)')
+    parser.add_argument('--roam', action='store_true',
+                        help='push the roaming control block (private 87) once the AP is '
+                             'in Run, using the thresholds of a live AC100')
+    parser.add_argument('--roam-trigger', type=int, metavar='DBM',
+                        help='roaming trigger for both bands when --roam is given')
     parser.add_argument('--radio', action='append', default=[], metavar='RADIO:CH:POWER',
                         help='per-radio configuration pushed once the AP is in Run, '
                              'as radio_id:channel:tx_power_dbm (repeatable, e.g. '
@@ -136,6 +141,12 @@ def main(argv=None):
                              'fields are rssi_restrict:rssi_kick, for weak-signal kick')
     args = parser.parse_args(argv)
 
+    roam_control = None
+    if args.roam:
+        roam_control = {}
+        if args.roam_trigger is not None:
+            roam_control.update(band2_trigger=args.roam_trigger,
+                                band5_trigger=args.roam_trigger)
     try:
         radio_config = [parse_radio_spec(spec) for spec in args.radio]
     except ValueError as exc:
@@ -216,7 +227,7 @@ def main(argv=None):
                             config_template=config_template, join_template=join_template,
                             status_template=status_template,
                             wlan_encoding=args.wlan_encoding,
-                            radio_config=radio_config,
+                            radio_config=radio_config, roam_control=roam_control,
                             private_key=private_key, certificate=certificate)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)

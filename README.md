@@ -87,8 +87,9 @@ and imports still work. Run the commands from the repository root.
 | Firmware | SHA-256 allow-list, XZ SquashFS, base and extended files and directories, fragments and sparse blocks; special files are recorded only |
 | ELF | ARM little-endian / MIPS big-endian ELF32 metadata, direct dependency checks, AP private descriptor analysis |
 | Control plane | CAPWAP header, control header and message element codecs; AC state machine; Discovery answers and configuration builders |
-| AC web API | login, WLAN service create/read/delete, the AP list and the client list, in `openac_research/ac_api.py`, driven by `tools/ac_wlan.py` |
+| AC web API | login, WLAN service create/read/delete, the AP list, the client list and the roaming settings, in `openac_research/ac_api.py`, driven by `tools/ac_wlan.py` |
 | Radio config | per-radio push (state, channel, power, RSSI thresholds, rate set) in `openac_research/radio.py`, pinned to two captures |
+| Roaming | the 36-byte control block (11k/v/r, per-band trigger, floors, rate thresholds, hysteresis) in `openac_research/roam.py`, pinned to four captures |
 | Clients | association, deassociation and address events decoded into a live client table in `openac_research/clients.py` |
 
 Decode one complete element 37 to JSON:
@@ -255,6 +256,14 @@ decoded by `openac_research/clients.py` and folded into a live table, so the
 event log reports a client count and the weakest RSSI as clients join and leave.
 Per-feature status against the vendor AC is in
 [ac100-analysis/feature_map.md](ac100-analysis/feature_map.md).
+
+`--roam` pushes the roaming control block (element 37 / private 87) after the
+per-radio configuration: the 11k/v/r switches, both bands' roaming trigger, both
+admission floors, both rate thresholds, the hysteresis and the blacklist time.
+The 36 bytes are reproduced from four captures and match the AC's own
+`apmng_roam` settings field by field, in `openac_research/roam.py`. Changing a
+roaming value on the vendor AC pushes nothing — steering is an AC-side decision,
+and the AP only sees it when a client is actually moved (private 89).
 
 A DTLS record may carry several CAPWAP messages back to back, so decrypted
 payloads are split with `capwap.split_control_messages()` before they reach

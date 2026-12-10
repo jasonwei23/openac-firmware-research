@@ -442,6 +442,24 @@ class ConfigurationUpdateTests(unittest.TestCase):
         self.assertIsNone(controller.radio_update(PEER))
         self.assertIsNotNone(controller.wlan_update(PEER))
 
+    def test_roam_update_follows_the_radio_block(self):
+        controller = Controller(radio_config=[dict(radio_id=1, channel=6,
+                                                   tx_power_dbm=19, band=1),
+                                             dict(radio_id=2, channel=52,
+                                                  tx_power_dbm=27, band=2)],
+                                roam_control={})
+        self.assertIsNone(controller.roam_update(PEER))
+        controller.peer(PEER)['state'] = 'run'
+        self.assertIsNotNone(controller.radio_update(PEER))
+        self.assertIsNone(controller.roam_update(PEER))
+        self.assertIsNotNone(controller.radio_update(PEER))
+        update = controller.roam_update(PEER)
+        message = capwap.decode_control(update)
+        self.assertEqual([kind for kind, _body in message['elements']], [37])
+        private = decode_element(capwap.encode_element(*message['elements'][0])).private_type
+        self.assertEqual(private, 87)
+        self.assertIsNone(controller.roam_update(PEER))
+
     def test_join_template_keeps_the_recorded_bytes_and_patches_the_sequence(self):
         template = capwap.encode_control(
             capwap.MSG_JOIN_RESPONSE, 1,
