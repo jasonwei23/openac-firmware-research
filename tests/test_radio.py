@@ -149,6 +149,21 @@ class CliSpecTests(unittest.TestCase):
                          dict(radio_id=1, channel=6, tx_power_dbm=19, band=1,
                               rssi_restrict=-78, rssi_kick=-82))
 
+    def test_wlan_spec_becomes_a_service(self):
+        from openac_research.ac import parse_wlan_spec
+        self.assertEqual(parse_wlan_spec('Lab:secret'),
+                         dict(ssid='Lab', psk='secret', encryption=1, vlan=1))
+        self.assertEqual(parse_wlan_spec('Guest::0:20'),
+                         dict(ssid='Guest', psk='', encryption=0, vlan=20))
+        self.assertEqual(parse_wlan_spec('Lab:pass:4:30'),
+                         dict(ssid='Lab', psk='pass', encryption=4, vlan=30))
+
+    def test_bad_wlan_specs_are_rejected(self):
+        from openac_research.ac import parse_wlan_spec
+        for spec in ('noColon', 'x:y:zz', 'x:y:7'):
+            with self.assertRaises(ValueError):
+                parse_wlan_spec(spec)
+
     def test_bad_specs_are_rejected(self):
         from openac_research.ac import parse_radio_spec
         for spec in ('1:6', '3:6:19', 'x:6:19', '1:6:19:-80:-80:-80', '1:6:x'):

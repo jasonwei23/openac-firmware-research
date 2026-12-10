@@ -12,7 +12,7 @@ import sys
 
 from . import capwap, radio
 from .ac_service import serve
-from .controller import Controller, psk_security_fields
+from .controller import Controller, WLAN_ENCRYPTIONS, psk_security_fields
 from .crypto import RsaKey, pem_blocks
 
 
@@ -81,6 +81,32 @@ def parse_radio_spec(text):
     return config
 
 
+def parse_wlan_spec(text):
+    """Parse `SSID:PSK[:ENCRYPTION[:VLAN]]` into keywords for one WLAN.
+
+    Encryption uses the AC's own enum (0 open, 1 WPA/WPA2-PSK, 4 WPA2/WPA3-SAE)
+    and defaults to 1; an empty PSK means an open network only when encryption
+    is 0, which the caller decides.
+    """
+    fields = text.split(':', 3)
+    if len(fields) < 2:
+        raise ValueError('%r is not SSID:PSK[:ENCRYPTION[:VLAN]]' % text)
+    spec = dict(ssid=fields[0], psk=fields[1], encryption=1, vlan=1)
+    if len(fields) > 2 and fields[2]:
+        try:
+            spec['encryption'] = int(fields[2], 0)
+        except ValueError:
+            raise ValueError('%r has a non-numeric encryption' % text) from None
+    if len(fields) > 3 and fields[3]:
+        try:
+            spec['vlan'] = int(fields[3], 0)
+        except ValueError:
+            raise ValueError('%r has a non-numeric VLAN' % text) from None
+    if spec['encryption'] not in WLAN_ENCRYPTIONS:
+        raise ValueError('encryption must be one of %s' % (WLAN_ENCRYPTIONS,))
+    return spec
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -112,6 +138,9 @@ def main(argv=None):
                         help='Lab only: PEM PKCS#1 private key for the DTLS handshake')
     parser.add_argument('--certificate',
                         help='Lab only: PEM certificate matching --private-key')
+    parser.add_argument('--wlan', action='append', default=[], metavar='SSID:PSK[:ENC[:VLAN]]',
+                        help='push this wireless service once the AP reaches Run, repeatable; '
+                             'encryption uses the AC enum (0 open, 1 WPA/WPA2-PSK, 4 WPA2/WPA3-SAE)')
     parser.add_argument('--ssid', help='Push this SSID once the AP reaches Run')
     parser.add_argument('--psk', default='', help='WPA passphrase for --ssid')
     parser.add_argument('--hidden-ssid', action='store_true',
@@ -164,6 +193,26 @@ def main(argv=None):
         return 2
 
     wlan_config = []
+    try:
+        wlan_specs = [parse_wlan_spec(spec) for spec in args.wlan]
+    except ValueError as exc:
+        print('Bad --wlan: %s' % exc, file=sys.stderr)
+        return 2
+    for index, spec in enumerate(wlan_specs):
+        radio_id = args.radio_id
+        wlan_id = args.wlan_id + index
+        security = psk_security_fields(99, radio_id, wlan_id,
+                                       auth_type=args.auth_type,
+                                       encryption_algorithm=args.enc_alg,
+                                       vlan_candidate=spec['vlan'])
+        key = b'' if spec['encryption'] == 0 else spec['psk'].encode('utf-8')
+        wlan_config.append(dict(radio_id=radio_id, wlan_id=wlan_id,
+                                ssid=spec['ssid'].encode('utf-8'), key=b'',
+                                psk=spec['psk'].encode('utf-8'),
+                                encryption=spec['encryption'],
+                                vlan=spec['vlan'],
+                                suppress_ssid=1 if args.hidden_ssid else 0,
+                                security=dict(private_type=99, fields=security, secret=key)))
     if args.ssid:
         security = psk_security_fields(99, args.radio_id, args.wlan_id,
                                        auth_type=args.auth_type,

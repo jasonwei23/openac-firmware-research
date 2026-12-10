@@ -236,6 +236,7 @@ class Controller:
         self.dtls_key = private_key
         self.dtls_sessions = {}
         self._wlan_sent = set()
+        self._wlan_queue = {}
         self._radio_queue = {}
         self._template_queue = {}
         self.radio_config = list(radio_config or [])
@@ -504,22 +505,27 @@ class Controller:
         if self.config_template:
             queue = self._template_queue.setdefault(peer, list(self.config_template))
             return queue.pop(0) if queue else None
-        if not self.wlan_config or peer in self._wlan_sent:
+        if not self.wlan_config:
             return None
-        self._wlan_sent.add(peer)
         if self.wlan_encoding == 'vendor':
-            elements = []
-            for wlan in self.wlan_config:
-                elements.extend(vendor_wlan_elements(
-                    wlan.get('radio_id', 1), wlan['wlan_id'], wlan.get('ssid', b''),
-                    wlan.get('psk', b''),
-                    encryption=wlan.get('encryption', WLAN_ENCRYPTION_WPA_WPA2),
-                    vlan_candidate=wlan.get('vlan', VENDOR_VLAN)))
+            # The vendor sends one ADD_WLAN per message, so the service list is
+            # drained one entry at a time and the AP's answers pace it.
+            queue = self._wlan_queue.setdefault(peer, list(self.wlan_config))
+            if not queue:
+                return None
+            wlan = queue.pop(0)
+            elements = vendor_wlan_elements(
+                wlan.get('radio_id', 1), wlan['wlan_id'], wlan.get('ssid', b''),
+                wlan.get('psk', b''),
+                encryption=wlan.get('encryption', WLAN_ENCRYPTION_WPA_WPA2),
+                vlan_candidate=wlan.get('vlan', VENDOR_VLAN))
             return capwap.encode_control(VENDOR_WLAN_MESSAGE_TYPE, self.next_sequence(),
                                          b''.join(bytes(element) for element in elements),
                                          vendor_length=True, **VENDOR_WLAN_HEADER)
-        update = self.configuration_update(self.wlan_elements(self.wlan_config))
-        return update
+        if peer in self._wlan_sent:
+            return None
+        self._wlan_sent.add(peer)
+        return self.configuration_update(self.wlan_elements(self.wlan_config))
 
     # --- AC-initiated configuration -------------------------------------
 

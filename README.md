@@ -388,10 +388,14 @@ The full backlog, page by page against the AC's own menu, is
 twenty-nine vendor payload types a real adoption carries, twenty-four are
 reproduced and three are read; what is missing is meaning, not transport.
 
-- Provision a brand-new AP from this controller alone. A WLAN can now be
-  created and broadcast (`--ssid` with a valid `--encryption`), several SSIDs
-  share one radio, and channel, power and both RSSI thresholds are pushed by
-  `--radio`, but a factory-fresh AP still has to be adopted once. With
+- Provision a brand-new AP from this controller alone. A WLAN is accepted and
+  cached (`--wlan` with a valid `--encryption`), several services can be pushed
+  one message each, and channel, power and both RSSI thresholds are pushed by
+  `--radio`; but a service only reaches the air on top of the vendor's recorded
+  configuration sequence, so finding what that sequence carries and this one
+  does not is the open problem (see
+  [the ADD_WLAN note](ac100-analysis/hardware_interop.md)). A factory-fresh AP
+  also still has to be adopted once. With
   `tools/ac_wlan.py` the vendor AC can be driven to produce any configuration on
   demand, which is how the remaining private elements can be captured rather
   than guessed.

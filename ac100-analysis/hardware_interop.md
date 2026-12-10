@@ -506,3 +506,35 @@ Also confirmed by the same capture: private 2 has two shapes. Earlier captures
 start with the client MAC; this AP, after its reboot, prefixed a two-byte
 `(band, 1)` header. The decoder only strips it when what follows is a plausible
 RSSI, so a client MAC whose first bytes look like a band is left alone.
+
+## What an ADD_WLAN is acknowledged with, and what it does not do (2026-12-10)
+
+Two services were pushed from this project's own encoder - one WPA2-PSK, one
+open on VLAN 20 - to two real APs, after the system configuration, the
+per-radio blocks and the roaming block. Each ADD_WLAN (vendor message type
+`0x33DD01`) was answered by `0x33DD02` carrying **the same sequence id** and
+result code 0:
+
+    AC->AP 3398913  seq 28   std 1024/29  99/26      (WPA2-PSK service)
+    AP->AC 3398914  seq 28   private 31/108  std 33/4 (result 0)
+    AC->AP 3398913  seq 29   std 1024/31             (open service)
+    AP->AC 3398914  seq 29   private 31/6    std 33/4 (result 0)
+
+So the AP parses and accepts them. It nevertheless keeps reporting its own two
+services: private 30 `wlan_list`, AP to AC, still reads `IOTWifi` and `RoomWifi`,
+and a scan of the air shows no new BSSID. An ADD_WLAN is acknowledged and cached;
+it does not bring a BSS up.
+
+The earlier success - an AP broadcasting a service this project created - came
+from replaying the vendor's recorded Configuration Updates, whose contents are
+replayed rather than understood. With our own sequence, which contains the same
+24 system payloads, the same per-radio bytes and the same roaming block, it does
+not happen. The gate is therefore neither the ADD_WLAN's own bytes (they match
+the vendor's structure, including the `0x12345678 / 99 / 99` wrapper) nor the
+radio block. Something the vendor's sequence carries that we replay without
+understanding is required, and private 42 `portal_syn_info` - the largest payload
+in an adoption, 1034 bytes, with no plaintext SSID anywhere in it - is the first
+candidate.
+
+Until that is identified, treat "our encoder can broadcast a new SSID" as true
+only on top of the recorded vendor sequence.

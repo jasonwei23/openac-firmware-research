@@ -38,7 +38,11 @@ The three things a push needs, each found the hard way:
 A WLAN alone is not enough: the AP acknowledges it and never brings the BSS up
 until the per-radio block has arrived (`Radio configuration` below). With both
 in place a real AP broadcast the vendor's two SSIDs plus our own
-`OpenAC-Lab` (WPA2) at the same time.
+`OpenAC-Lab` (WPA2) at the same time - but only on top of the vendor's recorded
+configuration sequence. Pushed from this project's own sequence, an ADD_WLAN is
+acknowledged with the same sequence id and result code 0 and still creates no
+BSS; [hardware_interop.md](hardware_interop.md) records the evidence, and
+private 42 `portal_syn_info` is the first candidate for what is missing.
 
 ## Radio configuration (state, channel, bandwidth, power)
 

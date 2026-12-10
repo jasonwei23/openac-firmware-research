@@ -460,6 +460,24 @@ class ConfigurationUpdateTests(unittest.TestCase):
         self.assertIsNone(controller.radio_update(PEER))
         self.assertIsNotNone(controller.wlan_update(PEER))
 
+    def test_several_wlans_go_out_one_message_each(self):
+        controller = Controller(wlan_config=[
+            dict(radio_id=1, wlan_id=1, ssid=b'one', psk=b'aaaaaaaa', encryption=1,
+                 vlan=1, security=dict(private_type=99, secret=b'aaaaaaaa',
+                                       fields=psk_security_fields(99, 1, 1, auth_type=3,
+                                                                  encryption_algorithm=2))),
+            dict(radio_id=1, wlan_id=2, ssid=b'two', psk=b'bbbbbbbb', encryption=1,
+                 vlan=2, security=dict(private_type=99, secret=b'bbbbbbbb',
+                                       fields=psk_security_fields(99, 1, 2, auth_type=3,
+                                                                  encryption_algorithm=2)))])
+        controller.peer(PEER)['state'] = 'run'
+        first = controller.wlan_update(PEER)
+        second = controller.wlan_update(PEER)
+        self.assertIsNone(controller.wlan_update(PEER))
+        self.assertIn(b'one', first)
+        self.assertNotIn(b'two', first)
+        self.assertIn(b'two', second)
+
     def test_system_push_runs_before_the_radio_block(self):
         from openac_research import system_push
         controller = Controller(system_config={},
