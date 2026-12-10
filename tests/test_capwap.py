@@ -414,7 +414,7 @@ class ConfigurationUpdateTests(unittest.TestCase):
         }
         for (radio, wlan_id, ssid, index), expected in captured.items():
             built = b''.join(vendor_wlan_elements(radio, wlan_id, ssid, '962978926',
-                                                  security_index=index))
+                                                  encryption=index))
             self.assertEqual(built.hex(), expected)
 
     def test_status_and_join_templates_keep_recorded_bytes(self):
@@ -426,6 +426,17 @@ class ConfigurationUpdateTests(unittest.TestCase):
         self.assertEqual(len(reply), len(status))
         self.assertEqual(capwap.decode_control(reply)['sequence'], 9)
         self.assertEqual(reply[:12], status[:12])
+
+    def test_vendor_wlan_encryption_must_be_a_known_mode(self):
+        # 2, 3 and 5 were probed on hardware and the AP answered nothing at all,
+        # so the builder refuses them instead of emitting a body the AP drops.
+        for bad in (2, 3, 5, 255):
+            with self.assertRaises(ValueError):
+                vendor_wlan_elements(1, 1, 'x', '962978926', encryption=bad)
+        open_network = vendor_wlan_elements(1, 1, 'OpenProbe', encryption=0)
+        self.assertEqual(len(open_network), 1)
+        self.assertEqual(open_network[0][:4].hex(), '0400001c')  # 19 + len('OpenProbe')
+        self.assertIn(b'OpenProbe', open_network[0])
 
     def test_config_template_replays_one_message_per_peer_datagram(self):
         # A recorded vendor push paces itself: the AP's response to one update
@@ -447,7 +458,7 @@ class ConfigurationUpdateTests(unittest.TestCase):
     def test_vendor_wlan_encoding_pushes_a_top_level_element_1024(self):
         controller = Controller(wlan_config=[dict(
             radio_id=1, wlan_id=1, ssid=b'IOTWifi', psk=b'962978926',
-            security_index=1)])
+            encryption=1)])
         controller.peer(PEER)['state'] = 'run'
         message = capwap.decode_control(controller.wlan_update(PEER))
         # The vendor's own message type, not a Configuration Update Request.

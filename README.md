@@ -87,6 +87,7 @@ and imports still work. Run the commands from the repository root.
 | Firmware | SHA-256 allow-list, XZ SquashFS, base and extended files and directories, fragments and sparse blocks; special files are recorded only |
 | ELF | ARM little-endian / MIPS big-endian ELF32 metadata, direct dependency checks, AP private descriptor analysis |
 | Control plane | CAPWAP header, control header and message element codecs; AC state machine; Discovery answers and configuration builders |
+| AC web API | login, WLAN service create/read/delete and the AP list, in `openac_research/ac_api.py`, driven by `tools/ac_wlan.py` |
 
 Decode one complete element 37 to JSON:
 
@@ -197,10 +198,14 @@ The split follows RFC 5415 4.1:
 
 Passing `--ssid` and `--psk` makes the AC push one WLAN as soon as a peer
 reaches the Run state; `--vlan`, `--wlan-id`, `--radio-id`, `--auth-type` and
-`--enc-alg` tune it. The authType and encAlg numbers are the ones the TL-AC100
-web UI exposes for the same fields (see below), but whether the controller
-copies them into private 9/99 unchanged is still untested, so they stay
-explicit options instead of being inferred from a mode name.
+`--enc-alg` tune it. `--encryption` is the security mode private 99 carries,
+using the AC's own enum: `0` open, `1` WPA/WPA2-PSK, `4` WPA2/WPA3-SAE. Any
+other value makes the AP drop the security element **before answering at all**,
+so an invalid mode is indistinguishable from a refusal — that was the last
+misreading this repository had to correct, and it is why the field briefly
+looked like a service slot number. The mode is derived from the AC's own
+configuration (`IOTWifi` carries 1 and `encryption 1`, `RoomWifi` carries 4 and
+`encryption 4`) and confirmed on the air.
 
 `--config-template FILE` instead replays a recorded vendor push: the file is
 what `tools/decode_capwap_session.py --templates` writes, and one recorded
@@ -311,17 +316,14 @@ treated as interoperability.
 
 ## Next steps
 
-- Reproduce the private radio elements so a brand-new SSID reaches the air. The
-  vendor's recorded push brings the radios up and its own SSIDs are broadcast,
-  but the AC's private WLAN element alone (accepted with `result=0`) does not
-  create a BSS yet. The decrypted push in `--config-template` form is the
-  reference; tools/decode_capwap_session.py produces it from any capture.
-- Verify the remaining authType/encAlg question on the wire. The AC100 web UI
-  numbers are now recorded, and the AC holds a working entry that uses option 1
-  with authType 3 and encAlg 2, but the UCI-to-CAPWAP copy is still unproven.
-  Type 192's span is settled while the list it carries is not; deriving
-  `cw_priv_config_extension_parse` and the `wsrv_enable_para` variant dispatch
-  (type 148) is the next static step.
+- Provision a brand-new AP from this controller alone. A WLAN can now be
+  created and broadcast (`--ssid` with a valid `--encryption`), and one radio
+  carries several SSIDs, but a factory-fresh AP still has to be adopted once.
+  With `tools/ac_wlan.py` the vendor AC can be driven to produce any
+  configuration on demand, which is how the remaining private elements (192,
+  148, the per-radio block) can be captured rather than guessed.
+- Derive `cw_priv_config_extension_parse` and the `wsrv_enable_para` variant
+  dispatch (type 148) so private 192's inner list stops being opaque.
 - Connect it to the Windows backend and the web interface. The lab recipe the
   hardware session settled on — the AC's MAC on a `macvlan`, `--bind-device`,
   the replayed Discovery Response and the recorded configuration push — is what

@@ -85,9 +85,9 @@ def main(argv=None):
     parser.add_argument('--psk', default='', help='WPA passphrase for --ssid')
     parser.add_argument('--hidden-ssid', action='store_true',
                         help='set Suppress SSID, hiding the pushed WLAN from scans')
-    parser.add_argument('--security-index', type=int, default=5,
-                        help='security block index inside private 99; the vendor AC used '
-                             '1 and 4 for its two WLANs (default 5)')
+    parser.add_argument('--encryption', type=int, default=1,
+                        help='security mode in private 99, the AC UI enum: '
+                             '0 open, 1 WPA/WPA2-PSK, 4 WPA2/WPA3-SAE (default 1)')
     parser.add_argument('--wlan-encoding', choices=('vendor', 'rfc'), default='vendor',
                         help='vendor: bytes captured from a real AC (default); '
                              'rfc: the earlier synthetic layout')
@@ -109,7 +109,7 @@ def main(argv=None):
         wlan_config.append(dict(radio_id=args.radio_id, wlan_id=args.wlan_id,
                                 ssid=args.ssid.encode('utf-8'), key=b'',
                                 psk=args.psk.encode('utf-8'),
-                                security_index=args.security_index,
+                                encryption=args.encryption,
                                 vlan=args.vlan,
                                 suppress_ssid=1 if args.hidden_ssid else 0,
                                 security=dict(private_type=99, fields=security,

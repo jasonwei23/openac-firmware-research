@@ -167,23 +167,42 @@ VENDOR_SECURITY_U16 = b'\x03\x00'
 VENDOR_VLAN = 100
 VENDOR_KEY_UPDATE = 86400
 
+# Security modes, read off the AC's own configuration and confirmed on the air:
+# IOTWifi carries 1, RoomWifi 4, and the AC's two matching fields are
+# `encryption` 1 and 4. A value outside this set is dropped by the AP before it
+# answers, which looks exactly like a refusal.
+WLAN_ENCRYPTION_OPEN = 0
+WLAN_ENCRYPTION_WPA_WPA2 = 1
+WLAN_ENCRYPTION_WPA2_WPA3 = 4
+WLAN_ENCRYPTIONS = (WLAN_ENCRYPTION_OPEN, WLAN_ENCRYPTION_WPA_WPA2,
+                    WLAN_ENCRYPTION_WPA2_WPA3)
 
-def vendor_wlan_elements(radio_id, wlan_id, ssid, psk=b'', *, security_index=1,
+
+def vendor_wlan_elements(radio_id, wlan_id, ssid, psk=b'', *,
+                         encryption=WLAN_ENCRYPTION_WPA_WPA2,
                          vlan_candidate=VENDOR_VLAN, key_update=VENDOR_KEY_UPDATE):
-    """Add WLAN plus security, byte for byte as the vendor AC sends them."""
+    """Add WLAN plus security, byte for byte as the vendor AC sends them.
+
+    Both captured bodies carry the security mode twice — right after the radio
+    and again after the fixed `0000 0064 0300` run — so both are written here.
+    Hiding the SSID is *not* reproduced: the flag block of element 1024 is sent
+    exactly as captured, which is a broadcasting service.
+    """
     ssid = ssid.encode('utf-8') if isinstance(ssid, str) else bytes(ssid)
     psk = psk.encode('utf-8') if isinstance(psk, str) else bytes(psk)
     if not 0 < len(ssid) <= 32:
         raise ValueError('SSID must be one to 32 bytes')
+    if encryption not in WLAN_ENCRYPTIONS:
+        raise ValueError('encryption must be 0, 1 or 4')
     add_wlan = capwap.encode_element(1024, (
         bytes([radio_id & 0xff, wlan_id & 0xff])
         + VENDOR_WLAN_CAPABILITY.to_bytes(2, 'big')
         + bytes(2) + bytes(2) + bytes(6) + VENDOR_WLAN_FLAGS + ssid))
-    if not psk:
+    if encryption == WLAN_ENCRYPTION_OPEN or not psk:
         return [add_wlan]
-    security = (bytes([radio_id & 0xff, security_index & 0xff]) + bytes(2)
+    security = (bytes([radio_id & 0xff, encryption]) + bytes(2)
                 + vlan_candidate.to_bytes(2, 'big') + VENDOR_SECURITY_U16
-                + bytes([security_index & 0xff, VENDOR_SECURITY_AUTH, VENDOR_SECURITY_MODE])
+                + bytes([encryption, VENDOR_SECURITY_AUTH, VENDOR_SECURITY_MODE])
                 + key_update.to_bytes(4, 'big') + len(psk).to_bytes(2, 'big') + psk)
     return [add_wlan, private_element(99, security, OBSERVED_VENDOR_FIELD, 99)]
 
@@ -387,7 +406,7 @@ class Controller:
                 elements.extend(vendor_wlan_elements(
                     wlan.get('radio_id', 1), wlan['wlan_id'], wlan.get('ssid', b''),
                     wlan.get('psk', b''),
-                    security_index=wlan.get('security_index', 5),
+                    encryption=wlan.get('encryption', WLAN_ENCRYPTION_WPA_WPA2),
                     vlan_candidate=wlan.get('vlan', VENDOR_VLAN)))
             return capwap.encode_control(VENDOR_WLAN_MESSAGE_TYPE, self.next_sequence(),
                                          b''.join(bytes(element) for element in elements),

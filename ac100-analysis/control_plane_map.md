@@ -76,20 +76,33 @@ element 1024   01 01 8000 0000 0000 0000000000 00 0000 01 01 "IOTWifi"
                radio, wlan, capability 0x8000, ..., flags 00 00 00 01 01, SSID
 element 37     12 34 56 78 00 63 00 63 001a
                01 01 0000 0064 0300 01 03 02 00015180 0009 "962978926"
-               radio, security index, ..., vlan 100, ..., index, auth 3,
-               mode 2, key update 86400, secret length, secret
+               radio, mode 1, unassigned, 100, 0300, mode 1, auth 3, cipher 2,
+               key update 86400, secret length, secret
 ```
 
 `element 1024` is a top-level element, not wrapped in element 37, and the
-private 99 block repeats its type in both header words.
+private 99 block repeats its type in both header words. The security mode
+appears **twice** in private 99, once after the radio and once after the fixed
+`0000 0064 0300` run; both captured bodies agree on it.
 
-The WLAN id has to be a slot the AP knows. In the vendor capture both SSIDs use
-**wlan id 1**, one per radio (radio 1 → `IOTWifi`, radio 2 → `RoomWifi`), and
-the AP's own report uses the first byte as the radio. Pushing `wlan id 2` on
-either radio is **not answered at all**: the AP sends no `0x0033DD02`, so it
-never enters the handler. A second BSS per radio therefore needs a different
-input — most likely the radio element (1048, or private 8) advertising more BSS
-slots, which this replay does not change.
+The byte the earlier draft of this page called a "security index" is the AC's
+**`encryption` field**, and reading the AC's own configuration is what settles
+it: `IOTWifi` has `encryption 1` and its body carries `01`, `RoomWifi` has
+`encryption 4` and its body carries `04`. Every other field of the two bodies is
+identical, so no slot identifier is being encoded there at all.
+
+That corrects two earlier readings:
+
+- **`wlan id` is a per-radio BSS index, not a fixed slot.** Adding `wlan id 2`
+  with a valid `encryption` value is answered normally and produces a second
+  BSS on the same radio (`Probe4` beside `IOTWifi`, seen in a scan).
+- **the values the AP ignores are invalid `encryption` values.** Probing `2`, `3`
+  and `5` produced no `0x0033DD02` and no BSS. `0`, `1` and `4` are the modes
+  the AC's own security selector offers, and `0` (open) is what the AC used when
+  a third service was created through its page.
+
+Whether `2` and `3` are valid modes with a different body shape is not
+established; only `0`, `1` and `4` were exercised.
 
 ### Verified on hardware
 
@@ -99,10 +112,9 @@ from both APs, with `IOTWifi` gone and `RoomWifi` untouched. The AP answered
 `0x0033DD02` for it and reported a fresh BSSID in the private 31 block. That is
 the first time a WLAN this repository built was broadcast by a real AP.
 
-The reverse test pins the limit down: the same replay with two extra messages
-adding `wlan id 2` on both radios produced no `0x0033DD02` at all, so the AP
-refused them before its handler ran. Only slot 1 per radio is reachable this
-way today.
+Adding a WLAN on the second index of the same radio, with the security body of
+an existing service, gave a second BSS next to the first, so one radio carries
+several SSIDs.
 
 ## The per-WLAN and per-radio messages, as the AC sends them
 
@@ -121,32 +133,54 @@ measured payload is `radio_id + uint32 length + 8 bytes`, and the eight bytes
 are identical for both radios, so it carries radio-level options rather than a
 per-WLAN identifier.
 
-The security index in private 99 (`01` for the first WLAN, `04` for the second)
-is **not** free-form: it has to name a service the AP already holds. Measured on
-the same APs, with every other field identical:
+The byte at offset 8 of private 99 is the security mode, and the table above is
+really a validity test of that enum rather than of a slot. Measured on the same
+APs, with every other field identical:
 
-| Security index | AP answers `0x0033DD02` | BSS appears |
+| Byte at offset 8 | AP answers `0x0033DD02` | BSS appears |
 | --- | --- | --- |
-| 1 | yes | yes |
-| 4 | yes | yes (second BSS on the same radio) |
+| 1 (WPA/WPA2-PSK) | yes | yes |
+| 4 (WPA2/WPA3-SAE) | yes | yes (second BSS on the same radio) |
 | 2, 3, 5 | no | no |
 
-The two accepted values are the two WLAN services the vendor AC created on these
-APs, so the index is an AP-side service slot rather than the AC's `serv_id`
-(which is 0 and 1). Two attempts to introduce a new slot failed:
+So a second SSID needs nothing from the AP beyond a valid mode and an unused
+`wlan id`; no per-service slot has to be announced first.
 
-| Attempt | Result |
-| --- | --- |
-| binding with index 2, 3 or 5 alone | no `0x0033DD02`, no BSS |
-| binding followed by private 192 for that radio | same |
-| replaying the vendor's 381-byte Configuration Status Response first (`--status-template`) | same |
+## Writing the AC's configuration
 
-So a new service slot is not created by anything in the join-time transcript;
-the AC allocates it, and driving the AC's web UI to create a third service put
-that SSID on the air, so the AP has no two-slot limit. Reusing an existing slot
-(1 or 4) with a new `wlan id` and a new SSID does create an additional BSS —
-`Probe4` next to `IOTWifi`, both confirmed in a scan — which is the recipe this
-controller uses until the AC's own slot allocation is reproduced.
+The AC's own page posts the shape recorded below, and the same body accepted by
+this repository's client creates a service (`error_code 0`, the AC answers with
+the instance name it allocated):
+
+```json
+{"method":"add","apmng_wserv":{"table":"wlan_serv","para":{
+  "serv_id":"","enable":"on","ssid":"WireProbe","ssid_code_type":"1","desc":"",
+  "isolate":"0","ssidbrd":"1","encryption":"0","bw_ctrl_enable":"0",
+  "bw_ctrl_mode":"1","up_limit":"128","down_limit":"128","auto_bind":"on",
+  "default_bind_freq":"771","default_bind_vlan":"0","mlo_switch":"0",
+  "bind_vlan_type":"single_vlan"}}}
+```
+
+Three details decide whether it is accepted:
+
+- `serv_id` is an **empty string**; the AC allocates the identifier and returns
+  it as `{"apmng_wserv":{"name":["wlan_serv_4"]}}`.
+- only the fields the form has are sent. Copying the read view instead fails:
+  it returns `central_forward_switch: "nil"`, which the page's validator
+  refuses (`-40301`, `EINVIP`), and `radius_ip` goes through `check_ip_all`.
+- `default_bind_freq` is a radio bitmask; `771` is what the page sends for all.
+
+A PSK network is the same body plus `encryption`, `auth`, `cipher`, `key`,
+`key_update_intv`, `priv_key` and `ppsk_group`, which is what
+`openac_research/ac_api.py` builds. Deleting takes
+`{"method":"delete","apmng_wserv":{"table":"wlan_serv","filter":[{"serv_id":"3"}]}}`.
+
+`openac_research/ac_api.py` implements all of it, `tools/ac_wlan.py` wraps it
+(`list`, `add`, `delete`, `aps`), and both were exercised against the device:
+creating `WireProbe`, `HttpProbe` and `WpaProbe` returned `serv_id` 3, 4 and 5,
+the WPA2 one came back with `encryption 1` and its key, and deleting those three
+left the AC with its original two services.
+
 
 ## Where the AC keeps the truth
 
@@ -160,40 +194,23 @@ reproduce its behaviour:
 | Service table schema | `usr/lib/lua/luci/torchlight/uac/wservice_sqlApi.lua`: `serv_id INTEGER`, `ssid_id VARCHAR(65)`, plus ssid, key, encryption, auth, cipher, vlan and rate fields |
 | Service writes | `usr/lib/lua/luci/controller/admin/apmng_wserv.lua` calls `jcsUI2uac('wservice', ...)`, so the identifiers are allocated by the `uac` daemon, not by the page |
 
-Writing a service over the same API is not yet reproduced. Three findings in
-order:
+The write path runs through `jcsUI2uac('wservice', ...)`, so the `uac` daemon
+allocates `serv_id`; the page never chooses one.
 
-| Attempt | Answer |
-| --- | --- |
-| add with the fields the read view returns | `-40301`, which `error.lua` maps to `EINVIP` |
-| add with every field the page validates filled in correctly | `-40209` (`EINVARG`) |
-| add with the row wrapped in a list, in `name`, or with `sectype` | `-40209` (`EINVARG`) |
+## What the write path proved
 
-`EINVIP` came from copying the read view literally: it returns
-`central_forward_switch: "nil"`, which the page's own filter rejects (it only
-accepts `off` and `on`), and `radius_ip` is validated with `check_ip_all`
-(`apmng_wserv.lua`, `register_sectype_filter`). With those corrected the request
-reaches a shape check that still refuses it, so the exact envelope is unknown.
+Creating services through the API settled the questions the capture could not:
 
-## The AC can create a third service; we can too, with one limit
+- a third and fourth SSID are fine. `WireProbe`, `HttpProbe` and `WpaProbe`
+  were created with `serv_id` 3, 4 and 5 and each was pushed to the APs;
+- the AP's refusal of our earlier probes was never about slot count. Those
+  probes carried `encryption` values the mode enum does not define, and the AP
+  drops a security element it cannot parse before answering;
+- the identifier inside private 99 is the mode, so nothing has to be
+  "announced" to the AP before an extra SSID can be added.
 
-Driving the AC's own web UI (not the JSON API) did create a third service,
-`AC-Probe`, and it appeared in a scan while bound to all four radio instances of
-both APs. That settles two things:
-
-- the AP supports more than two WLAN slots, so nothing about the hardware caps
-  a third SSID;
-- the slot number in private 99 is allocated by the AC, not fixed by the AP,
-  which is why an index of our own choosing is ignored.
-
-For this controller the working recipe is to **reuse a slot the AP already
-holds**: adding `wlan id 2` with the security index of an existing service and a
-new SSID produced a second BSS on the same radio (`Probe4` beside `IOTWifi`,
-confirmed in a scan). A brand-new AP therefore needs one slot to exist before
-more SSIDs can be added.
-
-One further measurement: an AP does **not** restart its DTLS session when the AC
-disappears. Taking the AC's link down for 35 s made it retransmit, not
+One further measurement stands: an AP does **not** restart its DTLS session when
+the AC disappears. Taking the AC's link down for 35 s made it retransmit, not
 re-handshake, so a capture of a fresh join needs a real AP reboot rather than a
 link blip.
 

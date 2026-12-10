@@ -1,0 +1,160 @@
+"""The AC's JSON API, pinned to the request shapes the device itself sends."""
+import json
+import pathlib
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from openac_research import ac_api
+from openac_research.ac_api import AcApi, AcApiError
+
+# Recorded from the AC's own page when it created "WireProbe"; the shape is the
+# whole point of the module, so it is pinned verbatim.
+RECORDED_ADD = json.loads(
+    '{"method":"add","apmng_wserv":{"table":"wlan_serv","para":{'
+    '"serv_id":"","enable":"on","ssid":"WireProbe","ssid_code_type":"1",'
+    '"desc":"","isolate":"0","ssidbrd":"1","encryption":"0",'
+    '"bw_ctrl_enable":"0","bw_ctrl_mode":"1","up_limit":"128",'
+    '"down_limit":"128","auto_bind":"on","default_bind_freq":"771",'
+    '"default_bind_vlan":"0","mlo_switch":"0","bind_vlan_type":"single_vlan"}}}')
+
+
+class Transport:
+    """Records what was posted and replays canned answers."""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.posted = []
+
+    def __call__(self, path, payload):
+        self.posted.append((path, payload))
+        if not self.answers:
+            raise AssertionError('unexpected call to %s' % path)
+        return json.dumps(self.answers.pop(0))
+
+
+def logged_in(answers):
+    return [{'nonce': 'AbC123', 'encrypt_type': ['3'], 'error_code': 0},
+            {'stok': 'deadbeef', 'role': 'sys_admin', 'error_code': 0}] + answers
+
+
+class PayloadTests(unittest.TestCase):
+    def test_open_service_matches_the_recorded_request(self):
+        para = ac_api.wlan_service_payload('WireProbe')
+        self.assertEqual(para, RECORDED_ADD['apmng_wserv']['para'])
+
+    def test_security_fields_only_appear_when_the_network_is_not_open(self):
+        open_para = ac_api.wlan_service_payload('lab')
+        for name in ac_api.SECURITY_FIELDS:
+            self.assertNotIn(name, open_para)
+        wpa = ac_api.wlan_service_payload(
+            'lab', encryption=ac_api.ENCRYPTION_WPA_WPA2_PSK, key='962978926')
+        self.assertEqual(wpa['encryption'], '1')
+        self.assertEqual(wpa['key'], '962978926')
+        self.assertEqual(wpa['auth'], '3')
+        self.assertEqual(wpa['cipher'], '2')
+        self.assertEqual(wpa['key_update_intv'], '86400')
+
+    def test_encryption_enum_and_psk_bounds_are_enforced(self):
+        with self.assertRaises(ValueError):
+            ac_api.wlan_service_payload('lab', encryption=2)
+        with self.assertRaises(ValueError):
+            ac_api.wlan_service_payload('lab', encryption=5)
+        with self.assertRaises(ValueError):
+            ac_api.wlan_service_payload(
+                'lab', encryption=ac_api.ENCRYPTION_WPA_WPA2_PSK, key='short')
+        with self.assertRaises(ValueError):
+            ac_api.wlan_service_payload('')
+        with self.assertRaises(ValueError):
+            ac_api.wlan_service_payload('x' * 33)
+
+    def test_broadcast_flag_and_all_radio_mask_are_defaults(self):
+        para = ac_api.wlan_service_payload('lab')
+        self.assertEqual(para['ssidbrd'], str(ac_api.SSID_BROADCAST))
+        self.assertEqual(para['default_bind_freq'], str(ac_api.BIND_ALL_RADIOS))
+        hidden = ac_api.wlan_service_payload('lab', broadcast=0)
+        self.assertEqual(hidden['ssidbrd'], '0')
+
+
+class SessionTests(unittest.TestCase):
+    def test_login_hashes_password_with_the_nonce_and_reuses_stok(self):
+        transport = Transport(logged_in([{'apmng_wserv': {'wlan_serv': []},
+                                         'error_code': 0}]))
+        api = AcApi(transport=transport, password='secret')
+        self.assertEqual(api.login(), 'deadbeef')
+        path, payload = transport.posted[0]
+        self.assertEqual(path, '/')
+        self.assertEqual(payload['user_management'], {'get_encrypt_info': None})
+        path, payload = transport.posted[1]
+        import hashlib
+        self.assertEqual(payload['login']['password'],
+                         hashlib.md5(b'secret:AbC123').hexdigest())
+        self.assertEqual(payload['login']['encrypt_type'], '3')
+        api.wlan_services()
+        self.assertEqual(transport.posted[2][0], '/stok=deadbeef/ds')
+
+    def test_error_code_raises_with_the_code_attached(self):
+        transport = Transport(logged_in([{'error_code': -40209}]))
+        api = AcApi(transport=transport, password='secret')
+        with self.assertRaises(AcApiError) as caught:
+            api.wlan_services()
+        self.assertEqual(caught.exception.error_code, -40209)
+
+    def test_login_without_nonce_or_stok_is_an_error(self):
+        api = AcApi(transport=Transport([{'error_code': 0}]), password='x')
+        with self.assertRaises(AcApiError):
+            api.login()
+        api = AcApi(transport=Transport([{'nonce': 'n', 'error_code': 0},
+                                         {'error_code': -40301}]), password='x')
+        with self.assertRaises(AcApiError):
+            api.login()
+
+
+class ShapeTests(unittest.TestCase):
+    def test_add_returns_the_allocated_serv_id(self):
+        transport = Transport(logged_in([
+            {'apmng_wserv': {'name': ['wlan_serv_4']}, 'error_code': 0}]))
+        api = AcApi(transport=transport, password='secret')
+        self.assertEqual(api.add_wlan_service('HttpProbe'), '4')
+        path, payload = transport.posted[2]
+        self.assertEqual(payload['method'], 'add')
+        self.assertEqual(payload['apmng_wserv']['table'], 'wlan_serv')
+        self.assertEqual(payload['apmng_wserv']['para']['serv_id'], '')
+
+    def test_access_point_read_needs_an_empty_filter(self):
+        transport = Transport(logged_in([{
+            'apmng_status': {'ap_list': [
+                {'ap_list_0': {'mac': '74-39-89-FF-B8-CA', 'ip': '192.168.99.225'}},
+                {'ap_list_1': {'mac': '74-39-89-FF-C1-AC', 'ip': '192.168.99.186'}}]},
+            'error_code': 0}]))
+        api = AcApi(transport=transport, password='secret')
+        found = api.access_points()
+        self.assertEqual(sorted(found), ['74-39-89-FF-B8-CA', '74-39-89-FF-C1-AC'])
+        payload = transport.posted[2][1]
+        self.assertEqual(payload['apmng_status']['filter'], [{}])
+
+    def test_delete_sends_one_filter_entry_per_id(self):
+        transport = Transport(logged_in([{'error_code': 0}]))
+        api = AcApi(transport=transport, password='secret')
+        api.delete_wlan_services([3, '4'])
+        payload = transport.posted[2][1]
+        self.assertEqual(payload['method'], 'delete')
+        self.assertEqual(payload['apmng_wserv']['filter'],
+                         [{'serv_id': '3'}, {'serv_id': '4'}])
+
+    def test_service_read_is_keyed_by_serv_id(self):
+        transport = Transport(logged_in([{
+            'apmng_wserv': {'wlan_serv': [
+                {'wlan_serv_0': {'serv_id': '0', 'ssid': 'IOTWifi'}},
+                {'wlan_serv_1': {'serv_id': '1', 'ssid': 'RoomWifi'}}]},
+            'error_code': 0}]))
+        api = AcApi(transport=transport, password='secret')
+        services = api.wlan_services()
+        self.assertEqual(sorted(services), ['0', '1'])
+        self.assertEqual(services['1']['ssid'], 'RoomWifi')
+
+
+if __name__ == '__main__':
+    unittest.main()

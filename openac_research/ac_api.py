@@ -1,0 +1,241 @@
+"""Client for the AC web UI's JSON API, derived from the device itself.
+
+The TC-AC100 web UI is a single JSON endpoint driven by JavaScript, and every
+shape in this module was recorded from the device rather than guessed:
+
+  * login: `POST /` with `{"method":"do","user_management":{"get_encrypt_info":
+    null}}` returns `nonce`, then `{"method":"do","login":{...,"password":
+    md5(password + ":" + nonce),"encrypt_type":"3"}}` returns `stok`. Every
+    later call is `POST /stok=<stok>/ds`.
+  * WLAN services live in `apmng_wserv` / table `wlan_serv`, keyed
+    `wlan_serv_<serv_id>`, and `serv_id` is allocated by the AC.
+  * an add carries only the fields the page's form has, with `serv_id` as an
+    **empty string** (it was recorded from the page's own request). Sending the
+    extra fields the read view returns is rejected: `central_forward_switch`
+    comes back as the string `"nil"`, which the page's validator refuses, and
+    `radius_ip` goes through `check_ip_all`.
+  * the AP list needs `filter: [{}]`; without it the AC answers `-40209`.
+  * a delete takes `filter: [{"serv_id": "<id>"}]`.
+
+Two field meanings matter for CAPWAP, both confirmed against a capture of the
+vendor AC pushing to a real AP:
+
+  * `encryption` is the security mode enum (`0` open, `1` WPA/WPA2-PSK, `4`
+    WPA2/WPA3-SAE) and it is the byte the private 99 security element carries,
+    not a slot identifier. Probing a value outside the enum is silently
+    ignored by the AP, which is why an invented index looks like a refusal.
+  * `ssidbrd` is the broadcast flag (`1` broadcasts the SSID).
+
+Nothing here is needed to run a controller; it exists so the vendor AC can be
+driven for comparison and provisioning. The module does no I/O of its own
+beyond `urllib`, and a caller can inject `transport` to keep tests offline.
+"""
+import hashlib
+import json
+import urllib.error
+import urllib.request
+
+WLAN_SERV_TABLE = 'wlan_serv'
+AP_LIST_TABLE = 'ap_list'
+
+# Security modes, from the AC's own enum and the bytes the AP accepts.
+ENCRYPTION_OPEN = 0
+ENCRYPTION_WPA_WPA2_PSK = 1
+ENCRYPTION_WPA2_WPA3_SAE = 4
+
+# Broadcast the SSID: both services the AC ships with use 1 and are visible.
+SSID_BROADCAST = 1
+
+# All radios, as the page sends it for "全部".
+BIND_ALL_RADIOS = 771
+
+# The add body is exactly what the page posts; only the fields the form has.
+ADD_FIELDS = ('serv_id', 'enable', 'ssid', 'ssid_code_type', 'desc', 'isolate',
+              'ssidbrd', 'encryption', 'bw_ctrl_enable', 'bw_ctrl_mode',
+              'up_limit', 'down_limit', 'auto_bind', 'default_bind_freq',
+              'default_bind_vlan', 'mlo_switch', 'bind_vlan_type')
+
+SECURITY_FIELDS = ('auth', 'cipher', 'key', 'key_update_intv')
+
+
+class AcApiError(Exception):
+    """The AC refused a call, or answered something unusable."""
+
+    def __init__(self, message, error_code=None):
+        Exception.__init__(self, message)
+        self.error_code = error_code
+
+
+def wlan_service_payload(ssid, *, encryption=ENCRYPTION_OPEN, key='',
+                         auth=3, cipher=2, key_update_interval=86400,
+                         desc='', bind_freq=BIND_ALL_RADIOS, vlan=0,
+                         broadcast=SSID_BROADCAST, isolate=0, enable='on',
+                         auto_bind='on'):
+    """Build the para block an add uses, in the page's own field order.
+
+    Open networks carry no security fields at all, which is what the page
+    sends when the security selector is left at "关闭安全选项".
+    """
+    if isinstance(ssid, bytes):
+        ssid = ssid.decode('utf-8')
+    ssid = str(ssid)
+    if not 1 <= len(ssid.encode('utf-8')) <= 32:
+        raise ValueError('SSID must be one to 32 bytes')
+    para = {
+        'serv_id': '',
+        'enable': enable,
+        'ssid': ssid,
+        'ssid_code_type': '1',
+        'desc': desc,
+        'isolate': str(int(isolate)),
+        'ssidbrd': str(int(broadcast)),
+        'encryption': str(int(encryption)),
+        'bw_ctrl_enable': '0',
+        'bw_ctrl_mode': '1',
+        'up_limit': '128',
+        'down_limit': '128',
+        'auto_bind': auto_bind,
+        'default_bind_freq': str(int(bind_freq)),
+        'default_bind_vlan': str(int(vlan)),
+        'mlo_switch': '0',
+        'bind_vlan_type': 'single_vlan',
+    }
+    if encryption != ENCRYPTION_OPEN:
+        if encryption not in (ENCRYPTION_WPA_WPA2_PSK, ENCRYPTION_WPA2_WPA3_SAE):
+            raise ValueError('encryption must be 0, 1 or 4')
+        if isinstance(key, bytes):
+            key = key.decode('utf-8')
+        if not 8 <= len(key) <= 63:
+            raise ValueError('PSK must be eight to 63 characters')
+        para['auth'] = str(int(auth))
+        para['cipher'] = str(int(cipher))
+        para['key'] = key
+        para['key_update_intv'] = str(int(key_update_interval))
+        para['priv_key'] = '1'
+        para['ppsk_group'] = '-1'
+    return para
+
+
+def parse_services(answer):
+    """Turn a `wlan_serv` read into `{serv_id: fields}`."""
+    rows = answer.get('apmng_wserv', {}).get(WLAN_SERV_TABLE)
+    if rows is None:
+        raise AcApiError('no %s in the answer' % WLAN_SERV_TABLE,
+                         answer.get('error_code'))
+    services = {}
+    for entry in rows:
+        for _name, fields in entry.items():
+            services[str(fields.get('serv_id'))] = fields
+    return services
+
+
+def parse_access_points(answer):
+    """Turn an `ap_list` read into `{mac: fields}`."""
+    rows = answer.get('apmng_status', {}).get(AP_LIST_TABLE)
+    if rows is None:
+        raise AcApiError('no %s in the answer' % AP_LIST_TABLE,
+                         answer.get('error_code'))
+    found = {}
+    for entry in rows:
+        for _name, fields in entry.items():
+            found[str(fields.get('mac'))] = fields
+    return found
+
+
+class AcApi:
+    """One AC's JSON API, with the session cookie it expects."""
+
+    def __init__(self, host='192.168.99.253', username='admin', password='',
+                 transport=None, timeout=15):
+        self.host = host
+        self.username = username
+        self.password = password
+        self.timeout = timeout
+        self.stok = None
+        self.error_code = None
+        self._transport = transport or self._http_transport
+
+    # --- transport ------------------------------------------------------
+
+    def _http_transport(self, path, payload):
+        request = urllib.request.Request(
+            'http://%s%s' % (self.host, path), data=json.dumps(payload).encode(),
+            headers={'Content-Type': 'application/json',
+                     'Accept': 'application/json',
+                     'Referer': 'http://%s/login.htm' % self.host})
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return response.read().decode('utf-8', 'replace')
+        except urllib.error.HTTPError as error:
+            # The AC answers a bad password with 401 and a JSON body, so the
+            # body still has to be read.
+            return error.read().decode('utf-8', 'replace')
+
+    def _post(self, path, payload):
+        text = self._transport(path, payload)
+        try:
+            return json.loads(text)
+        except ValueError:
+            raise AcApiError('the AC did not answer with JSON')
+
+    # --- session --------------------------------------------------------
+
+    def login(self):
+        info = self._post('/', {'method': 'do',
+                                'user_management': {'get_encrypt_info': None}})
+        nonce = info.get('nonce')
+        if not nonce:
+            raise AcApiError('no nonce in the login answer',
+                             info.get('error_code'))
+        digest = hashlib.md5((self.password + ':' + nonce).encode()).hexdigest()
+        answer = self._post('/', {'method': 'do', 'login': {
+            'username': self.username, 'password': digest, 'encrypt_type': '3'}})
+        stok = answer.get('stok')
+        if not stok:
+            raise AcApiError('login refused', answer.get('error_code'))
+        self.stok = stok
+        return stok
+
+    def call(self, payload):
+        """One `.../ds` call; raises on a non-zero error code."""
+        if self.stok is None:
+            self.login()
+        answer = self._post('/stok=%s/ds' % self.stok, payload)
+        code = answer.get('error_code')
+        self.error_code = code
+        if code:
+            raise AcApiError('the AC refused the call (error_code %s)' % code, code)
+        return answer
+
+    # --- configuration --------------------------------------------------
+
+    def wlan_services(self):
+        return parse_services(self.call({
+            'method': 'get',
+            'apmng_wserv': {'table': WLAN_SERV_TABLE,
+                            'para': {'start': 0, 'end': 32}}}))
+
+    def access_points(self):
+        # Without a filter the AC answers -40209 instead of a list.
+        return parse_access_points(self.call({
+            'method': 'get',
+            'apmng_status': {'table': AP_LIST_TABLE, 'filter': [{}],
+                             'para': {'start': 0, 'end': 32}}}))
+
+    def add_wlan_service(self, ssid, **kwargs):
+        """Create one service and return the serv_id the AC allocated."""
+        answer = self.call({'method': 'add', 'apmng_wserv': {
+            'table': WLAN_SERV_TABLE,
+            'para': wlan_service_payload(ssid, **kwargs)}})
+        names = answer.get('apmng_wserv', {}).get('name') or []
+        if not names:
+            raise AcApiError('the add answer carries no instance name')
+        return names[0].rsplit('_', 1)[-1]
+
+    def delete_wlan_services(self, serv_ids):
+        ids = [str(value) for value in serv_ids]
+        if not ids:
+            return
+        self.call({'method': 'delete', 'apmng_wserv': {
+            'table': WLAN_SERV_TABLE,
+            'filter': [{'serv_id': value} for value in ids]}})
