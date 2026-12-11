@@ -15,8 +15,7 @@ AP broadcasts services this project defines - open, WPA2-PSK, WPA2/WPA3-SAE with
 a hidden SSID, and WPA2-Enterprise against a RADIUS server added through the
 vendor AC's API - and accepts per-service rate limits, hidden-SSID flags, radio
 tuning and service removals. Two things still gate a fully independent
-deployment: the configuration sequence has to be a replay of a captured
-adoption, and an AP's service list has never been seen arriving unprompted, so a
+deployment: an AP's service list has never been seen arriving unprompted, so a
 push is verified with an air scan rather than from the protocol.
 
 Evidence, byte layouts and the on-air results are in
@@ -216,9 +215,11 @@ The split follows RFC 5415 4.1:
 as a real adoption does; without it the generated push carries only the fixed
 portal records.
 
-`--exact-sequence` replays the captured adoption instead of the generated
-payloads, and it is a precondition rather than a convenience: with the generated
-sequence an AP acknowledges everything and brings nothing up. `--system-push`
+`--exact-sequence` replays a captured adoption instead of the generated
+payloads. Both work now: the generated sequence brings a service up on both bands
+of both APs, and it was private 42 `portal_syn_info` - the portal sync - that
+kept it down until it was taken out. `--drop-private TYPES` leaves payload
+classes out of a replay, which is how that was found. `--system-push`
 sends the system configuration in the vendor's order; `--vendor-status` answers
 Configuration Status with the recorded vendor block; `--radio
 radio:channel:power[:rssi_restrict:rssi_kick]` (repeatable) builds the per-radio
@@ -354,12 +355,10 @@ Ordered by what blocks something, from
 - **Make an AP report what it serves.** Private 30 is the closed loop for a
   push; the vendor AC receives it and a stand-in does not. Until that is
   solved, a push is confirmed with a wifi scan.
-- **The generated configuration sequence.** Only the captured one makes pushes
-  take effect, and four candidate differences have now been closed and
-  eliminated: the AC's own address elements, the mesh-control and channel-list
-  counts, the order of the portal sync, and one private-42 record per client.
-  What is left to look at is the per-service tail the vendor sends after a
-  service and the status response the AP is answered with. The individual payloads are byte-identical, so the difference is
+- **Which part of the portal sync the AP rejects.** The generated sequence
+  works once private 42 is out of it, but the reason is not isolated: it could be
+  the per-client records, the flag, the two tables or their order. A run with the
+  portal sync put back, minus one of those, would say which. The individual payloads are byte-identical, so the difference is
   the order and content of the 65 updates.
 - **A live radio change on a radio that has clients.** Our own bytes retune an
   idle 5 GHz radio from 52 to 149, but a radio carrying clients keeps its

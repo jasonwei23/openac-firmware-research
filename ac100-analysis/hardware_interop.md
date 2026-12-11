@@ -317,17 +317,36 @@ that run shows the result: 3 endpoint records, 1 flag, **25 client records for 2
 MACs**, the 962 table and the 1034 table - the same shape and the same counts the
 vendor sends.
 
-It is still not enough. In that run both APs took all 31 system updates, all 12
-service messages and all 48 portal records, acknowledged everything, and the
-service never appeared on the air - the lab script scans for it every twenty
-seconds from an interface on the same segment, and it saw nothing for three
-minutes. So the four differences this project could find by comparing the two
-sequences are all closed and eliminated: the gate is somewhere else, most likely
-in the per-service tail the vendor sends after a service (`69 69 65 69 192 69 192
-65 42 65`) or in the status response the AP is answered with.
+It was still not enough: both APs took all 31 system updates, all 12 service
+messages and all 48 portal records, acknowledged everything, and nothing appeared
+on the air.
 
-Until that is found, a stand-in AC provisions services on top of
-`--exact-sequence` and not otherwise.
+### The portal sync was in the way, not missing
+
+The way out was to stop adding and start removing. `--drop-private 42` takes the
+sequence that works and leaves one payload class out, and dropping every private
+42 from it still brings a service up: the lab script scans from an interface on
+the same segment every twenty seconds and saw the SSID four times.
+
+So private 42 gates nothing, and the generated push - which carried its own 42
+records, one per client plus the fixed shapes - was the thing keeping the BSS
+down. With 42 out of the generated push, **a run that never replays a capture
+brings the SSID up**: `--system-push --vendor-status --radio ... --wlan
+OpenAC-Gen:secret123:1`, no `--exact-sequence`, and the scan finds `OpenAC-Gen`
+on both bands of both APs within twenty seconds.
+
+That closes the largest gap this project had. A stand-in AC can now configure an
+AP from its own bytes, and `--exact-sequence` is no longer a precondition for
+anything. Exactly which part of the portal sync the AP objected to - the
+per-client records, the flag, the two tables, or the order they arrived in - is
+not separated; the honest statement is that this project's 42 payloads break the
+bring-up and the vendor's, in a capture, do not.
+
+### What this means for the code
+
+`PUSH` no longer carries private 42, `portal.py` keeps the decoders and builders
+as data, and nothing in the running path sends it. `--drop-private` stays as a
+laboratory tool: it is how the sequence that works was turned into a test.
 
 ### Private 65
 

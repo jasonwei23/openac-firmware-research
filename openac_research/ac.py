@@ -223,6 +223,9 @@ def main(argv=None):
     parser.add_argument('--config-template',
                         help='Lab only: replay the Configuration Update Requests recorded by '
                              'tools/decode_capwap_session.py --templates')
+    parser.add_argument('--drop-private', metavar='TYPES',
+                        help='lab only: leave these private types out of the '
+                             'recorded sequence, comma separated')
     parser.add_argument('--exact-sequence', action='store_true',
                         help='replay the captured Configuration Update sequence '
                              'verbatim instead of the generated payloads')
@@ -279,9 +282,6 @@ def main(argv=None):
     parser.add_argument('--ac-mac', metavar='MAC',
                         help='MAC written into the ac_info element of a recorded Join '
                              'Response, so the AP sees this AC and not the vendor one')
-    parser.add_argument('--portal-sync', action='store_true',
-                        help='send one private-42 record for each client the AP '
-                             'reports, as a real adoption does')
     parser.add_argument('--roam', action='store_true',
                         help='push the roaming control block (private 87) once the AP is '
                              'in Run, using the thresholds of a live AC100')
@@ -305,6 +305,9 @@ def main(argv=None):
         system_config = {}
     if args.exact_sequence:
         system_config = dict(recorded=True)
+        if args.drop_private:
+            system_config['drop'] = [int(value, 0) for value in
+                                     args.drop_private.replace(' ', '').split(',') if value]
     roam_control = None
     if args.roam:
         roam_control = {}
@@ -431,8 +434,7 @@ def main(argv=None):
                             wlan_encoding=args.wlan_encoding,
                             radio_config=radio_config, roam_control=roam_control,
                             system_config=system_config, ac_mac=ac_mac,
-                            private_key=private_key, certificate=certificate,
-                            portal_sync=args.portal_sync)
+                            private_key=private_key, certificate=certificate)
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)
     if not args.allow_plaintext_control:

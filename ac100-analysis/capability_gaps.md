@@ -123,17 +123,22 @@ symbol table, `ap5100-analysis/ap_protocol_map.csv`):
 | 159 | `telnet_config` | 3 | **reproduced**, from a setting | Telnet |
 | 164 | `mng_mode_button_status` | 4 | replayed, layout unknown | 管理模式按钮 |
 
-The system push carries twenty-four of them. Four are generated from a live
-setting rather than copied - 5 `client_keep_alive`, 70 `storm_control` from
-`apmng_bcast_storm_ctrl`, 157 `set_roam_silence_mode` from
+The system push carries eighteen of them, and none is private 42. Four are
+generated from a live setting rather than copied - 5 `client_keep_alive`, 70
+`storm_control` from `apmng_bcast_storm_ctrl`, 157 `set_roam_silence_mode` from
 `high_performance_silence_time`, and 159 `telnet_config` - and private 27
-`ac_info` is written into the recorded Join Response by
-`patch_join_response()` when `--ac-mac` is given. Private 87 is rebuilt from the AC's own roaming
+`ac_info` is written into the recorded Join Response by `patch_join_response()`
+when `--ac-mac` is given. Private 87 is rebuilt from the AC's own roaming
 configuration by `roam.py`, and private 4 is sent as the association response by
 `clients.py`. Everything else is captured bytes, because no AC field has been
-matched to them; private 42 is the largest of those, at 1034 bytes. Private 89
-and 90 are per-client actions that carry a client MAC and must not be replayed,
-and 29, 56, 61, 73, 133 and 143 are not sent by this project at all.
+matched to them.
+
+Private 42 is excluded on evidence, not for want of a decoder: dropping every 42
+from the recorded sequence still brings a service up, while a generated push that
+carried its own 42 records did not. `portal.py` decodes all five shapes and
+rebuilds three of them, and nothing in the running path sends the type. Private
+89 and 90 are per-client actions that carry a client MAC and must not be
+replayed, and 29, 56, 61, 73, 133 and 143 are not sent by this project at all.
 
 Verified on hardware: with `--system-push`, both APs answered **30 of 30**
 Configuration Updates with result code 0, and their client events kept arriving
@@ -208,10 +213,8 @@ remains in scope is the wireless feature set plus the AC's routing side.
    vendor AC gets that report; a stand-in did not, in any of the last three
    captures. Find what makes an AP volunteer it, and every push becomes
    verifiable from the log instead of from a wifi scan.
-3. **The generated configuration sequence.** Only the recorded one makes pushes
-   take effect. Four candidate differences have been closed and eliminated - the
-   AC's own address elements, the mesh-control and channel-list counts, the order
-   of the portal sync, and one private-42 record per client - so the gate lies
-   outside what comparing the two sequences shows. The per-service tail the
-   vendor sends after a service (`69 69 65 69 192 69 192 65 42 65`) and the
-   status response the AP is answered with are the next things to vary.
+3. **Which part of the portal sync breaks a bring-up.** The generated sequence
+   works now that private 42 is out of it, so the sync is not required and this
+   project's version of it was actively harmful. Isolating which shape does it -
+   the per-client records, the flag, the two tables or their order - would say
+   what the AP really does with the type.
