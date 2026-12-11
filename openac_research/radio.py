@@ -185,8 +185,12 @@ def custom_radio_param(radio_id, mode, rssi_restrict=-80, rssi_kick=-80):
 # Offsets inside the 55-byte private-10 payload, established by a differential:
 # switching the 11a supported set from five codes to four and the 11n mask from
 # 31 to 15 produced a payload whose only differences are these windows.
-RATE_11A_BASE_OFFSET = 1    # three standard-rate codes
-RATE_11A_SUPP_OFFSET = 9    # five codes, zero padded
+RATE_11A_BASE_OFFSET = 1    # three codes
+RATE_11A_SUPP_OFFSET = 9    # five codes
+RATE_11B_BASE_OFFSET = 18   # two codes
+RATE_11B_SUPP_OFFSET = 22   # two codes
+RATE_11G_BASE_OFFSET = 27   # four codes
+RATE_11G_SUPP_OFFSET = 39   # eight codes
 RATE_11N_MASK_OFFSET = 53   # the 11n bitmask, the page's 11n_supp as a byte
 
 
@@ -217,6 +221,14 @@ def rate_set(radio_id, rates=None):
             rates.get('11a_base'), 3, '11a base')
         payload[RATE_11A_SUPP_OFFSET:RATE_11A_SUPP_OFFSET + 5] = _rate_codes(
             rates.get('11a_supp'), 5, '11a supported')
+        payload[RATE_11B_BASE_OFFSET:RATE_11B_BASE_OFFSET + 2] = _rate_codes(
+            rates.get('11b_base'), 2, '11b basic')
+        payload[RATE_11B_SUPP_OFFSET:RATE_11B_SUPP_OFFSET + 2] = _rate_codes(
+            rates.get('11b_supp'), 2, '11b supported')
+        payload[RATE_11G_BASE_OFFSET:RATE_11G_BASE_OFFSET + 4] = _rate_codes(
+            rates.get('11g_base'), 4, '11g basic')
+        payload[RATE_11G_SUPP_OFFSET:RATE_11G_SUPP_OFFSET + 8] = _rate_codes(
+            rates.get('11g_supp'), 8, '11g supported')
         mask = rates.get('11n_supp')
         if mask is not None:
             payload[RATE_11N_MASK_OFFSET] = _uint(int(mask), 0xff, '11n mask')

@@ -563,19 +563,35 @@ to 15, `save_cfg`, reboot. Private 10 became
     radio 0c 18 30 00 00 00 00 00 24 48 60 6c 00 ... ff 0f 00     after
 
 so inside the 55-byte payload the 11a basic codes sit at offset 1, the supported
-codes in a five-byte window at offset 9, and the 11n bitmask at offset 53. Wired
-codes beyond the list are zero, which is why the removed `12` left a zero at the
-end of its window rather than shrinking the payload.
+codes in a five-byte window at offset 9, and the 11n bitmask at offset 53. Codes
+beyond a list are zero, which is why the removed `12` left a zero at the end of
+its window rather than shrinking the payload.
+
+A second differential did the 2.4 GHz side: `11b_base` from two codes to one,
+`11b_supp` from two to one, `11g_base` from four to two and `11g_supp` from eight
+to six. Six bytes changed, at offsets 19, 23, 29, 30, 45 and 46, which gives the
+whole table:
+
+| window | offsets | codes |
+| --- | --- | --- |
+| 11a basic | 1..3 | 3 |
+| 11a supported | 9..13 | 5 |
+| 11b basic | 18..19 | 2 |
+| 11b supported | 22..23 | 2 |
+| 11g basic | 27..30 | 4 |
+| 11g supported | 39..46 | 8 |
+| 11n mask | 53 | 1 byte |
+
+`radio.rate_set()` now reproduces all three captures - the original, the 11a/11n
+run and the 11b/11g run - byte for byte on both radios.
 
 Private 43 and 160 are simpler still: `radio, 0, <11ac_supp>, 0` and `radio, 0,
 <11ax_supp>, 0`, with this AC reading 0x0b and 0x17.
 
-`radio.rate_set()` and `radio.rate_11ac()`/`rate_11ax()` now build from a
-???? group when one is supplied, and reproduce both captures byte for byte -
-the unchanged one and the one from this experiment. `--rates FILE` takes the JSON
-`ac_wlan.py rates` prints and uses it for every radio; without it the captured
-constants are replayed as before. The 11b and 11g blocks in the middle of private
-10 are still captured bytes, because nothing has moved them yet.
+`--rates FILE` takes the JSON `ac_wlan.py rates` prints and uses it for every
+radio; without it the captured constants are replayed as before. The one field
+inside private 10 that no experiment has moved is `*_mult`, the multicast rate,
+which sits somewhere in the bytes still identical to the capture.
 
 ## Steering, tuning, and what is only a decision
 

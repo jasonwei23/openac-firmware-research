@@ -175,12 +175,12 @@ remains in scope is the wireless feature set plus the AC's routing side.
    `channel`, 155 `channel_scan_start` are all unread. What is reproduced is the
    static half: the AC's candidate lists decide the channel, band and power, with
    no measurement behind the choice.
-4. **Rates.** `apmng_rate` is read and written, and the wire is mapped for the
-   part that moved: the 11a basic codes, the 11a supported window and the 11n
-   bitmask inside private 10, plus the 11ac and 11ax masks in 43 and 160.
-   `--rates` builds the per-radio block from a ???? group and reproduces both
-   captures. The 11b and 11g blocks in the middle of private 10 are still
-   captured bytes.
+4. **Rates.** Settled for everything but the multicast rate. `apmng_rate` is read
+   and written, and two differentials mapped private 10 completely: 11a basic at
+   offset 1, 11a supported at 9, 11b basic at 18, 11b supported at 22, 11g basic
+   at 27, 11g supported at 39 and the 11n mask at 53, with the 11ac and 11ax masks
+   in 43 and 160. `--rates` builds the block from a ???? group and reproduces
+   all three captures; `*_mult` is the one field nothing has moved.
 5. **Security defence (70, 71, 72, 97, 98, 100).** Private 70 is settled - one
    enable byte and a 32-bit rate, proved by a differential against
    `apmng_bcast_storm_ctrl`, and `system_push.storm_control()` builds it from a
