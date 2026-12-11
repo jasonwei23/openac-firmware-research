@@ -40,7 +40,8 @@ them are wireless; the rest are the AC as a box (interfaces, routes, logging).
 
 | Capability | Air format | Evidence |
 | --- | --- | --- |
-| WLAN service: SSID, security, VLAN, broadcast | element 1024 + vendor 37 / private 99, then private 69 per radio, private 192 when keyed; removal is element 1027 | bytes match the vendor capture exactly and the AP answers result 0, but **no BSS appears**: still missing (see hardware_interop.md) |
+| WLAN service: SSID, security, VLAN, broadcast | element 1024 + vendor 37 / private 99, then private 69 per radio, private 192 when keyed | **a real AP broadcast OpenAC-Lab (WPA2, 5GHz ch52) and OpenAC-Guest (open)** on top of the recorded configuration sequence; a generated sequence still does not work |
+| Removing a service | element 1027 inside the same 0x33DD01 message | sent and acknowledged, **no effect**: the service stays on the air (see hardware_interop.md) |
 | Adoption sequence in the vendor's three bursts | the 24 recorded payloads split before the radios, between radios and services, and after the services | two APs complete every message with result 0 |
 | Radio configuration: state, channel, bandwidth, power | elements 31, 1028, 1030, 1041, 1046 and 37 / private 8, 10, 43, 160, 142 | a real AP moved 6→11 and 52→149 dBm 27→17 |
 | Roaming configuration: 11k/v/r, per-band trigger, kick switches, floors, rate thresholds, hysteresis, blacklist | 37 / private 87 (36 bytes) | two captures, every byte confirmed by a differential test |
@@ -199,6 +200,8 @@ about forty-five are wireless, and the reproducible ones are the radio block, th
 roaming settings, the traffic defences and the adoption sequence. The service
 list, the authentication stack (portal, 802.1X, MAC, RADIUS), mesh, the cloud
 channel, spectrum analysis and AP firmware upgrade are either replayed without
-understanding or absent. The service list is the blocker: until an ADD_WLAN puts
-a BSS on the air, everything that hangs off it - portal, band steering, per
-service limits - cannot be exercised at all.
+understanding or absent. The service list is no longer the blocker: adding a service works on real
+hardware, so portal, per-service limits and the rest can now be exercised.
+Two things are still open there: the generated configuration sequence does
+not work yet (only the recorded one does), and removing a service has no
+effect.

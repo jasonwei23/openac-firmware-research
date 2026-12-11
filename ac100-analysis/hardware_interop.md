@@ -611,3 +611,15 @@ What the capture shows about where the services are added: the 0x33DD01 for the
 vendor's own two services comes at sequence 56 and 58, that is, after all 65
 Configuration Updates, not before them. The generated sequence put the services
 in the middle; the recorded one puts them last, and only the recorded one works.
+
+## Two bisect results
+
+Dropping the first Configuration Update - element 30 and element 54, where
+element 30 is the IEEE 802.11 WLAN list - changes nothing: the services still
+appear. So the WLAN list is not what gates a service add.
+
+Removing a service with element 1027 inside a 0x33DD01 does not work, even on
+top of the sequence that makes adding work. The AP answers result 0 and
+`IOTWifi` stays on 74:39:89:ff:b8:ca and 74:39:89:ff:c1:ac. Adding is
+incremental; deleting is not, and the next thing to try is the authoritative
+element-30 list rather than a per-service delete.
