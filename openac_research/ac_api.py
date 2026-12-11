@@ -182,6 +182,8 @@ CLIENT_TABLE = 'client_list'
 # Roaming is one global object, not a table, and only these fields are writable
 # from the AC's own page. The recorded `set` carries exactly these ten.
 ROAM_NAME = 'roam'
+BAND_NAV_NAME = 'settings'
+BAND_NAV_WRITABLE = ('enable', '5g_threshold', 'dif_threshold', 'max_fail_num')
 PORTAL_NAME = 'portal_para'
 PORTAL_OBJECT = 'portal'
 PORTAL_WRITABLE = ('portal_port', 'portal_https_port', 'https_enable',
@@ -406,6 +408,33 @@ class AcApi:
                 return status
             time.sleep(poll)
         return last
+
+    def band_navigation_settings(self):
+        """The band-steering page's global object.
+
+        `apmng_band_navigation` name `settings` holds four fields: `enable`, the
+        5 GHz client threshold (`5g_threshold`), the difference that triggers a
+        move (`dif_threshold`) and `max_fail_num`. The load-balancing object uses
+        the same names plus `rssi_threshold` and `mode`, so the two pages share
+        their vocabulary but not their object.
+        """
+        answer = self.call({'method': 'get', 'apmng_band_navigation': {'name': BAND_NAV_NAME}})
+        settings = answer.get('apmng_band_navigation', {}).get(BAND_NAV_NAME)
+        if settings is None:
+            raise AcApiError('the AC returned no %s object' % BAND_NAV_NAME)
+        return settings
+
+    def set_band_navigation_settings(self, **changes):
+        """Write band steering; the AC validates the ranges itself."""
+        unknown = sorted(set(changes) - set(BAND_NAV_WRITABLE))
+        if unknown:
+            raise ValueError('not writable: %s' % ', '.join(unknown))
+        settings = self.band_navigation_settings()
+        payload = {key: settings[key] for key in BAND_NAV_WRITABLE if key in settings}
+        for key, value in changes.items():
+            payload[key] = str(value)
+        self.call({'method': 'set', 'apmng_band_navigation': {BAND_NAV_NAME: payload}})
+        return payload
 
     def portal_settings(self):
         """The portal page's global object, `authentication` name `portal_para`.

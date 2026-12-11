@@ -944,3 +944,20 @@ ports and the redirect field list.
 
 `ac_api.auth_users()`, `add_mac_user()`, `delete_auth_users()`,
 `portal_settings()` and `set_portal_settings()` drive both.
+
+## Band steering is a decision the AC makes, like roaming
+
+The ???? page reads `apmng_band_navigation` name `settings`:
+
+    enable on    5g_threshold 20    dif_threshold 4    max_fail_num 10
+
+The load-balancing page uses the same vocabulary in its own object - `usr_threshold`,
+`rssi_threshold`, `dif_threshold`, `max_fail_num`, `mode` - so the two pages look
+alike but hold separate objects. Both describe decisions the AC makes about a
+client, not bytes it sends to an AP: nothing about either appears in any capture,
+the same way the roaming settings never do. A replacement therefore has to make
+the decision itself, and the only visible effect would be a client moving between
+bands.
+
+`ac_api.band_navigation_settings()` and `set_band_navigation_settings()` read and
+write it, round-tripped.
