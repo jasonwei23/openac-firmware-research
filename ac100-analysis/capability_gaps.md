@@ -40,7 +40,7 @@ them are wireless; the rest are the AC as a box (interfaces, routes, logging).
 
 | Capability | Air format | Evidence |
 | --- | --- | --- |
-| WLAN service: SSID, security, VLAN, broadcast | element 1024 + vendor 37 / private 99, then private 69 per radio, private 192 when keyed | **a real AP broadcast OpenAC-Lab (WPA2, 5GHz ch52) and OpenAC-Guest (open)** on top of the recorded configuration sequence; a generated sequence still does not work |
+| WLAN service: SSID, security, VLAN, broadcast | element 1024 + vendor 37 / private 99, then private 69 per radio, private 192 when keyed | **a real AP broadcast three services with three security modes at once** - WPA3-SAE, WPA2-PSK and open, 5 GHz ch 52, each BSSID carrying its service id |
 | Removing a service | element 1027 inside the same 0x33DD01 message | sent and acknowledged, **no effect**: the service stays on the air (see hardware_interop.md) |
 | Adoption sequence in the vendor's three bursts | the 24 recorded payloads split before the radios, between radios and services, and after the services | two APs complete every message with result 0 |
 | Radio configuration: state, channel, bandwidth, power | elements 31, 1028, 1030, 1041, 1046 and 37 / private 8, 10, 43, 160, 142 | a real AP moved 6→11 and 52→149 dBm 27→17 |
@@ -127,6 +127,14 @@ stood in for the AC.
 That closes the *transport* of these features, not their meaning. The
 configuration behind the payloads we replay is not mapped field by field yet, so
 a setting changed on a real AC would not reach the AP through us.
+
+## 5a. Out of scope
+
+These are deliberately not being implemented, by decision rather than by gap:
+cloud management (global configuration and UCL authentication), the detection
+test and deep detection pages, backup and restore, factory reset, scheduled
+reboot, the four logging pages, diagnosis, AP packet capture, and accounts. What
+remains in scope is the wireless feature set plus the AC's routing side.
 
 ## 6. The gaps, in the order they matter
 

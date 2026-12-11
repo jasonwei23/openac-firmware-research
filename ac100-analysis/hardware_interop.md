@@ -623,3 +623,21 @@ top of the sequence that makes adding work. The AP answers result 0 and
 `IOTWifi` stays on 74:39:89:ff:b8:ca and 74:39:89:ff:c1:ac. Adding is
 incremental; deleting is not, and the next thing to try is the authoritative
 element-30 list rather than a per-service delete.
+
+## All three encryption modes reach the air
+
+One run, three services, each with a different `encryption` value, on top of the
+recorded configuration sequence:
+
+    --wlan-id 5 --wlan OpenAC-WPA3:secret12345:4 \
+                 --wlan OpenAC-Lab:secret123:1 \
+                 --wlan OpenAC-Guest::0
+
+    OpenAC-WPA3   WPA3-Personal  CCMP  76:39:89:02:b8:cb  5 GHz ch 52
+    OpenAC-Lab    WPA2-Personal  CCMP  76:39:89:03:b8:cb  5 GHz ch 52
+    OpenAC-Guest  Open           none  76:39:89:04:b8:cb  5 GHz ch 52
+
+The fourth octet of each BSSID carries the service id, so the AP is deriving one
+BSS per service id and the mapping is unambiguous. Encryption 0, 1 and 4 therefore
+mean open, WPA2-PSK and WPA2/WPA3-SAE, confirmed by what the client sees rather
+than by what the AC's page says.
