@@ -10,7 +10,7 @@ import argparse
 import json
 import sys
 
-from . import capwap, radio
+from . import capwap, radio, tuning
 from .ac_service import serve
 from .controller import Controller, WLAN_ENCRYPTIONS, psk_security_fields
 from .crypto import RsaKey, pem_blocks
@@ -48,6 +48,34 @@ def ipv4(text):
     if any(part > 255 for part in raw):
         raise argparse.ArgumentTypeError('IPv4 octet outside 0..255')
     return raw
+
+
+RRM_RADIOS = ((1, tuning.BAND_2G, 19), (2, tuning.BAND_5G, 27))
+
+
+def plan_from_rrm(path):
+    """Turn the AC's own RRM settings into the per-radio block this AC pushes.
+
+    The file is the `apmng_rrm` `settings` object, either the whole answer or the
+    inner object. Radios are planned in order so two radios on one band never
+    take the same channel, and the transmit power falls back to the values the
+    two lab APs run at when the AC's power tuning is off.
+    """
+    with open(path, encoding='utf-8') as handle:
+        recorded = json.load(handle)
+    settings = recorded
+    if isinstance(recorded.get('apmng_rrm'), dict):
+        settings = recorded['apmng_rrm'].get('settings', settings)
+    plans, used = [], {}
+    for radio_id, band, default_power in RRM_RADIOS:
+        plan = tuning.plan(settings, radio_id, band,
+                           used_channels=tuple(used.get(band, ())),
+                           default_power=default_power)
+        used.setdefault(band, []).append(plan['channel'])
+        # The radio block keeps the captured selector, which is the form's
+        # "automatic"; the planned width in MHz is reported, not pushed.
+        plans.append({key: value for key, value in plan.items() if key != 'bandwidth_mhz'})
+    return plans
 
 
 def parse_radio_spec(text):
@@ -218,6 +246,9 @@ def main(argv=None):
                              'in Run, using the thresholds of a live AC100')
     parser.add_argument('--roam-trigger', type=int, metavar='DBM',
                         help='roaming trigger for both bands when --roam is given')
+    parser.add_argument('--rrm', metavar='FILE',
+                        help='plan both radios from the AC\'s own RRM settings, as the '
+                             'JSON of its apmng_rrm settings object; overrides --radio')
     parser.add_argument('--radio', action='append', default=[], metavar='RADIO:CH:POWER',
                         help='per-radio configuration pushed once the AP is in Run, '
                              'as radio_id:channel:tx_power_dbm (repeatable, e.g. '
@@ -243,6 +274,12 @@ def main(argv=None):
     except ValueError as exc:
         print('Bad --radio: %s' % exc, file=sys.stderr)
         return 2
+    if args.rrm:
+        try:
+            radio_config = plan_from_rrm(args.rrm)
+        except (OSError, ValueError, KeyError) as exc:
+            print('Bad --rrm: %s' % exc, file=sys.stderr)
+            return 2
 
     wlan_config = []
     try:

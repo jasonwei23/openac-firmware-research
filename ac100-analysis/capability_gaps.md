@@ -49,6 +49,7 @@ them are wireless; the rest are the AC as a box (interfaces, routes, logging).
 | Adoption sequence in the vendor's three bursts | the 24 recorded payloads split before the radios, between radios and services, and after the services | two APs complete every message with result 0 |
 | Radio configuration: state, channel, bandwidth, power | elements 31, 1028, 1030, 1041, 1046 and 37 / private 8, 10, 43, 160, 142 | a real AP moved 6→11 and 52→149 dBm 27→17 |
 | Roaming configuration: 11k/v/r, per-band trigger, kick switches, floors, rate thresholds, hysteresis, blacklist | 37 / private 87 (36 bytes) | two captures, every byte confirmed by a differential test |
+| Radio tuning from the AC's own RRM settings | the per-radio block (31, 1028, 1030, 1041, 1046 and private 8) built from `apmng_rrm.settings` | **both APs moved 6 to 1 and 52 to 36**, the first entry of each candidate list |
 | Adopting an AP end to end | Discovery, Join, Configuration Status, Change State, Echo, Event, Reset, DTLS 1.0 with the vendor identity | two real APs join, reach Run and serve traffic |
 
 One dependency is part of the format: the per-radio block only takes effect when

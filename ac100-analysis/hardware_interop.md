@@ -667,3 +667,48 @@ changes on every service change. Four distinct values were seen for four
 configuration states. It is not the MD5 of the element stream, the payloads, or
 any prefix of either that was tried; the values are on record in
 `features.pcap` if a later attempt wants them.
+
+## Radio tuning from the AC's own RRM settings
+
+The ???? page reads one global object, `apmng_rrm` named `settings`:
+
+    chnl_enable on    chnl_2g_set [1, 6, 11]
+    bw_2g 20M         chnl_5g1_set [36, 44, 149, 157]
+    bw_5g 40M         chnl_5g2_set [149, 157]
+    pwr_enable off    pwr_min_pwr 10   pwr_max_pwr 50   pwr_threshold -65
+    autorrm_enable off   autorrm_date eve   autorrm_time 00:00:00
+
+`tuning.py` turns that object into the per-radio block, and the result was
+checked on the air: with `--rrm` fed the object above, both APs moved from
+channel 6 to channel 1 on 2.4 GHz and from channel 52 to channel 36 on 5 GHz,
+which are exactly the first entries of their candidate lists. So the vendor's
+own tuning configuration can drive this AC.
+
+Two facts worth keeping:
+
+* `bw_2g` and `bw_5g` do not appear as a code in the radio block. Element 1028's
+  bandwidth selector is 2 - the form's "automatic" - in every capture of both
+  bands. A width in MHz must not be written there.
+* The vendor's own AP sits on channel 52, which is in neither 5 GHz candidate
+  list, so its tuning was not what placed it there.
+
+## Multicast settings exist, and are never pushed to these APs
+
+The multicast pages live under AP?? and their configuration is
+`apmng_wserv` named `igmp_settings`:
+
+    igmp_snooping_enable on     igmp_drop_unknown 0
+    igmp_2g_rate 1              igmp_5g_rate 6
+    igmp_query_interval 60      igmp_max_resp_time 10
+
+It is writable - 2.4 GHz 11 Mbps, 5 GHz 12 Mbps, an interval of 120 and a
+response time of 20 are all accepted, while 24 Mbps, 180 and 30 are refused with
+-40209 - but changing it sends **no CAPWAP message at all**, and a reboot with
+the changed values sends none either. The page itself explains why: it displays
+"???????????AP??" (APs that do not support multicast optimisation
+were detected). These TL-7AP5100HC units are not multicast-capable, so there is
+nothing for the AC to configure.
+
+Neither set of changes survives a reboot: the AC keeps them in its running
+configuration until the page's ???? (save configuration) is used, which is a
+separate call this project has not recorded yet.

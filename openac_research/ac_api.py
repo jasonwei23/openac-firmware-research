@@ -161,6 +161,9 @@ CLIENT_TABLE = 'client_list'
 # Roaming is one global object, not a table, and only these fields are writable
 # from the AC's own page. The recorded `set` carries exactly these ten.
 ROAM_NAME = 'roam'
+IGMP_NAME = 'igmp_settings'
+IGMP_WRITABLE = ('igmp_snooping_enable', 'igmp_drop_unknown', 'igmp_2g_rate',
+                 'igmp_5g_rate', 'igmp_query_interval', 'igmp_max_resp_time')
 BALANCE_NAME = 'settings'
 MODE_NAME = 'wireless_network_mode'
 ROAM_WRITABLE = ('11k_switch', '11v_switch', '11r_switch',
@@ -339,6 +342,37 @@ class AcApi:
             payload[key] = value
         self.call({'method': 'set', 'apmng_roam': {ROAM_NAME: payload}})
         return payload
+
+    def igmp_settings(self):
+        """The multicast page's global object, `apmng_wserv.igmp_settings`.
+
+        The page was found by clicking through the AC's own navigation; the
+        request it sends is a plain `get` with a name, like `apmng_roam`. The
+        fields are `igmp_snooping_enable` (on/off), `igmp_drop_unknown` (0
+        forwards, 1 drops), `igmp_2g_rate` and `igmp_5g_rate` in Mbps, and
+        `igmp_query_interval` and `igmp_max_resp_time` in seconds.
+        """
+        answer = self.call({'method': 'get', 'apmng_wserv': {'name': IGMP_NAME}})
+        settings = answer.get('apmng_wserv', {}).get(IGMP_NAME)
+        if settings is None:
+            raise AcApiError('the AC returned no %s object' % IGMP_NAME)
+        return settings
+
+    def set_igmp_settings(self, **changes):
+        """Write the multicast settings; the AC validates the ranges itself.
+
+        Recording the limits costs a round trip each: 5G at 24 Mbps, an interval
+        of 180 and a maximum response time of 30 are all refused with -40209,
+        while 11/12 Mbps, 120 and 20 are accepted.
+        """
+        unknown = sorted(set(changes) - set(IGMP_WRITABLE))
+        if unknown:
+            raise ValueError('not writable: %s' % ', '.join(unknown))
+        settings = self.igmp_settings()
+        for key, value in changes.items():
+            settings[key] = str(value)
+        self.call({'method': 'set', 'apmng_wserv': {IGMP_NAME: settings}})
+        return settings
 
     def wlan_services(self):
         return parse_services(self.call({
