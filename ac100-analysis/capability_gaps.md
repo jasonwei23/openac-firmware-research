@@ -13,6 +13,9 @@ Legend
 | **reproduced** | we generate the same bytes, verified on a real AP |
 | **bytes only** | our bytes match the capture, the AP accepts them, the effect is not yet there |
 
+Enterprise services are generated too: `--radius IP[:PORT[:ACCT]]` plus a
+service with encryption 2, byte-identical to the capture.
+
 Both of these are generated from settings now: the hidden-SSID switch and the
 per-service upload/download limit, each confirmed byte for byte against a
 capture taken from the vendor AC's own configuration page.
@@ -45,7 +48,7 @@ them are wireless; the rest are the AC as a box (interfaces, routes, logging).
 
 | Capability | Air format | Evidence |
 | --- | --- | --- |
-| WLAN service: SSID, security, VLAN, broadcast | element 1024 + vendor 37 / private 99, then private 69 per radio, private 192 when keyed | **a real AP broadcast three services with three security modes at once** - WPA3-SAE, WPA2-PSK and open, 5 GHz ch 52, each BSSID carrying its service id |
+| WLAN service: SSID, security, VLAN, broadcast | element 1024 + vendor 37 / private 99, then private 69 per radio, private 192 when keyed | **a real AP broadcast four security modes** - open, WPA2-PSK, WPA2-Enterprise and WPA3-SAE - each on its own service, verified by what a client sees |
 | Removing a service | element 1027 inside the same 0x33DD01 message | **works on radio 1** - `IOTWifi` leaves the air on top of the recorded sequence; a removal on radio 2 leaves the service in place |
 | Adoption sequence in the vendor's three bursts | the 24 recorded payloads split before the radios, between radios and services, and after the services | two APs complete every message with result 0 |
 | Radio configuration: state, channel, bandwidth, power | elements 31, 1028, 1030, 1041, 1046 and 37 / private 8, 10, 43, 160, 142 | a real AP moved 6→11 and 52→149 dBm 27→17 |

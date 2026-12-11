@@ -891,3 +891,35 @@ page's field set is a known trap - that view carries `central_forward_switch` as
 the string `nil`, which the validator rejects - and it was avoided here. What is
 left is to record the page's own add request, with the selector set to 2, and
 compare it field by field.
+
+## 802.1X works: an enterprise service reaches the air
+
+The refusal was one field. Private 99's enterprise mode is `encryption = 2` with
+the four RADIUS fields, and the AC also insists on `key_update_intv` - which
+belongs to the shared-key modes and looks like it should be omitted. With it the
+add is accepted; without it the codes are -55302 or -55859 depending on whether
+`key` is present. Thirty-two combinations failed before that field was found, so
+the note is worth having: **key_update_intv is always sent, whatever the mode**.
+
+The captured body for radio 1, service 2, server 192.168.99.9:1812, key
+`radpass`:
+
+    01 02 0000 0064 03 00 02 03 02 00015180
+    01 c0a86309  01 c0a86309  01 c0a86309
+    0714 0000 0000
+    0007 "radpass"
+
+that is radio, service, VLAN, the fixed 0064 03 00 run, mode, auth, cipher, the
+key update interval, then three copies of `family + address` (the capture repeats
+the one server three times), three 16-bit ports - 1812, 0 and 0 - and the shared
+key with its length. This project's encoder reproduces all 55 bytes exactly,
+including the element header.
+
+On the air, with `--radius 192.168.99.9:1812:0 --wlan Probe-Ent:radpass:2`:
+
+    Probe-Ent    WPA2-Enterprise  CCMP  76:39:89:02:c1:ad
+    OpenAC-Lab   WPA2-Personal    CCMP  76:39:89:03:b8:cb
+
+So the four security modes the AC offers - open, WPA-PSK/WPA2-PSK, WPA/WPA2
+enterprise and WPA2-PSK/WPA3-SAE - are all reproduced and all checked by what a
+client sees.

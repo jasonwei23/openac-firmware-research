@@ -109,6 +109,24 @@ def parse_radio_spec(text):
     return config
 
 
+def parse_radius(text):
+    """Parse `IP[:PORT[:ACCT]]` into the dict private 99 needs for enterprise."""
+    if not text:
+        return None
+    parts = text.split(':')
+    if len(parts) > 3:
+        raise ValueError('%r is not IP[:PORT[:ACCT]]' % text)
+    radius = dict(ip=parts[0], port=1812, acct_port=0)
+    try:
+        if len(parts) > 1 and parts[1]:
+            radius['port'] = int(parts[1], 0)
+        if len(parts) > 2 and parts[2]:
+            radius['acct_port'] = int(parts[2], 0)
+    except ValueError:
+        raise ValueError('%r has a non-numeric port' % text) from None
+    return radius
+
+
 def parse_bandwidth_limit(text):
     """Parse `UPLINK:DOWNLINK` in kbps into the pair private 69 carries."""
     if not text:
@@ -213,6 +231,10 @@ def main(argv=None):
                              'encryption uses the AC enum (0 open, 1 WPA/WPA2-PSK, 4 WPA2/WPA3-SAE)')
     parser.add_argument('--ssid', help='Push this SSID once the AP reaches Run')
     parser.add_argument('--psk', default='', help='WPA passphrase for --ssid')
+    parser.add_argument('--radius', metavar='IP[:PORT[:ACCT]]',
+                        help='RADIUS server for enterprise services, default port 1812 '
+                             'and accounting 0; a service with encryption 2 uses it as '
+                             'the server and its PSK field as the shared key')
     parser.add_argument('--bw-limit', metavar='UPLINK:DOWNLINK',
                         help='per-client bandwidth control in kbps for every service, '
                              'as uplink:downlink (e.g. 5000:2000); omit for unlimited')
@@ -259,6 +281,7 @@ def main(argv=None):
                              'fields are rssi_restrict:rssi_kick, for weak-signal kick')
     args = parser.parse_args(argv)
     limit = parse_bandwidth_limit(args.bw_limit)
+    radius = parse_radius(args.radius)
 
     ac_mac = args.ac_mac
     system_config = None
@@ -308,6 +331,7 @@ def main(argv=None):
                                 vlan=spec['vlan'],
                                 hidden=bool(args.hidden_ssid),
                                 uplink=limit[0], downlink=limit[1],
+                                radius=radius,
                                 suppress_ssid=1 if args.hidden_ssid else 0,
                                 security=dict(private_type=99, fields=security, secret=key)))
     if args.ssid:

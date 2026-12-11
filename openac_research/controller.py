@@ -187,14 +187,16 @@ VENDOR_KEY_UPDATE = 86400
 WLAN_ENCRYPTION_OPEN = 0
 WLAN_ENCRYPTION_WPA_WPA2 = 1
 WLAN_ENCRYPTION_WPA2_WPA3 = 4
+WLAN_ENCRYPTION_WPA_ENTERPRISE = 2
 WLAN_ENCRYPTIONS = (WLAN_ENCRYPTION_OPEN, WLAN_ENCRYPTION_WPA_WPA2,
+                    WLAN_ENCRYPTION_WPA_ENTERPRISE,
                     WLAN_ENCRYPTION_WPA2_WPA3)
 
 
 def vendor_wlan_elements(radio_id, wlan_id, ssid, psk=b'', *,
                          encryption=WLAN_ENCRYPTION_WPA_WPA2,
                          vlan_candidate=VENDOR_VLAN, key_update=VENDOR_KEY_UPDATE,
-                         hidden=False):
+                         hidden=False, radius=None):
     """Add WLAN plus security, byte for byte as the vendor AC sends them.
 
     Both captured bodies carry the security mode twice — right after the radio
@@ -222,12 +224,43 @@ def vendor_wlan_elements(radio_id, wlan_id, ssid, psk=b'', *,
                   header_u16_4=VENDOR_SECURITY_U16, header_u8_6=VENDOR_SECURITY_U8_6,
                   header_u8_7=VENDOR_SECURITY_U8_7, security_mode=encryption)
     if encryption != WLAN_ENCRYPTION_OPEN:
+        # key_update_interval is sent in every secured mode, enterprise included,
+        # which is what the AC's validator insists on before it accepts one.
         fields.update(auth_type=VENDOR_SECURITY_AUTH, encryption_algorithm=wlan_module.ENC_AES,
                       key_update_interval=key_update, redacted_secret_length=len(psk))
-    if encryption != WLAN_ENCRYPTION_OPEN and not psk:
+    if encryption == WLAN_ENCRYPTION_WPA_ENTERPRISE:
+        if not radius:
+            raise ValueError('An enterprise service needs radius={ip, port, acct_port, key}')
+        address = _ipv4_octets(radius['ip'])
+        # The capture repeats the same server three times, for the primary and
+        # the two it does not have; the ports are authentication, accounting, 0.
+        fields.update(addresses=[dict(family=1, address_hex=address.hex())] * 3,
+                      ports_or_options=(int(radius.get('port', 1812)),
+                                        int(radius.get('acct_port', 0)), 0))
+        psk = radius.get('key', psk)
+        if isinstance(psk, str):
+            psk = psk.encode('utf-8')
+        fields['redacted_secret_length'] = len(psk)
+        if not psk:
+            raise ValueError('An enterprise service needs a shared key')
+    elif encryption != WLAN_ENCRYPTION_OPEN and not psk:
         raise ValueError('A secured service needs a key')
     security = encode_security(99, fields, psk)
     return [add_wlan, private_element(99, security, OBSERVED_VENDOR_FIELD, 99)]
+
+
+def _ipv4_octets(text):
+    """Turn `192.168.99.9` into its four bytes, rejecting anything else."""
+    parts = str(text).split('.')
+    if len(parts) != 4:
+        raise ValueError('radius ip must be four decimal octets')
+    try:
+        octets = bytes(int(part, 10) for part in parts)
+    except ValueError:
+        raise ValueError('radius ip must be decimal octets') from None
+    if any(octet > 255 for octet in octets):
+        raise ValueError('radius ip octet out of range')
+    return octets
 
 
 class Controller:
@@ -647,7 +680,8 @@ class Controller:
                     wlan.get('psk', b''),
                     encryption=wlan.get('encryption', WLAN_ENCRYPTION_WPA_WPA2),
                     vlan_candidate=wlan.get('vlan', VENDOR_VLAN),
-                    hidden=bool(wlan.get('hidden')))
+                    hidden=bool(wlan.get('hidden')),
+                    radius=wlan.get('radius'))
                 return capwap.encode_control(
                     VENDOR_WLAN_MESSAGE_TYPE, self.next_sequence(),
                     b''.join(bytes(element) for element in elements),
