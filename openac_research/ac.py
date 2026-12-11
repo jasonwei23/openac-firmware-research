@@ -467,7 +467,9 @@ def main(argv=None):
         if not isinstance(defences, dict) or not defences:
             print('--defences needs the JSON `ac_wlan.py defences` prints', file=sys.stderr)
             return 2
-        system_config = dict(system_config, defences=defences)
+        # The controller already holds this dict, so the defences have to go
+        # into it rather than into a copy of it.
+        system_config['defences'] = defences
         print('The four defence payloads will follow the AP\'s own bindings, for %d APs'
               % len(defences), file=sys.stderr)
 

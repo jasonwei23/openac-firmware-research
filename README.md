@@ -129,7 +129,7 @@ reboot discards anything that was not saved. The same module,
 | Radio state, channel, power, RSSI thresholds | retunes a radio that has no clients, and the vendor's own RRM candidate lists move both bands (6 to 1, 52 to 36) |
 | Rate sets | every 11a/11b/11g/11n/11ac/11ax window and the three multicast rates in the rate elements are mapped and built from the AC's own rate object |
 | Roaming block | 36 bytes, every value confirmed by a differential capture |
-| DHCP and ARP/ND defences | the servers and entries bound to each AP, built as private 71/72/97 byte for byte from the AC's own bindings; the live bring-up was not confirmed on 2026-12-12, see the hardware notes |
+| DHCP and ARP/ND defences | the servers and entries bound to each AP, built as private 71/72/97 byte for byte and confirmed in a live session; private 98 only ever carries the flag |
 | Client table | associations, departures, addresses, roams and the AP's whole client table with band and RSSI |
 
 What is decoded but not generated, what is only readable through the AC's API,

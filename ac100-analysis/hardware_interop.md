@@ -838,23 +838,35 @@ read out of element 38 in its Join Request - so each AP gets its own records.
 `ac_wlan.py defences` prints the table and the `--defences` file `ac.py` takes;
 `--defences` without `--system-push` is an error rather than a silent no-op.
 
-### What the live check did not show
+### What the live run showed, and what it did not
 
-The rebuild is byte-exact, but the run that was supposed to confirm it on the
-air did not confirm anything: the APs joined, acknowledged every message with
-result 0 - `wlan_pushed` true in the log - and then kept broadcasting the
-vendor's `IOTWifi` and `RoomWifi` on the vendor's channels, while the push had
-asked for channel 36 on the 5 GHz radio. The same command with `--defences`
-removed behaved identically, which rules the four defence payloads out as the
-cause; the same push did reach the air on 2026-12-11 23:14 with `--wlan-id 3`.
+One live run put the per-AP half on the wire: the AC's own two APs joined, the
+one with a server and an entry bound received
+
+    71 01 01 00 00 00 01 00 c0a86301 0000
+    72 01 01 00 00 00 01 c0a86302 245a5f46d4df
+    97 01 01 00 00 00 00
+
+and the one with nothing bound received `00 01 00 00 00 00` four times, so the
+per-AP selection and the payloads are confirmed against a live session and not
+just against a captured one.
+
+What that run did **not** show is a service on the air. The APs acknowledged
+every message with result 0 - `wlan_pushed` true in the log - and then kept
+broadcasting the vendor's `IOTWifi` and `RoomWifi` on the vendor's channels,
+including a run that asked for channel 36, and a run that asked to overwrite
+service id 1. The same command with `--defences` removed behaved identically,
+which rules the four defence payloads out; the same push did reach the air on
+2026-12-11 23:14 with `--wlan-id 3`.
 
 So on the evening of 2026-12-12 these two APs stopped applying a stand-in AC's
-configuration at all, and that is unexplained - the likely candidates are the
-configuration the vendor AC had just saved and committed to them, or the config
-checksum (private 65) this project does not send unless `--post-checksum` is
-given. Whoever picks this up should start by giving the APs an empty service
-table - the vendor AC with no services saved, or the AP's uplink bounced - and
-re-running the same command, because everything else about it is measured.
+configuration at all - acked, never applied - and that is unexplained. The
+likely difference from the run that worked is the configuration the vendor AC
+saved and committed to them between the two, or the config checksum (private 65)
+this project does not send unless `--post-checksum` is given. Whoever picks this
+up should start by giving the APs an empty service table - the vendor AC with no
+services saved, or the AP's uplink bounced - and re-running the same command,
+because everything else about it is measured.
 
 ## Clients, from the AP's own reports
 
