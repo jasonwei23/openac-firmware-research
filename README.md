@@ -369,9 +369,9 @@ Ordered by what blocks something, from
 - **A live radio change on a radio that has clients.** Our own bytes retune an
   idle 5 GHz radio from 52 to 149, but a radio carrying clients keeps its
   channel through the same run, and the AP's own report stays at the old values.
-- **The rest of private 82**, whose 27 unexplained bytes per client should carry
-  rates and traffic; the AC's own client table is the ground truth, but only
-  while clients are associated.
+- **The rest of private 82.** Its 27 unexplained bytes carry nothing the AC's own
+  client table exposes - it has no traffic columns - so there is no ground truth
+  to check a reading against yet.
 - **The per-radio switches** (`mode`, `manage_frame_rate`, `short_gi`,
   `supp_11ax`, `twt`, OFDMA) belong on bits of private 10 and 142 instead of the
   two captured constants this project replays.

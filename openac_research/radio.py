@@ -182,25 +182,59 @@ def custom_radio_param(radio_id, mode, rssi_restrict=-80, rssi_kick=-80):
                           bytes([radio_id, mode]) + body)
 
 
-def rate_set(radio_id):
-    """Private 10: the supported and basic rates of the radio."""
+# Offsets inside the 55-byte private-10 payload, established by a differential:
+# switching the 11a supported set from five codes to four and the 11n mask from
+# 31 to 15 produced a payload whose only differences are these windows.
+RATE_11A_BASE_OFFSET = 1    # three standard-rate codes
+RATE_11A_SUPP_OFFSET = 9    # five codes, zero padded
+RATE_11N_MASK_OFFSET = 53   # the 11n bitmask, the page's 11n_supp as a byte
+
+
+def _rate_codes(values, width, name):
+    codes = []
+    for value in values or ():
+        code = int(value)
+        if not 0 < code < 0x100:
+            raise ValueError('%s code outside 1..255' % name)
+        codes.append(code)
+    if len(codes) > width:
+        raise ValueError('%s holds at most %d codes' % (name, width))
+    return bytes(codes) + bytes(width - len(codes))
+
+
+def rate_set(radio_id, rates=None):
+    """Private 10: the basic and supported rates of one radio.
+
+    Without `rates` this is the captured payload. With a ???? entry it is the
+    capture with the 11a windows and the 11n mask rewritten, which is the part a
+    differential established; the 11b and 11g blocks in the middle are still the
+    captured bytes because nothing has moved them yet.
+    """
     _uint(radio_id, 0xff, 'radio id')
-    return vendor_element(PRIVATE_RATE,
-                          bytes([radio_id, RATE_SET_CONSTANT]) + RATE_SET)
+    payload = bytearray(bytes([radio_id, RATE_SET_CONSTANT]) + RATE_SET)
+    if rates is not None:
+        payload[RATE_11A_BASE_OFFSET:RATE_11A_BASE_OFFSET + 3] = _rate_codes(
+            rates.get('11a_base'), 3, '11a base')
+        payload[RATE_11A_SUPP_OFFSET:RATE_11A_SUPP_OFFSET + 5] = _rate_codes(
+            rates.get('11a_supp'), 5, '11a supported')
+        mask = rates.get('11n_supp')
+        if mask is not None:
+            payload[RATE_11N_MASK_OFFSET] = _uint(int(mask), 0xff, '11n mask')
+    return vendor_element(PRIVATE_RATE, bytes(payload))
 
 
-def rate_11ax(radio_id):
-    """Private 160, `CWVendorInfo_11ax_rate`: one four-byte 11ax rate field."""
+def rate_11ax(radio_id, mask=None):
+    """Private 160: `radio, 0, <11ax_supp as a byte>, 0`."""
     _uint(radio_id, 0xff, 'radio id')
-    return vendor_element(PRIVATE_11AX_RATE,
-                          bytes([radio_id, 0, RATE_11AX_CONSTANT, 0]))
+    value = RATE_11AX_CONSTANT if mask is None else _uint(int(mask), 0xff, '11ax mask')
+    return vendor_element(PRIVATE_11AX_RATE, bytes([radio_id, 0, value, 0]))
 
 
-def rate_11ac(radio_id):
-    """Private 43, `CWVendorInfo_11ac_rate`: only the 5 GHz radio carries it."""
+def rate_11ac(radio_id, mask=None):
+    """Private 43: `radio, 0, <11ac_supp as a byte>, 0`, 5 GHz only."""
     _uint(radio_id, 0xff, 'radio id')
-    return vendor_element(PRIVATE_11AC_RATE,
-                          bytes([radio_id, 0, RATE_11AC_CONSTANT, 0]))
+    value = RATE_11AC_CONSTANT if mask is None else _uint(int(mask), 0xff, '11ac mask')
+    return vendor_element(PRIVATE_11AC_RATE, bytes([radio_id, 0, value, 0]))
 
 
 def frame_rate_control(radio_id, band=1):
@@ -258,12 +292,13 @@ def override_config_template(frames, overrides):
 def radio_config(radio_id, channel, tx_power_dbm, *, band=1, mode=None,
                  bandwidth=2, rssi_restrict=-80, rssi_kick=-80, dtim_period=1,
                  beacon_interval=100, country='CN ', rts_threshold=2346,
-                 fragmentation_threshold=2346, enabled=True):
+                 fragmentation_threshold=2346, enabled=True, rates=None):
     """The whole per-radio message body, in the order the vendor AC sends it.
 
     `band` selects the rate block and the elements that only exist on one band:
     1 for 2.4 GHz, 2 for the 5 GHz radio. `mode` is `rf_entry.mode`, which the
     capture shows as 12 and 13 and which the vendor repeats inside private 8.
+    `rates` is a ???? entry group, or None to replay the captured constants.
     """
     if band not in BAND_MARKER:
         raise ValueError('band must be 1 or 2')
@@ -278,9 +313,9 @@ def radio_config(radio_id, channel, tx_power_dbm, *, band=1, mode=None,
                                         country=country),
                 custom_radio_param(radio_id, mode, rssi_restrict=rssi_restrict,
                                    rssi_kick=rssi_kick),
-                rate_set(radio_id)]
+                rate_set(radio_id, rates)]
     if band == 2:
-        elements.append(rate_11ac(radio_id))
-    elements.append(rate_11ax(radio_id))
+        elements.append(rate_11ac(radio_id, None if rates is None else rates.get('11ac_supp')))
+    elements.append(rate_11ax(radio_id, None if rates is None else rates.get('11ax_supp')))
     elements.append(frame_rate_control(radio_id, band))
     return elements

@@ -10,7 +10,7 @@
   "shared_files": {
     "openac_research/__init__.py": "901e25050d9243fdbe6409f9edd799325bf6feb4b6a7e83eaf289baf98e3ebc7",
     "openac_research/__main__.py": "3a86c908c95c325d0bf610236c8d017e23e0a049bdc0380d7fdd9430f48f6d66",
-    "openac_research/ac.py": "8b84f4095910193cbb9e3dd8bd494bb17bd0ef9b9702c0510681d49e1e56e0fb",
+    "openac_research/ac.py": "cb99021bbc0427567238707c9c3f8512566b404de47814a2de637b95fcf9f644",
     "openac_research/ac_api.py": "48837b16408aa8aba14c17c2f1c5cb062e388e1f4e79a5ddde30acffa99f0497",
     "openac_research/ac_service.py": "57648e99ce33678a7a71b69f1c09a1dc0c6d291e352fdb9ab91d953547a36d7b",
     "openac_research/aes.py": "d180c530595f99120d4c8ca3bdd785256ba7be790dff580f9513800de12153a4",
@@ -23,7 +23,7 @@
     "openac_research/elf.py": "e4e2c99482c9b57e8cf1b0550e34b150bb8dae7ded27790448d85a8f562ae07b",
     "openac_research/portal.py": "1aa811246e1cfc09af9186f041090b75a4e5a22c817a6067475f5b054216b000",
     "openac_research/private_elements.py": "7fcfc37e152d32a63a6988f0d0d44295e3ea39050b7ad19d02db544b972b9e42",
-    "openac_research/radio.py": "55534cedebb25438b3938b0340c75a32820479423d5fc2ee1d4dc73ec6acc1a9",
+    "openac_research/radio.py": "f27f1a8af498f1da0cb692591c5d4a9a4c4c83e27716be3706df1aaf5f806b80",
     "openac_research/roam.py": "ec3e82442d70fa7f64fb84922bf34a84e7356ddaee130e1fc9ca20eb188dc61e",
     "openac_research/squashfs.py": "b95367126817fb30736fe0d7448caba442c3b18ddd2db2ca51741c1abb8a4fe4",
     "openac_research/system_push.py": "d3191b1c086ef3987bfec842ab5d7e6e400649120867bd7b4f45047a1aa6ad44",

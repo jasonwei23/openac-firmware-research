@@ -539,31 +539,43 @@ AC puts in the same place in both, and the six record ids are 1 to 6.
 records; the same payloads can be read from the command line with
 `python3 -m openac_research --element 37 --private-type 42 --hex HEX`.
 
-## Rates, read and written, and not yet mapped to the wire
+## Rates: read, written, and now on the wire
 
 ???? is `apmng_rate`, six entries read in one call: `rate_11a`, `rate_11b`,
 `rate_11g`, `rate_11n`, `rate_11ac` and `rate_11ax`. Each carries a mandatory set
 (`*_base`), a supported set (`*_supp`) and a multicast rate (`*_mult`):
 
-    rate_11a   11a_base ["12","24","48"]   11a_supp ["18","36","72","96","108"]   11a_mult -1
-    rate_11b   11b_base ["2","4"]          11b_supp ["11","22"]                   11b_mult -1
-    rate_11g   11g_base ["2","4","11","22"]  11g_supp [eight values]              11g_mult -1
-    rate_11n   11n_base -1                 11n_supp "31"
-    rate_11ac  11ac_base -1                11ac_supp "11"
-    rate_11ax  11ax_base -1                11ax_supp "23"
+    rate_11a   11a_base ["12","24","48"]      11a_supp ["18","36","72","96","108"]   11a_mult -1
+    rate_11b   11b_base ["2","4"]             11b_supp ["11","22"]                   11b_mult -1
+    rate_11g   11g_base ["2","4","11","22"]   11g_supp [eight values]                11g_mult -1
+    rate_11n   11n_base -1                    11n_supp "31"
+    rate_11ac  11ac_base -1                   11ac_supp "11"
+    rate_11ax  11ax_base -1                   11ax_supp "23"
 
-The `11n`, `11ac` and `11ax` sets are bitmasks rather than lists, which is why
-they read back as a number. `ac_api.rate_settings()` and
-`set_rate_settings()` read and write them, `tools/ac_wlan.py rates` prints them
-and `--set rate_11a.11a_supp='["36","72"]'` writes one field: dropping `18` from
-the 11a supported set took effect and restoring the list put it back, so the
-write path works.
+Those numbers are **wire codes, not Mbps**: the page shows 6, 9, 12 ... 54 Mbps
+and stores 12, 18, 24 ... 108, which is twice the Mbps. `11n`, `11ac` and `11ax`
+are bitmasks, which is why they read back as a number.
 
-What is **not** done is the wire mapping. Private 10 and 142 still carry the two
-constants captured from this AC; changing a rate set and diffing a fresh adoption
-would say which bits they use, and the page's own note says a rate change only
-reaches an already-adopted AP after the radio is restarted, which is what makes
-that experiment a reboot rather than a push.
+The differential: `11a_supp` dropped from five codes to four, `11n_supp` from 31
+to 15, `save_cfg`, reboot. Private 10 became
+
+    radio 0c 18 30 00 00 00 00 00 12 24 48 60 6c ... ff 1f 00     before
+    radio 0c 18 30 00 00 00 00 00 24 48 60 6c 00 ... ff 0f 00     after
+
+so inside the 55-byte payload the 11a basic codes sit at offset 1, the supported
+codes in a five-byte window at offset 9, and the 11n bitmask at offset 53. Wired
+codes beyond the list are zero, which is why the removed `12` left a zero at the
+end of its window rather than shrinking the payload.
+
+Private 43 and 160 are simpler still: `radio, 0, <11ac_supp>, 0` and `radio, 0,
+<11ax_supp>, 0`, with this AC reading 0x0b and 0x17.
+
+`radio.rate_set()` and `radio.rate_11ac()`/`rate_11ax()` now build from a
+???? group when one is supplied, and reproduce both captures byte for byte -
+the unchanged one and the one from this experiment. `--rates FILE` takes the JSON
+`ac_wlan.py rates` prints and uses it for every radio; without it the captured
+constants are replayed as before. The 11b and 11g blocks in the middle of private
+10 are still captured bytes, because nothing has moved them yet.
 
 ## Steering, tuning, and what is only a decision
 

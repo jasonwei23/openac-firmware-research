@@ -290,6 +290,9 @@ def main(argv=None):
     parser.add_argument('--rrm', metavar='FILE',
                         help='plan both radios from the AC\'s own RRM settings, as the '
                              'JSON of its apmng_rrm settings object; overrides --radio')
+    parser.add_argument('--rates', metavar='FILE',
+                        help='JSON from `ac_wlan.py rates`; the per-radio rate '
+                             'elements are built from it instead of replayed')
     parser.add_argument('--radio', action='append', default=[], metavar='RADIO:CH:POWER',
                         help='per-radio configuration pushed once the AP is in Run, '
                              'as radio_id:channel:tx_power_dbm (repeatable, e.g. '
@@ -435,6 +438,19 @@ def main(argv=None):
                             radio_config=radio_config, roam_control=roam_control,
                             system_config=system_config, ac_mac=ac_mac,
                             private_key=private_key, certificate=certificate)
+    rates = None
+    if args.rates:
+        try:
+            rates = json.loads(pathlib.Path(args.rates).read_text(encoding='utf-8'))
+        except (OSError, ValueError) as exc:
+            print('Cannot read %s: %s' % (args.rates, exc), file=sys.stderr)
+            return 2
+        if not isinstance(rates, dict) or not rates:
+            print('--rates needs the JSON `ac_wlan.py rates` prints', file=sys.stderr)
+            return 2
+        for entry in radio_config:
+            entry['rates'] = rates
+
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)
     if not args.allow_plaintext_control:
