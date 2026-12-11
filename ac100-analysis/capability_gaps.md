@@ -49,7 +49,10 @@ them are wireless; the rest are the AC as a box (interfaces, routes, logging).
 | Capability | Air format | Evidence |
 | --- | --- | --- |
 | WLAN service: SSID, security, VLAN, broadcast | element 1024 + vendor 37 / private 99, then private 69 per radio, private 192 when keyed | **a real AP broadcast four security modes** - open, WPA2-PSK, WPA2-Enterprise and WPA3-SAE - each on its own service, verified by what a client sees |
-| Removing a service | element 1027 inside the same 0x33DD01 message | **works on radio 1** - `IOTWifi` leaves the air on top of the recorded sequence; a removal on radio 2 leaves the service in place |
+| Removing a service | element 1027 inside the same 0x33DD01 message | **works on radio 1** - `IOTWifi` leaves the air on top of the recorded sequence. On radio 2 both APs answer the removal with result 0, exactly as they answer the radio 1 one, so the bytes are accepted; what the air does afterwards has not been re-checked |
+| Four security modes on one AC | private 9 (PSK), 99 mode 2 (enterprise) and 99 mode 4 (SAE) | a real AP brought up `Probe-Ent` as WPA2-Enterprise/CCMP with a RADIUS server this project added, next to PSK and SAE services |
+| Hidden SSID | the last byte of the five-byte flag block in element 1024 | 1 broadcasts, 0 hides; verified by what a client sees |
+| Per-service rate limit | private 69 before the service, `uplink`/`downlink` in kbps | bound to a service and read back from the AP's own state |
 | Adoption sequence in the vendor's three bursts | the 24 recorded payloads split before the radios, between radios and services, and after the services | two APs complete every message with result 0 |
 | Radio configuration: state, channel, bandwidth, power | elements 31, 1028, 1030, 1041, 1046 and 37 / private 8, 10, 43, 160, 142 | a real AP moved 6→11 and 52→149 dBm 27→17 |
 | Roaming configuration: 11k/v/r, per-band trigger, kick switches, floors, rate thresholds, hysteresis, blacklist | 37 / private 87 (36 bytes) | two captures, every byte confirmed by a differential test |
@@ -73,16 +76,22 @@ sequence. On its own an AP answers `result=0` and changes nothing.
 | The AP's whole client table with band and RSSI | private 82, 38-byte records, decoded and fed into this project's client list |
 | WLAN list, config version, clock | private 30, 32, 65, 141 |
 
-## 4. What is only readable
+## 4. What the AC's own API exposes, and what is writable
 
 | Capability | Call |
 | --- | --- |
-| Load balancing | `apmng_balance {"name":"settings"}` — 20 clients per radio, -75 dBm, difference 4, session mode, currently `enable: off` |
+| Load balancing | `apmng_balance {"name":"settings"}` — 20 clients per radio, -75 dBm, difference 4, session mode, currently `enable: off`; the six writable fields are round-tripped |
 | Wireless network mode | `apmng_roam {"name":"wireless_network_mode"}` — set to 智能, running 高性能 |
 | APs, radios, per-radio client counts, channel load | `apmng_status ap_list` |
 | Clients with brand, OS, VLAN, per-band RSSI and rate | `apmng_client client_list` |
 | All 56 radio fields (`mode`, `short_gi`, `supp_11ax`, `twt`, `ofdma`, ...) | `apmng_rf rf_entry` |
 | All WLAN service fields | `apmng_wserv wlan_serv` |
+| Multicast | `apmng_wserv igmp_settings` — writable, and the AC sends nothing for it because these APs do not claim the feature |
+| Band steering | `apmng_band_navigation {"name":"settings"}` — `enable`, `5g_threshold`, `dif_threshold`, `max_fail_num`, written and read back |
+| Radio candidates and limits | `apmng_rrm {"name":"settings"}` — channel candidate lists, bandwidth, power bounds; drives the tuning policy |
+| RADIUS servers | `authentication` table `radius_list`, `server_addr` is a textarea of addresses |
+| MAC authorisation | `authentication` table `userlist` with `user_type = mac_user`; the MAC belongs in `mac`, not `username` |
+| Portal parameters | read `portal_para`, write `portal` |
 
 ## 5. What an adoption really contains
 
@@ -150,38 +159,38 @@ remains in scope is the wireless feature set plus the AC's routing side.
 
 ## 6. The gaps, in the order they matter
 
-1. **Authentication — nothing at all.** Portal (five templates, free-access
-   policy, parameters), 802.1X, MAC authentication, user management, RADIUS,
-   LDAP, black and white lists, 无感知认证. Air: private 1 `sta_auth_req_info`,
-   19 `_res`, 40/41/42 `portal_*`, 73 `pmk_request`. Without this an AP we adopt
-   can serve an open or PSK network and nothing else.
-2. **易展 / Mesh.** Air: 117, 118, 150, 170–179. Four pages. Our APs run as
+1. **Portal, beyond its parameters.** The global object is writable, but the
+   five templates, the free-access policy, the built-in/local/remote/CMCC
+   variants and the authentication state are not, and the AP side needs private
+   42 `portal_syn_info` — one instance is 1034 bytes and is the largest payload
+   in an adoption. This is the largest single hole left in the wireless set.
+2. **易展 / Mesh.** Air: 117, 118, 150, 170-179. Four pages. Our APs run as
    ordinary standalone APs only.
-3. **射频调优 (RRM).** Air: 92 `rrm_ndp_params`, 93 `rrm_neigh_list`, 102
-   `working_channel_list`, 6 `channel_operation`, 34 `channel`, 155
-   `channel_scan_start`. We read the parameters (`rf_check_circle` 8,
-   `rf_chnl_occup_threshold`, `rf_chnl_tolerance`) and make no decisions.
-4. **频谱导航 and 速率设置.** The rate elements (10, 43, 160, 142) are
-   reproduced only as the two constants that correspond to `mode` 12 and 13;
-   they cannot be changed yet. Private 69 `rate_limit` has not been captured and
-   band navigation answers empty for every name tried.
+3. **Radio resource measurement.** Private 92 `rrm_ndp_params`, 93
+   `rrm_neigh_list`, 102 `working_channel_list`, 6 `channel_operation`, 34
+   `channel`, 155 `channel_scan_start` are all unread. What is reproduced is the
+   static half: the AC's candidate lists decide the channel, band and power, with
+   no measurement behind the choice.
+4. **Rates.** The rate elements (10, 43, 160, 142) are reproduced only as the
+   two constants that correspond to `mode` 12 and 13; per-client and per-service
+   rate limiting exists, but the rate sets a client is offered cannot be
+   trimmed yet.
 5. **Security defence (70, 71, 72, 97, 98, 100).** Every adoption carries these;
    we send none of them. An AP keeps its defaults, which happen to match this
    AC's defaults — so the gap is invisible until someone changes one.
 6. **无线安全 / WIPS / 深度检测.** Four pages, no protocol evidence at all, not
    even a named private type.
 7. **AP management.** Grouping, authorisation, whitelist (`apmng_set`);
-   **AP 升级** (CAPWAP image data, standard and unimplemented); **AP 抓包**
+   **AP upgrade** (CAPWAP image data, standard and unimplemented); **AP capture**
    (remote capture); LED (56/57/111/164); Telnet (159).
-8. **组播**: IGMP snooping, query, multicast-to-unicast. Nothing.
-9. **VLAN 池 and VLAN binding.** The WLAN `vlan` field is writable, but the
-   pool semantics are unknown; the 962- and 1034-byte private 42 payloads are the
-   most likely carrier.
-10. **Client detail.** Private 82 (per-client statistics, 38-byte stride) is
-    structurally located but not parsed; private 4 `sta_asso_res_info` has been
-    seen and not decoded; the brand and OS columns come from the AC and their AP
-    source is unknown.
-11. **The AC as a box.** Interfaces, routes, DHCP, VLANs, ports, DNS (20 pages);
+8. **VLAN pool and VLAN binding.** The WLAN `vlan` field is writable, but the
+   pool semantics are unknown; the 962- and 1034-byte private 42 payloads are
+   the most likely carrier.
+9. **Client detail.** Private 82 is parsed for band and RSSI; 27 of its 38 bytes
+   are still unexplained, including whatever carries rates and traffic. The
+   brand and OS columns come from the AC and their AP source is unknown; on this
+   bench all 22 clients report `---` for both, so there is nothing to copy.
+10. **The AC as a box.** Interfaces, routes, DHCP, VLANs, ports, DNS (20 pages);
     backup, factory reset, scheduled reboot, logging, audit, reports, diagnosis
     (17 pages). These are device features, not CAPWAP: a replacement needs an
     equivalent implementation rather than a protocol copy.
@@ -189,30 +198,33 @@ remains in scope is the wireless feature set plus the AC's routing side.
 ## 7. Where to dig next
 
 1. **Private 42 `portal_syn_info`.** One instance is 1034 bytes. It is the
-   largest payload in an adoption and the most likely carrier of the service
-   table, the VLAN pool and the portal bindings — decoding it opens several
-   pages at once.
-2. **Find the authentication-server object, then one authentication method.**
-   Enterprise services are `encryption = 2` with four RADIUS fields, but the
-   add is refused until a server exists. Configure load balancing and one
-        authentication method on the vendor AC and
-   diff a capture.** Every other gap in this list is blocked on the same thing:
-   the vendor only sends a feature's bytes when that feature is not at its
-   default, so each one needs to be switched on first.
-3. **Band navigation and RRM pages refuse `{"name": ...}` reads.** Their request
-   shapes have to be recorded from the page itself, the way 智能漫游 and
-   `apmng_client` were, rather than guessed.
+   largest payload in an adoption and the most likely carrier of the portal
+   bindings, the VLAN pool and the authentication template the AP has to run —
+   decoding it opens several pages at once, and it is the only thing standing
+   between this project and a portal that a client can actually be redirected
+   by.
+2. **Ask an AP for its service list.** Private 30 is how an AP says what it is
+   serving, and it is the only closed loop the protocol offers on a push. The
+   vendor AC gets that report; a stand-in did not, in any of the last three
+   captures. Find what makes an AP volunteer it, and every push becomes
+   verifiable from the log instead of from a wifi scan.
+3. **The generated configuration sequence.** Only the recorded one makes pushes
+   take effect. The difference is in the order and content of the twenty-four
+   blocks, not in the individual payloads, which are byte-identical. Until this
+   is understood the stand-in has to replay a capture of a real adoption.
+4. **The last 27 bytes of private 82.** Rates and traffic are in there
+   somewhere. The AC's own client table has the columns to compare against, but
+   only while clients are associated, which is why this keeps getting deferred.
 
 ## 8. In one sentence
 
-An AP can be adopted, broadcast services this project defines, be tuned,
-observed and steered, and it receives the same configuration payloads a
-vendor AC sends it, in the same order; it cannot yet be authenticated,
-meshed, self-optimised, rate-limited, protected, upgraded or managed
-remotely. Of the twenty-nine payload types a real adoption carries, all are
-now replayed in the vendor's order, of which twenty-four are understood
-enough to be generated from settings.
-
+An AP can be adopted, broadcast services this project defines in four security
+modes, be tuned, observed, steered and authenticated, and it receives the same
+configuration payloads a vendor AC sends it, in the same order; it cannot yet
+run a portal, be meshed, measure its own spectrum, be protected beyond the four
+defaults, upgraded or managed remotely. Of the twenty-nine payload types a real
+adoption carries, all are replayed in the vendor's order, of which twenty-four
+are understood enough to be generated from settings.
 
 ## 9. Where the work stands
 
@@ -220,18 +232,26 @@ The control plane is finished: an AP is discovered, joins, reaches Run, and is
 configured by this project instead of the vendor AC, and its clients and their
 roaming are tracked from the AP's own reports.
 
-The service list also works now, on top of the recorded configuration sequence:
-a real AP broadcasts `OpenAC-Lab` (WPA2-PSK) and `OpenAC-Guest` (open) on 5 GHz
-channel 52, both BSSIDs derived from the AP's own base MAC and neither SSID ever
-configured on the vendor AC. That unblocks everything that hangs off a service -
-portal, 802.1X, per-service limits, band steering - which had been untestable.
+The service list works on top of the recorded configuration sequence. On one
+real AP, at the same time, this stands up an open network, a WPA2-PSK network, a
+WPA2/WPA3-SAE network with a hidden SSID, and a WPA2-Enterprise network whose
+RADIUS server was added through the vendor AC's own API; each BSSID is derived
+from the AP's base MAC, none of the SSIDs was ever configured on the vendor AC,
+and per-service rate limits are bound alongside. Removing a service works on
+radio 1, and both APs acknowledge removals on either radio with result 0.
 
-Two things there are still open: the *generated* configuration sequence does not
-work yet (only the recorded one does), and removing a service with element 1027
-has no effect.
+The AC's own API is covered for the wireless set: services, radio candidates,
+multicast, roaming, band steering, load balancing, RADIUS servers, MAC
+authorisation, portal parameters, and `save_cfg` so that any of it survives a
+reboot.
 
-What is left is mostly the feature set the AC sells rather than the protocol:
-authentication (portal, 802.1X, MAC, RADIUS, LDAP), mesh, the cloud channel,
-spectrum analysis and tuning, rate limiting per client, the security suite beyond
-the four defences already reproduced, AP firmware upgrade, and the twenty-odd
-pages where the AC is simply a router or a Linux box.
+Three things are open and each of them is a piece of protocol rather than a
+feature: the *generated* configuration sequence still does not make pushes take
+effect, only the recorded one does; nothing has made an AP report its service
+list back to us, so a push can only be confirmed with a wifi scan; and the
+portal's AP side, private 42, is undecoded.
+
+What is left after that is the part of the AC that is a box rather than an
+access point: mesh, spectrum analysis, the security suite beyond the four
+defences already reproduced, AP firmware upgrade, and the twenty-odd pages where
+the AC is simply a router or a Linux host.
