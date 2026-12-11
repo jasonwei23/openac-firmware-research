@@ -979,3 +979,18 @@ list per AP and prints it with `--report`. In the last three runs at the bench
 the APs did not send private 30 at all, so the list stayed empty - the report
 itself became the finding. Whatever makes an AP volunteer that list is still
 unknown, and until it is known the only honest check on a push is an air scan.
+
+## Load balancing writes the same way band steering does
+
+`apmng_balance` name `settings` takes the six fields the page writes (`enable`,
+`mode`, `usr_threshold`, `rssi_threshold`, `dif_threshold`, `max_fail_num`) and
+ignores nothing else, so `set_balance_settings()` sends exactly those and leaves
+the read-only extras alone. Round-tripped at the bench: `usr_threshold` 20 -> 21,
+read back as 21, then set back to 20. Nothing was saved, so a reboot would have
+undone it anyway - the point of the exercise was the shape of the `set`, not the
+value.
+
+The same caution applies as to roaming: a `mode` of `session` means the AC
+decides which clients may associate, and no capture has ever shown this
+configuration travelling to an AP. A replacement has to make the decision; the
+page is the whole interface to it.

@@ -91,6 +91,9 @@ def main(argv=None):
         return 0
 
     if args.action == 'balance':
+        if args.set:
+            print('wrote %s' % ', '.join(sorted(api.set_balance_settings(
+                **dict(pair.split('=', 1) for pair in args.set)))))
         for key, value in sorted(api.balance_settings().items()):
             if key.startswith('.'):
                 continue

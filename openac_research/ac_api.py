@@ -206,6 +206,8 @@ IGMP_NAME = 'igmp_settings'
 IGMP_WRITABLE = ('igmp_snooping_enable', 'igmp_drop_unknown', 'igmp_2g_rate',
                  'igmp_5g_rate', 'igmp_query_interval', 'igmp_max_resp_time')
 BALANCE_NAME = 'settings'
+BALANCE_WRITABLE = ('enable', 'mode', 'usr_threshold', 'rssi_threshold',
+                    'dif_threshold', 'max_fail_num')
 MODE_NAME = 'wireless_network_mode'
 ROAM_WRITABLE = ('11k_switch', '11v_switch', '11r_switch',
                  'rssi_trigger_threshold_high_performance',
@@ -339,6 +341,24 @@ class AcApi:
             raise AcApiError('no %s in the answer' % BALANCE_NAME,
                              rows.get('error_code'))
         return settings
+
+    def set_balance_settings(self, **changes):
+        """Write the load-balancing configuration, one field at a time.
+
+        Like roaming and band steering, this is a decision the AC makes about a
+        client rather than bytes it sends to an AP, so the effect is only ever
+        visible as a client moving. Only the fields the page writes are
+        accepted; the read also returns statistics that are not writable.
+        """
+        unknown = sorted(set(changes) - set(BALANCE_WRITABLE))
+        if unknown:
+            raise ValueError('not writable: %s' % ', '.join(unknown))
+        settings = self.balance_settings()
+        payload = {key: settings[key] for key in BALANCE_WRITABLE if key in settings}
+        for key, value in changes.items():
+            payload[key] = value
+        self.call({'method': 'set', 'apmng_balance': {BALANCE_NAME: payload}})
+        return payload
 
     def wireless_network_mode(self):
         """The 无线网络模式 object: configured mode, effective mode, and timings.
