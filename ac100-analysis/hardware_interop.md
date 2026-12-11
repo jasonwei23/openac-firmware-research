@@ -838,6 +838,24 @@ read out of element 38 in its Join Request - so each AP gets its own records.
 `ac_wlan.py defences` prints the table and the `--defences` file `ac.py` takes;
 `--defences` without `--system-push` is an error rather than a silent no-op.
 
+### What the live check did not show
+
+The rebuild is byte-exact, but the run that was supposed to confirm it on the
+air did not confirm anything: the APs joined, acknowledged every message with
+result 0 - `wlan_pushed` true in the log - and then kept broadcasting the
+vendor's `IOTWifi` and `RoomWifi` on the vendor's channels, while the push had
+asked for channel 36 on the 5 GHz radio. The same command with `--defences`
+removed behaved identically, which rules the four defence payloads out as the
+cause; the same push did reach the air on 2026-12-11 23:14 with `--wlan-id 3`.
+
+So on the evening of 2026-12-12 these two APs stopped applying a stand-in AC's
+configuration at all, and that is unexplained - the likely candidates are the
+configuration the vendor AC had just saved and committed to them, or the config
+checksum (private 65) this project does not send unless `--post-checksum` is
+given. Whoever picks this up should start by giving the APs an empty service
+table - the vendor AC with no services saved, or the AP's uplink bounced - and
+re-running the same command, because everything else about it is measured.
+
 ## Clients, from the AP's own reports
 
 Everything the AP says about clients is readable because the AP-to-AC direction
