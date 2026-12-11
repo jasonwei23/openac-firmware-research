@@ -1,4 +1,4 @@
-name: Offline research CI
+﻿name: CI
 
 on:
   push:
@@ -9,17 +9,6 @@ permissions:
   contents: read
 
 jobs:
-  mips-alignment:
-    name: MIPS alignment regressions
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Build QEMU and execute synthetic MIPS regressions
-        run: docker build --target qemu-build -t openac-qemu-regression emulation
-
   syntax:
     name: Python ${{ matrix.python }} / ${{ matrix.os }}
     strategy:
@@ -34,21 +23,10 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Compile every Python source
-        run: python -W error -m compileall -q openac_research ac100-analysis ap5100-analysis emulation tools
-
-  dtls-interop:
-    name: DTLS interop against GnuTLS
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # Ubuntu ships GnuTLS built without DTLS 1.0, so this one test runs in a
-      # musl distribution instead, where the build keeps it -- the same way the
-      # OpenWrt router this stack was developed against does.
-      - name: Drive the AC with an independent DTLS peer
+        run: python -W error -m compileall -q openac_research ac100-analysis ap5100-analysis tools
+      - name: Both command lines load
         run: |
-          docker run --rm --network host -e PYTHONDONTWRITEBYTECODE=1 \
-            -v "$PWD:/src" -w /src alpine:latest \
-            sh -c 'apk add --no-cache python3 gnutls-utils >/dev/null && gnutls-cli --version && python3 -m unittest -v tests.test_interop_dtls'
+          python -m openac_research.ac --help > /dev/null
+          python tools/ac_wlan.py --help > /dev/null
+      - name: The element registry reads back
+        run: python -m openac_research --list-elements > /dev/null

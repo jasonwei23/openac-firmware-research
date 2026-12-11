@@ -244,8 +244,8 @@ why replaying it back changes nothing on the air.
 
 ## What is left for "the whole AC"
 
-The per-feature status lives in [feature_map.md](feature_map.md); this is the
-dependency order.
+The per-feature status lives in [capability_gaps.md](capability_gaps.md); this is
+the dependency order.
 
 1. **Radio configuration — answered.** The per-radio block (elements 31, 1028,
    1030, 1041, 1046 and private 10, 8, 142) is reproduced byte for byte from two
@@ -257,9 +257,11 @@ dependency order.
 3. **Client state — decoded.** Private 2 (`sta_asso_req_info`, MAC + signed
    RSSI), 3, 77 (`sta_ip`) and 90 populate a client table, which is where the
    AC's client list with its RSSI column comes from.
-4. **Roaming, load balancing, band steering, RRM.** Config tables are readable,
-   the air actions are not captured: private 87 `roaming_control` and 89
-   `roaming_result` are only named by the AP's element table. Each needs the
-   oracle treatment in feature_map.md: set it on the AC, capture, decrypt, diff.
+4. **Roaming - answered, and the rest of the steering family.** Private 87
+   `roaming_control` is reproduced byte for byte from four captures. Private 89
+   `roaming_result` and 90 are decoded from a real roam. Load balancing and band
+   steering configure decisions the AC makes about a client rather than bytes it
+   sends to an AP, so nothing about them is on the wire; RRM is answered
+   statically, from the AC's own channel candidate lists.
 5. **Firmware upload and reset** (image data, reset request) are standard CAPWAP
    and unimplemented.

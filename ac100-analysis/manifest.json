@@ -37,9 +37,8 @@
   "private_handler_family_count": 125,
   "validation_limits": [
     "Static analysis only; no firmware executable was run.",
-    "DTLS runtime settings and AP trust requirements are not yet established.",
     "Private handler string names do not establish numeric TLV IDs or wire layouts.",
-    "No independent controller or physical AP compatibility has been tested.",
+    "What the image contains is described here; what was verified against a capture or on real hardware is in hardware_interop.md and capability_gaps.md.",
     "AP model database exists but has not been decrypted."
   ],
   "extractor_validation": {

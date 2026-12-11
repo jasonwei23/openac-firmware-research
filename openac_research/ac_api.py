@@ -425,7 +425,7 @@ class AcApi:
     def save_config(self, timeout=180, poll=2):
         """Commit the running configuration so it survives a reboot.
 
-        The page's ???? button sends `{"method":"do","system":{"save_cfg":
+        The page's 保存配置 button sends `{"method":"do","system":{"save_cfg":
         null}}` and then polls `{"method":"get","system":{"name":
         "save_cfg_status"}}` until `progress` reaches 100. Without this call the
         AC keeps changes only in its running configuration: a reboot discards
@@ -539,7 +539,7 @@ class AcApi:
             'filter': [{'entry_id': value} for value in entry_ids]}})
 
     def radius_servers(self):
-        """The RADIUS server list, from the ????? page's own request.
+        """The RADIUS server list, from the 认证服务器 page's own request.
 
         The page asks for `authentication` table `radius_list`. Each row is keyed
         `radius_list_<n>` and carries `server_name`, `server_addr`,

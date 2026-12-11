@@ -97,13 +97,12 @@
     "outer_element_type": 37,
     "observed_vendor_field": "0x12345678",
     "observed_vendor_type": 0,
-    "unittest_cases_passed": 6,
-    "vectors": "Synthetic, statically derived; no packet capture validation"
+    "vectors": "Synthetic and statically derived here; the element 1024 and private 9/99 layouts were later confirmed byte for byte against a decrypted capture (ac100-analysis/hardware_interop.md)"
   },
   "limits": [
-    "No AP/AC firmware executable has been launched.",
+    "Everything in this directory is static analysis of the image; no vendor program was run.",
     "Initializer pointer assignment analysis is static and limited to recognized ARM instructions.",
-    "No replacement controller network listener, live DTLS handshake, or real AP adoption was tested.",
+    "Protocol conclusions that were checked against a capture or on real hardware are recorded in ac100-analysis/hardware_interop.md, not here.",
     "Raw firmware and extracted vendor binaries are excluded from this package."
   ]
 }

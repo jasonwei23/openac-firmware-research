@@ -260,15 +260,6 @@ def encode_bandwidth_control(radio_id, wlan_id, *, enabled=1, uplink=0, downlink
     return _pack('BIIBB', enabled, uplink, downlink, radio_id, wlan_id)
 
 
-def decode_bandwidth_control(data):
-    """Read the 11-byte private 69 the vendor sends after an ADD_WLAN."""
-    r = Reader(data)
-    result = dict(enabled=r.number('B'), uplink=r.number('I'), downlink=r.number('I'),
-                  radio_id=r.number('B'), wlan_id=r.number('B'))
-    result['extra_hex'] = r.data[r.at:].hex()
-    return result
-
-
 def encode_config_extension(radio_id, wlan_id):
     """Private 192 for one secured (radio, wlan) service.
 

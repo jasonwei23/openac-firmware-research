@@ -138,25 +138,6 @@ def payload_for(private, overrides):
     return _captured(private)
 
 
-def system_elements(**overrides):
-    """The whole set, in the vendor's order, as ready-to-send elements.
-
-    A private type can appear more than once (118 five times, 42 six times with
-    different contents), so each entry carries its own payload; only the first
-    entry of a parameterised type is rebuilt from the setting.
-    """
-    elements = []
-    built = set()
-    for vendor_type, private, _length, _name, payload in PUSH:
-        if private in _PARAMETERISED and private not in built:
-            built.add(private)
-            body = payload_for(private, overrides)
-        else:
-            body = bytes.fromhex(payload)
-        elements.append(radio.vendor_element(private, body, vendor_type=vendor_type))
-    return elements
-
-
 _AC_INFO_HEADER = b'\x00\x25\x00\x10' + bytes(6) + b'\x00\x1b\x00\x06'
 
 

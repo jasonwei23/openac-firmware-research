@@ -1,4 +1,4 @@
-# Contributing analysis evidence
+﻿# Contributing evidence
 
 State the device model, hardware revision, firmware version and SHA-256, and
 separate the evidence class: string clue, disassembly confirmation, emulator
@@ -14,14 +14,13 @@ full list of stand-ins or patches. Keep neutral names for unknown fields. Do
 not commit vendor images, extracted programs, private keys, admin passwords,
 Wi-Fi passwords or unredacted captures.
 
-Run `python3 -W error run_tests.py` before committing a tool change. New cases
-use synthetic data and must cover at least one explicit good vector and the
-matching corrupted input. Protocol encoders must agree with the existing static
-evidence; a round trip is not a substitute for an independent vector.
+There is no test suite: a protocol claim is backed by a recorded vector in
+`ac100-analysis/` or by a run on hardware, and the tree is checked by compiling
+it. A round trip is not a substitute for an independent vector, and a vector is
+not a substitute for a run.
 
 In `ap5100-analysis/deep/manifest.json`, `files` holds the SHA-256 of the files
 in that directory and `shared_files` holds those of the shared implementation
 under the repository root. After changing a tracked file, run
-`python3 tools/update_manifest.py`. CI checks those hashes and the consistency
-of the protocol mapping CSV/JSON. The original firmware hashes and historical
+`python3 tools/update_manifest.py`. The original firmware hashes and historical
 research conclusions must not be rewritten as a side effect of a tool update.

@@ -83,7 +83,3 @@ def decode_elements(raw):
         elements.append(decode_element(raw[at:end]))
         at = end
     return elements
-
-
-def encode_elements(elements):
-    return b''.join(encode_element(element) for element in elements)

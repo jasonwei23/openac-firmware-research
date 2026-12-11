@@ -175,14 +175,6 @@ class RsaKey:
     def public_der(self):
         return der_sequence(der_integer(self.n), der_integer(self.e))
 
-    def private_der(self):
-        """PKCS#1 RSAPrivateKey, the shape OpenSSL calls RSA PRIVATE KEY."""
-        return der_sequence(
-            der_integer(0), der_integer(self.n), der_integer(self.e),
-            der_integer(self.d), der_integer(self.p), der_integer(self.q),
-            der_integer(self.d % (self.p - 1)), der_integer(self.d % (self.q - 1)),
-            der_integer(pow(self.q, -1, self.p)))
-
     @classmethod
     def from_private_der(cls, raw):
         items = _parse_sequence(raw)

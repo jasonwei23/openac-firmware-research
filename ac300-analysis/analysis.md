@@ -114,5 +114,6 @@ python3 -m openac_research --list-elements
 python3 -m openac_research --element 37 --private-type 141 --hex '0000002a0000000a'
 ```
 
-`tests/test_elements.py` keeps the registry in step with `element_map.json` and
-checks each new codec against a hand-written vector.
+`openac_research/elements.py` is generated from `element_map.json`: every entry
+keeps its name, its length bounds and the private type it belongs to, so the
+registry in the code and the registry in the CSV can be diffed directly.
