@@ -43,6 +43,7 @@ AP_LIST_TABLE = 'ap_list'
 # Security modes, from the AC's own enum and the bytes the AP accepts.
 ENCRYPTION_OPEN = 0
 ENCRYPTION_WPA_WPA2_PSK = 1
+ENCRYPTION_WPA_ENTERPRISE = 2
 ENCRYPTION_WPA2_WPA3_SAE = 4
 
 # Broadcast the SSID: both services the AC ships with use 1 and are visible.
@@ -72,7 +73,8 @@ def wlan_service_payload(ssid, *, encryption=ENCRYPTION_OPEN, key='',
                          auth=3, cipher=2, key_update_interval=86400,
                          desc='', bind_freq=BIND_ALL_RADIOS, vlan=0,
                          broadcast=SSID_BROADCAST, isolate=0, enable='on',
-                         auto_bind='on'):
+                         auto_bind='on', radius_ip='', radius_port='1812',
+                         radius_acct_port='0', radius_pwd=''):
     """Build the para block an add uses, in the page's own field order.
 
     Open networks carry no security fields at all, which is what the page
@@ -102,9 +104,25 @@ def wlan_service_payload(ssid, *, encryption=ENCRYPTION_OPEN, key='',
         'mlo_switch': '0',
         'bind_vlan_type': 'single_vlan',
     }
+    if encryption == ENCRYPTION_WPA_ENTERPRISE:
+        # 802.1X carries the RADIUS server instead of a key, but the AC still
+        # wants `key_update_intv`, which belongs to the shared-key modes; the
+        # add is refused without it. `key` itself must stay out.
+        if not radius_ip:
+            raise ValueError('enterprise security needs a RADIUS address')
+        if isinstance(radius_pwd, bytes):
+            radius_pwd = radius_pwd.decode('utf-8')
+        para['auth'] = str(int(auth))
+        para['cipher'] = str(int(cipher))
+        para['key_update_intv'] = str(int(key_update_interval))
+        para['radius_ip'] = str(radius_ip)
+        para['radius_port'] = str(radius_port)
+        para['radius_acct_port'] = str(radius_acct_port)
+        para['radius_pwd'] = radius_pwd
+        return para
     if encryption != ENCRYPTION_OPEN:
         if encryption not in (ENCRYPTION_WPA_WPA2_PSK, ENCRYPTION_WPA2_WPA3_SAE):
-            raise ValueError('encryption must be 0, 1 or 4')
+            raise ValueError('encryption must be 0, 1, 2 or 4')
         if isinstance(key, bytes):
             key = key.decode('utf-8')
         if not 8 <= len(key) <= 63:

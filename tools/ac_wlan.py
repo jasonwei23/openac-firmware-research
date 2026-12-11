@@ -202,8 +202,7 @@ def main(argv=None):
             serv_id = api.add_wlan_service(
                 ssid, encryption=ac_api.ENCRYPTION_WPA_ENTERPRISE, key=args.ent,
                 radius_ip=ip, radius_port=port or '1812', radius_acct_port=acct or '0',
-                key_update_intv=86400,
-                **{'radius_pwd': args.ent})
+                key_update_interval=86400, radius_pwd=args.ent)
         elif args.wpa2:
             serv_id = api.add_wlan_service(
                 ssid, encryption=ac_api.ENCRYPTION_WPA_WPA2_PSK, key=args.wpa2)

@@ -279,6 +279,20 @@ The 36 bytes are reproduced from four captures and match the AC's own
 roaming value on the vendor AC pushes nothing — steering is an AC-side decision,
 and the AP only sees it when a client is actually moved (private 89).
 
+The vendor AC's own JSON API is covered for the wireless set, which is how a
+capture is produced for any feature on demand: services, radio candidates,
+multicast, roaming, band steering, load balancing, RADIUS servers, MAC
+authorisation, portal parameters, and `save_cfg`, without which a change lives
+only in the running configuration and dies at the next reboot. `ac_api.py` is
+the module and `tools/ac_wlan.py` the command line, for example
+`ac_wlan.py add Guest --ent secret --radius 192.168.99.250` or
+`ac_wlan.py band --set enable=on`.
+
+`--report SECONDS` prints what each AP reports serving. It is the only closed
+loop the protocol offers on a push, and in the sessions so far the APs have not
+volunteered the report at all, which is itself worth knowing: an acknowledgement
+means the bytes arrived, not that a BSS came up or went away.
+
 A DTLS record may carry several CAPWAP messages back to back, so decrypted
 payloads are split with `capwap.split_control_messages()` before they reach
 the state machine.
@@ -383,8 +397,11 @@ reproduced and three are read; what is missing is meaning, not transport.
 - Capture the roaming action. Weak-signal kick is only half reproduced: the
   thresholds travel in private 8 and are already encoded, but the message the AC
   sends when it actually evicts a client is private 87 `roaming_control`, which
-  has never been seen on the wire. Load balancing, band steering and RRM are in
-  the same position — readable configuration, uncaptured action.
+  has never been seen on the wire. Load balancing and band steering are in the
+  same position — the AC decides and the AP is never told, so a replacement
+  has to make the decision. Radio tuning is past that point: `--rrm` reads the
+  AC's own candidate lists from `apmng_rrm` and moves both radios to the first
+  candidate, verified as channel 6 to 1 and 52 to 36 on real APs.
 - Find what makes an AP apply a live radio change on a radio that has clients.
   Our own bytes retune an idle 5 GHz radio from channel 52 to 149, but the radios
   carrying clients kept their channel through the same run, and the AP's own

@@ -892,6 +892,12 @@ the string `nil`, which the validator rejects - and it was avoided here. What is
 left is to record the page's own add request, with the selector set to 2, and
 compare it field by field.
 
+**Resolved in the next section**: the missing field was `key_update_intv`, and
+`wlan_service_payload()` now builds the enterprise payload so that
+`ac_wlan.py add NAME --ent SHARED_KEY --radius IP[:PORT[:ACCT]]` works against
+the real AC - created, read back with `encryption 2` and the server fields
+present, then deleted.
+
 ## 802.1X works: an enterprise service reaches the air
 
 The refusal was one field. Private 99's enterprise mode is `encryption = 2` with
