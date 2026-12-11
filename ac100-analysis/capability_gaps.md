@@ -19,6 +19,7 @@ capture taken from the vendor AC's own configuration page.
 | **decoded** | we parse it, we do not send it |
 | **readable** | reachable through the AC's own JSON API, read only |
 | **missing** | nothing |
+| **no data** | the page exists, the AC has nothing to show - recorded so it is not chased again |
 
 Twelve top-level menus, eighty-eight configurable pages. About forty-five of
 them are wireless; the rest are the AC as a box (interfaces, routes, logging).
@@ -64,6 +65,8 @@ sequence. On its own an AP answers `result=0` and changes nothing.
 | A client actually roaming | private 89 `roaming_result` (band, AP that lost it, AP that gained it, client MAC, target radio) and 90 `sta_deauth_implicitly_res_info` |
 | The AP's radio state and statistics | private 37 `wireless_res_info`, 45 `_ex` |
 | The AP's verdict on an ADD_WLAN | 0x33DD02 with the same id: private 37 plus result code, recorded as `wlan_ack` |
+| The AP's own service list, AP to AC | private 30, 33 bytes per radio and service |
+| A client's association, departure, address and statistics | private 2, 3, 31, 73, 77, 82 - now readable because the AP-to-AC direction decrypts |
 | WLAN list, config version, clock | private 30, 32, 65, 141 |
 
 ## 4. What is only readable

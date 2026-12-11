@@ -712,3 +712,46 @@ nothing for the AC to configure.
 Neither set of changes survives a reboot: the AC keeps them in its running
 configuration until the page's ???? (save configuration) is used, which is a
 separate call this project has not recorded yet.
+
+## The AP's own service list carries what we created
+
+Private 30, AP to AC, is the service list the AP really holds. After the run
+that created three services it reads, one 33-byte entry per radio and service:
+
+    radio 1  IOTWifi, OpenAC-WPA3, OpenAC-Lab, OpenAC-Guest
+    radio 2  RoomWifi, OpenAC-WPA3, OpenAC-Lab, OpenAC-Guest
+
+Eight entries, header `00000001 00000008`. So the AP is not merely acknowledging
+the ADD_WLANs - it holds the services, and the earlier reading that it "kept
+reporting its own two services" was taken before the follow-up messages were
+being encoded correctly.
+
+## Saving the configuration
+
+The ???? button sends `{"method":"do","system":{"save_cfg":null}}` and then
+polls `{"method":"get","system":{"name":"save_cfg_status"}}` until `progress`
+reaches 100. Without it every change lives only in the running configuration and
+a reboot discards it, which invalidated two earlier capture experiments: the
+settings were reverted before the AC ever pushed them.
+
+`ac_api.save_config()` reproduces it, and the proof is a round trip: set the
+multicast rates to 11 and 12 Mbps, save, reboot, and they are still 11 and 12.
+
+## Terminal identification produces nothing here
+
+The client table carries `brand` and `operating_system` per client, and all
+twenty-two clients on this AC show `---` for both. Nothing is identified, so
+there is no vendor behaviour to reproduce and no evidence about which field
+would carry it. A plausible reason - not a checked one - is that the AC runs in
+bridge mode and never sees DHCP, which is the usual source of a fingerprint.
+
+What the AP does report about clients, all now readable because the AP-to-AC
+direction decrypts:
+
+    private 2    association: MAC, RSSI (ffffffd1 is -47), band
+    private 3    deassociation: MAC
+    private 31   station list, 6 to 102 bytes, bare MACs
+    private 73   101 bytes, per-client record naming a radio interface
+    private 77   client address: MAC plus IPv4 or IPv6
+    private 81   253 bytes, AP model and firmware
+    private 82   194 bytes, per-client statistics

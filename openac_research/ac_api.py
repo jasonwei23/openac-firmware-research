@@ -31,6 +31,7 @@ driven for comparison and provisioning. The module does no I/O of its own
 beyond `urllib`, and a caller can inject `transport` to keep tests offline.
 """
 import hashlib
+import time
 import json
 import urllib.error
 import urllib.parse
@@ -342,6 +343,31 @@ class AcApi:
             payload[key] = value
         self.call({'method': 'set', 'apmng_roam': {ROAM_NAME: payload}})
         return payload
+
+    def save_config(self, timeout=180, poll=2):
+        """Commit the running configuration so it survives a reboot.
+
+        The page's ???? button sends `{"method":"do","system":{"save_cfg":
+        null}}` and then polls `{"method":"get","system":{"name":
+        "save_cfg_status"}}` until `progress` reaches 100. Without this call the
+        AC keeps changes only in its running configuration: a reboot discards
+        them, which is what made two earlier capture experiments show nothing.
+        """
+        self.call({'method': 'do', 'system': {'save_cfg': None}})
+        deadline = time.time() + timeout
+        last = None
+        while time.time() < deadline:
+            answer = self.call({'method': 'get', 'system': {'name': 'save_cfg_status'}})
+            status = (answer.get('system') or {}).get('save_cfg_status') or {}
+            last = status
+            try:
+                progress = int(str(status.get('progress', '0')), 0)
+            except ValueError:
+                progress = 0
+            if progress >= 100:
+                return status
+            time.sleep(poll)
+        return last
 
     def igmp_settings(self):
         """The multicast page's global object, `apmng_wserv.igmp_settings`.

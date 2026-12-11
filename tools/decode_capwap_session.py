@@ -83,9 +83,10 @@ class Session:
             if content_type == dtls.CONTENT_HANDSHAKE and epoch == 0:
                 self._handshake(side, fragment)
             elif epoch and self.master and content_type == dtls.CONTENT_APPLICATION:
-                plain = self._open(side, content_type, epoch, sequence, fragment)
-                if plain is not None:
-                    self.plaintexts.append((side, sequence, plain))
+                opened = self._open(side, content_type, epoch, sequence, fragment)
+                if opened is not None:
+                    plain, actual = opened
+                    self.plaintexts.append((actual, sequence, plain))
 
     def _handshake(self, side, fragment):
         buffer = self.handshake[side] + fragment
@@ -119,6 +120,13 @@ class Session:
                                    self.client_random + self.server_random, 48)
 
     def _open(self, side, content_type, epoch, sequence, fragment):
+        '''Decrypt one record, returning (plaintext, direction) or None.
+
+        The direction is decided by which key authenticates the record, not by
+        who sent the datagram: the capture shows the AP writing with the client
+        key, and trusting the socket direction instead silently dropped every
+        AP-to-AC message.
+        '''
         if not self.ciphers:
             size = dtls.CIPHER_SUITES[self.suite]['key_bytes']
             block = dtls.prf(dtls.VERSION, self.master, b'key expansion',
@@ -128,10 +136,12 @@ class Session:
                 Aes(block[2 * dtls.MAC_SIZE:2 * dtls.MAC_SIZE + size]), block[:dtls.MAC_SIZE])
             self.ciphers['server'] = dtls.CipherState(
                 Aes(block[2 * dtls.MAC_SIZE + size:]), block[dtls.MAC_SIZE:2 * dtls.MAC_SIZE])
-        try:
-            return self.ciphers[side].open(content_type, epoch, sequence, fragment)
-        except ValueError:
-            return None
+        for candidate in (side, 'server' if side == 'client' else 'client'):
+            try:
+                return self.ciphers[candidate].open(content_type, epoch, sequence, fragment), candidate
+            except ValueError:
+                continue
+        return None
 
     def messages(self):
         """Yield (direction, type, id, raw message) from the decrypted stream.
