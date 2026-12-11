@@ -209,50 +209,9 @@ remains in scope is the wireless feature set plus the AC's routing side.
    captures. Find what makes an AP volunteer it, and every push becomes
    verifiable from the log instead of from a wifi scan.
 3. **The generated configuration sequence.** Only the recorded one makes pushes
-   take effect. The difference is in the order and content of the twenty-four
-   blocks, not in the individual payloads, which are byte-identical. Until this
-   is understood the stand-in has to replay a capture of a real adoption.
-4. **The last 27 bytes of private 82.** Rates and traffic are in there
-   somewhere. The AC's own client table has the columns to compare against, but
-   only while clients are associated, which is why this keeps getting deferred.
-
-## 8. In one sentence
-
-An AP can be adopted, broadcast services this project defines in four security
-modes, be tuned, observed, steered and authenticated, and it receives the same
-configuration payloads a vendor AC sends it, in the same order; it cannot yet
-run a portal, be meshed, measure its own spectrum, be protected beyond the four
-defaults, upgraded or managed remotely. Every private payload a real adoption
-carries is replayed in the vendor's order; seven of them are generated from
-settings rather than copied, and the portal's block is copied without being
-understood.
-
-## 9. Where the work stands
-
-The control plane is finished: an AP is discovered, joins, reaches Run, and is
-configured by this project instead of the vendor AC, and its clients and their
-roaming are tracked from the AP's own reports.
-
-The service list works on top of the recorded configuration sequence. On one
-real AP, at the same time, this stands up an open network, a WPA2-PSK network, a
-WPA2/WPA3-SAE network with a hidden SSID, and a WPA2-Enterprise network whose
-RADIUS server was added through the vendor AC's own API; each BSSID is derived
-from the AP's base MAC, none of the SSIDs was ever configured on the vendor AC,
-and per-service rate limits are bound alongside. Removing a service works on
-radio 1, and both APs acknowledge removals on either radio with result 0.
-
-The AC's own API is covered for the wireless set: services, radio candidates,
-multicast, roaming, band steering, load balancing, RADIUS servers, MAC
-authorisation, portal parameters, and `save_cfg` so that any of it survives a
-reboot.
-
-Three things are open and each of them is a piece of protocol rather than a
-feature: the *generated* configuration sequence still does not make pushes take
-effect, only the recorded one does; nothing has made an AP report its service
-list back to us, so a push can only be confirmed with a wifi scan; and the
-portal's AP side, private 42, is undecoded.
-
-What is left after that is the part of the AC that is a box rather than an
-access point: mesh, spectrum analysis, the security suite beyond the four
-defences already reproduced, AP firmware upgrade, and the twenty-odd pages where
-the AC is simply a router or a Linux host.
+   take effect. Four candidate differences have been closed and eliminated - the
+   AC's own address elements, the mesh-control and channel-list counts, the order
+   of the portal sync, and one private-42 record per client - so the gate lies
+   outside what comparing the two sequences shows. The per-service tail the
+   vendor sends after a service (`69 69 65 69 192 69 192 65 42 65`) and the
+   status response the AP is answered with are the next things to vary.

@@ -16,8 +16,8 @@ Scope, stated plainly:
     ap5100-analysis/deep/protocol_shapes.json. They are still unverified
     against a real AP: nothing here knows yet what the AP accepts after Join.
 """
-from . import (capwap, clients, crypto, dtls, elements as element_types, radio,
-               roam, system_push, vendor_codec)
+from . import (capwap, clients, crypto, dtls, elements as element_types, portal,
+               radio, roam, system_push, vendor_codec)
 from .vendor_codec import (ELEMENT_TYPE as VENDOR_ELEMENT_TYPE, OBSERVED_VENDOR_FIELD,
                           VendorElement, encode_element as encode_vendor)
 from . import wlan as wlan_module
@@ -272,7 +272,7 @@ class Controller:
                  config_template=None, join_template=None, status_template=None,
                  wlan_encoding='vendor', radio_config=None, roam_control=None,
                  system_config=None, ac_mac=None, wlan_remove=None,
-                 vendor_status=False, config_checksum=None):
+                 vendor_status=False, config_checksum=None, portal_sync=False):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
@@ -309,6 +309,8 @@ class Controller:
             self.join_template = system_push.patch_join_response(join_template, ac_mac)
         self.clients = clients.ClientTable()
         self.ap_wlans = {}
+        self.portal_sync = bool(portal_sync)
+        self._portal_synced = {}
 
     def dtls_session(self, peer):
         """Per-peer DTLS 1.0 session, created with a lazily generated key."""
@@ -553,6 +555,32 @@ class Controller:
         """What each AP reports serving; the closed-loop check on a push."""
         return {ap: list(entries) for ap, entries in self.ap_wlans.items()}
 
+    def _portal_outstanding(self, peer):
+        """Clients the AP reported that it has not been told about yet."""
+        synced = self._portal_synced.setdefault(peer, set())
+        return any(record.get('mac') and record['mac'] not in synced
+                   for record in self.clients.snapshot())
+
+    def portal_update(self, peer):
+        """Private 42 for one client this AP has not been told about yet.
+
+        A real adoption carries one of these per client in the AC's table, and
+        the table here is the one the AP itself reported, so the records follow
+        the clients rather than a capture. Off unless `portal_sync` is set.
+        """
+        if not self.portal_sync or self.system_config is None:
+            return None
+        if self.peer(peer)['state'] != STATE_RUN:
+            return None
+        synced = self._portal_synced.setdefault(peer, set())
+        for record in self.clients.snapshot():
+            mac = record.get('mac')
+            if not mac or mac in synced:
+                continue
+            synced.add(mac)
+            return self.configuration_update([portal.client_element(mac)])
+        return None
+
     def _system_buckets(self, peer):
         if self.system_config is None:
             return [], [], []
@@ -685,6 +713,11 @@ class Controller:
         if self._radio_queue.get(peer):
             # The per-radio block has to land first or the AP acknowledges the
             # WLAN and never brings the BSS up.
+            return None
+        if self.portal_sync and self._portal_outstanding(peer):
+            # A real adoption finishes the portal sync before it sends a
+            # service, and this is the order that matters: sending a service
+            # first means the AP acknowledges it and brings nothing up.
             return None
         if self.config_template:
             queue = self._template_queue.setdefault(peer, list(self.config_template))

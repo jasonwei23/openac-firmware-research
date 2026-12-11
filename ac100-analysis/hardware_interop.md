@@ -308,12 +308,26 @@ are fixed: `system_push.address_elements()` reproduces that first update byte fo
 byte, the push carries five 118s and two 102s, and every payload except the
 first burst now lands in the burst before the services.
 
-It is still not enough. With those three in place a run without
-`--exact-sequence` pushes both services to both APs, the APs acknowledge
-everything, and nothing appears on the air - checked with a scan from the same
-segment, not by eye. What remains is the fourth difference: the recorded adoption
-carries one private-42 client record for each client in the AC's table (34
-records against our 7), and nothing else in the two sequences differs.
+The fourth difference was the portal sync's per-client records: the recorded
+adoption carries one for every client in the AC's table, 34 against our 7.
+`--portal-sync` now sends one per client the AP itself reported, built from
+`portal.encode_client()` which reproduces the captured 70-byte record byte for
+byte, and it sends them *before* the services rather than after. A capture of
+that run shows the result: 3 endpoint records, 1 flag, **25 client records for 24
+MACs**, the 962 table and the 1034 table - the same shape and the same counts the
+vendor sends.
+
+It is still not enough. In that run both APs took all 31 system updates, all 12
+service messages and all 48 portal records, acknowledged everything, and the
+service never appeared on the air - the lab script scans for it every twenty
+seconds from an interface on the same segment, and it saw nothing for three
+minutes. So the four differences this project could find by comparing the two
+sequences are all closed and eliminated: the gate is somewhere else, most likely
+in the per-service tail the vendor sends after a service (`69 69 65 69 192 69 192
+65 42 65`) or in the status response the AP is answered with.
+
+Until that is found, a stand-in AC provisions services on top of
+`--exact-sequence` and not otherwise.
 
 ### Private 65
 

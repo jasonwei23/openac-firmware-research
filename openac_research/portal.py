@@ -78,6 +78,36 @@ def decode_client(payload):
                 idle=struct.unpack_from('!H', raw, 40)[0])
 
 
+def encode_client(mac, state=0, idle=0x0fff):
+    """Build the 70-byte per-client record the AC sends for one client.
+
+    Layout, all big-endian, from the captured records: length, three zero
+    bytes, the state byte, seven zeros, `01`, fifteen zeros, `01`, the MAC, four
+    zeros, the idle word, then twenty-eight zeros. Every field the differential
+    moved is named; the rest is the fixed skeleton the capture shows.
+    """
+    parts = str(mac).replace('-', ':').split(':')
+    if len(parts) != 6:
+        raise ValueError('Not a MAC address: %r' % (mac,))
+    try:
+        address = bytes(int(part, 16) for part in parts)
+    except ValueError:
+        raise ValueError('Not a MAC address: %r' % (mac,)) from None
+    if not 0 <= int(state) <= 0xff:
+        raise ValueError('State outside a byte')
+    if not 0 <= int(idle) <= 0xffff:
+        raise ValueError('Idle word outside 16 bits')
+    return (struct.pack('!H', PORTAL_CLIENT - 2) + bytes(3) + bytes([int(state)])
+            + bytes(7) + b'\x01' + bytes(15) + b'\x01' + address + bytes(4)
+            + struct.pack('!H', int(idle)) + bytes(28))
+
+
+def client_element(mac, state=0, idle=0x0fff):
+    """The same record wrapped in the vendor element framing the AC uses."""
+    from . import radio
+    return radio.vendor_element(PORTAL_SYNC, encode_client(mac, state, idle))
+
+
 def decode_tables(payload):
     """The two large payloads: six fixed records of four values each.
 

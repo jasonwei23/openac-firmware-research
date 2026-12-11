@@ -74,6 +74,7 @@ def _handle_dtls(controller, send, data, peer, address):
              ('system', lambda: controller.system_update(peer, 1)),
              ('wlan', lambda: controller.wlan_update(peer)),
              ('system', lambda: controller.system_update(peer, 2)),
+             ('portal', lambda: controller.portal_update(peer)),
              ('roam', lambda: controller.roam_update(peer)))
     for name, build in steps:
         update = build()
@@ -86,6 +87,7 @@ def _handle_dtls(controller, send, data, peer, address):
     return dict(peer=address, bytes=len(data), event='dtls',
                 dtls_state=session.state, records=len(replies),
                 answered=answered, wlan_pushed=pushes.get('wlan', False),
+                portal_pushed=pushes.get('portal', False),
                 system_pushed=pushes.get('system', False),
                 radio_pushed=pushes.get('radio', False),
                 roam_pushed=pushes.get('roam', False),

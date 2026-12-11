@@ -212,6 +212,10 @@ The split follows RFC 5415 4.1:
   the AC writes payload type clear, so decrypted payloads pass through
   `capwap.as_control()` before they are split.
 
+`--portal-sync` sends one private-42 record for each client the AP reports,
+as a real adoption does; without it the generated push carries only the fixed
+portal records.
+
 `--exact-sequence` replays the captured adoption instead of the generated
 payloads, and it is a precondition rather than a convenience: with the generated
 sequence an AP acknowledges everything and brings nothing up. `--system-push`
@@ -351,7 +355,11 @@ Ordered by what blocks something, from
   push; the vendor AC receives it and a stand-in does not. Until that is
   solved, a push is confirmed with a wifi scan.
 - **The generated configuration sequence.** Only the captured one makes pushes
-  take effect. The individual payloads are byte-identical, so the difference is
+  take effect, and four candidate differences have now been closed and
+  eliminated: the AC's own address elements, the mesh-control and channel-list
+  counts, the order of the portal sync, and one private-42 record per client.
+  What is left to look at is the per-service tail the vendor sends after a
+  service and the status response the AP is answered with. The individual payloads are byte-identical, so the difference is
   the order and content of the 65 updates.
 - **A live radio change on a radio that has clients.** Our own bytes retune an
   idle 5 GHz radio from 52 to 149, but a radio carrying clients keeps its
