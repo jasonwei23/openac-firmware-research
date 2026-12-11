@@ -131,6 +131,16 @@ def parse_services(answer):
     return services
 
 
+def parse_radius_servers(answer):
+    """Flatten the `radius_list` rows, keeping the instance index."""
+    rows = (answer.get('authentication') or {}).get(RADIUS_TABLE) or []
+    servers = {}
+    for row in rows:
+        for name, data in row.items():
+            servers[name.rsplit('_', 1)[-1]] = dict(data, name=name)
+    return servers
+
+
 def parse_access_points(answer):
     """Turn an `ap_list` read into `{mac: fields}`.
 
@@ -162,6 +172,11 @@ CLIENT_TABLE = 'client_list'
 # Roaming is one global object, not a table, and only these fields are writable
 # from the AC's own page. The recorded `set` carries exactly these ten.
 ROAM_NAME = 'roam'
+RADIUS_TABLE = 'radius_list'
+RADIUS_DEFAULTS = {'auth_port': '1812', 'account_port': '0',
+                   'retry_count': '3', 'retry_interval': '3',
+                   'nas_identifier': '', 'nas_ip': '',
+                   'radius_auth_type': 'PAP'}
 IGMP_NAME = 'igmp_settings'
 IGMP_WRITABLE = ('igmp_snooping_enable', 'igmp_drop_unknown', 'igmp_2g_rate',
                  'igmp_5g_rate', 'igmp_query_interval', 'igmp_max_resp_time')
@@ -368,6 +383,45 @@ class AcApi:
                 return status
             time.sleep(poll)
         return last
+
+    def radius_servers(self):
+        """The RADIUS server list, from the ????? page's own request.
+
+        The page asks for `authentication` table `radius_list`. Each row is keyed
+        `radius_list_<n>` and carries `server_name`, `server_addr`,
+        `auth_port`, `account_port`, `share_key`, `retry_count`,
+        `retry_interval`, `nas_identifier`, `nas_ip`, `radius_auth_type`, plus a
+        `reference` count and `entry_id` that only the read returns.
+        """
+        answer = self.call({'method': 'get', 'authentication': {
+            'table': RADIUS_TABLE, 'para': {'start': 0, 'end': 32}}})
+        return parse_radius_servers(answer)
+
+    def add_radius_server(self, server_name, server_addr, share_key, **kwargs):
+        """Create one RADIUS server and return its index.
+
+        `server_addr` is a textarea in the page, which is why it is easy to miss
+        when filling the form by hand. The page's own defaults are reused, so a
+        caller only supplies what it means to change.
+        """
+        para = dict(RADIUS_DEFAULTS)
+        para.update({'server_name': server_name, 'server_addr': server_addr,
+                     'share_key': share_key})
+        para.update({key: str(value) for key, value in kwargs.items()})
+        answer = self.call({'method': 'add', 'authentication': {
+            'table': RADIUS_TABLE, 'para': para}})
+        names = answer.get('authentication', {}).get('name') or []
+        if not names:
+            raise AcApiError('the add answer carries no instance name')
+        return names[0].rsplit('_', 1)[-1]
+
+    def delete_radius_servers(self, indices):
+        indices = [str(value) for value in indices]
+        if not indices:
+            return
+        self.call({'method': 'delete', 'authentication': {
+            'table': RADIUS_TABLE,
+            'filter': [{'entry_id': value} for value in indices]}})
 
     def igmp_settings(self):
         """The multicast page's global object, `apmng_wserv.igmp_settings`.

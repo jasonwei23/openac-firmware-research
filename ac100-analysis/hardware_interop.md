@@ -850,3 +850,44 @@ captured, which is how the IGMP object was found.
 
 The browser session on this AC expires within minutes, so a recording session has
 to log in and reach the page in one go.
+
+## The authentication server page, opened
+
+The ????? page reads `authentication` table `radius_list`, and it is fully
+usable through the API: a server can be created, read back and deleted, which is
+what `ac_api.radius_servers()`, `add_radius_server()` and
+`delete_radius_servers()` do. One field is worth pointing out because filling the
+form by hand misses it: `server_addr` is a textarea, not an input.
+
+The fields are `server_name`, `server_addr`, `auth_port` (1812), `account_port`
+(0), `share_key`, `retry_count` (3), `retry_interval` (3), `nas_identifier`,
+`nas_ip` and `radius_auth_type` (PAP); the read adds `reference` and `entry_id`.
+
+## 802.1X: the security selector, and where the add stops
+
+The wireless service page's selector has four options, read from its own script:
+
+    0  the security is off
+    1  WPA-PSK / WPA2-PSK
+    2  WPA / WPA2        (enterprise; the page warns about 802.1X when it changes)
+    4  WPA2-PSK / WPA3-SAE
+
+Each field carries the class of the mode it belongs to, which says exactly what
+the page sends: `auth`, `cipher` and `key_update_intv` are `sec_wpa_psk`, the
+four `radius_*` fields are `sec_wpa`, and `key` is `sec_psk`. So an enterprise
+service is `encryption = 2` with `radius_ip`, `radius_port`, `radius_acct_port`
+and `radius_pwd`, and nothing else.
+
+Creating one is still refused, and the error depends on the field set:
+
+    the page's own payload, encryption 2                 -55302
+    the same with `key` present (even empty)             -55859
+    the same with `key` absent                           -40209
+    thirty-two combinations of the optional fields       all refused
+
+A RADIUS server exists on the AC while these were tried, so the server is not
+the missing piece. Building the payload from the *read* view instead of the
+page's field set is a known trap - that view carries `central_forward_switch` as
+the string `nil`, which the validator rejects - and it was avoided here. What is
+left is to record the page's own add request, with the selector set to 2, and
+compare it field by field.
