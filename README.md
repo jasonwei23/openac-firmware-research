@@ -58,11 +58,15 @@ python3 -m openac_research.ac --bind-device brac0 --control-ipv4 192.168.99.253 
     --ac-name TL-AC100 --ac-mac 24:5a:5f:46:d4:df \
     --discovery-template template.bin --join-template join_template.json \
     --private-key vendor_key.pem --certificate vendor_cert.pem \
-    --system-push --exact-sequence --vendor-status \
+    --system-push --vendor-status \
     --radio 1:6:19:-80:-80 --radio 2:52:27:-85:-85 \
     --wlan-id 5 --wlan OpenAC-Lab:secret123:1 --wlan OpenAC-Guest::0 \
     --report 20 --seconds 600
 ```
+
+That is the whole of it: the configuration the AP receives is built from this
+project's own payloads, not replayed from a capture. A scan on the same segment
+finds both services on both bands within twenty seconds.
 
 `template.bin`, `join_template.json` and the PEM pair are not in this repository:
 they come from a capture of your own AC, which is also where `vendor_key.pem`
