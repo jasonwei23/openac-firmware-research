@@ -821,3 +821,32 @@ yet: `apmng_radius`, `apmng_authsrv`, `portal`, `apmng_portal` and `apmng_auth`
 all answer with empty lists, which is what this AC returns for a name it does not
 have. Finding it needs the page recorded in a browser, the way `apmng_rrm` and
 `apmng_wserv.igmp_settings` were.
+
+## Page paths, for the pages whose objects are still unknown
+
+The menu builds its links after the page's own script runs, so a plain fetch of
+`/` returns none of them. Reading the anchors from a logged-in browser does give
+the real paths, and these are the authentication ones:
+
+    userrpm/sessmngr.htm             ????
+    userrpm/nonsense.htm             ???????
+    userrpm/multi_portal.htm         ????
+    userrpm/cloud_portal.htm         ???
+    userrpm/remote_portal.htm        ?? Portal
+    userrpm/cmcc_portal.htm          CMCC Portal
+    userrpm/free_strategy.htm        ?????
+    userrpm/portal_para.htm          ????
+    userrpm/8021xauth.htm            802.1X ??
+    userrpm/mac_auth.htm             MAC ??
+    userrpm/auth_server_group.htm    ?????
+    userrpm/radius.htm               Radius ???
+    userrpm/ucl_auth.htm             ???
+
+Each of those pages is a thin shell: the request it makes lives in the global
+framework script, not in the page's own HTML, so grepping the page - the trick
+that found `apmng_rrm.settings` and `apmng_wserv.igmp_settings` - does not work
+for them. They have to be recorded live, with the page open and its requests
+captured, which is how the IGMP object was found.
+
+The browser session on this AC expires within minutes, so a recording session has
+to log in and reach the page in one go.
