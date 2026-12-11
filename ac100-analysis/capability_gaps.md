@@ -10,19 +10,13 @@ Legend
 
 | mark | meaning |
 | --- | --- |
-| **reproduced** | we generate the same bytes, verified on a real AP |
-| **bytes only** | our bytes match the capture, the AP accepts them, the effect is not yet there |
-
-Enterprise services are generated too: `--radius IP[:PORT[:ACCT]]` plus a
-service with encryption 2, byte-identical to the capture.
-
-Both of these are generated from settings now: the hidden-SSID switch and the
-per-service upload/download limit, each confirmed byte for byte against a
-capture taken from the vendor AC's own configuration page.
+| **reproduced** | we generate the same bytes, and a real AP acted on them |
+| **bytes only** | our bytes match the capture and the AP accepts them, but the effect is not there yet |
 | **decoded** | we parse it, we do not send it |
+| **writable** | read and written through the AC's own JSON API; the decision or the wire format is not reproduced |
 | **readable** | reachable through the AC's own JSON API, read only |
 | **missing** | nothing |
-| **no data** | the page exists, the AC has nothing to show - recorded so it is not chased again |
+| **no data** | the page exists and the AC has nothing to show - recorded so it is not chased again |
 
 Twelve top-level menus, eighty-eight configurable pages. About forty-five of
 them are wireless; the rest are the AC as a box (interfaces, routes, logging).
@@ -99,46 +93,47 @@ The point of this section is the size of the gap. A capture of the vendor AC
 adopting one AP carries these vendor payload types (names from the AP's own
 symbol table, `ap5100-analysis/ap_protocol_map.csv`):
 
-| private | symbol | bytes | here | belongs to |
+| private | symbol | bytes | what this project does with it | belongs to |
 | --- | --- | --- | --- | --- |
 | 87 | `roaming_control` | 36 | **reproduced** | 智能漫游 |
 | 89 | `roaming_result` | 55 | decoded | 漫游结果 |
 | 90 | `sta_deauth_implicitly_res_info` | 8 | decoded | 隐式去认证 |
-| 42 | `portal_syn_info` | 70 / 962 / **1034** | missing | 服务与 Portal 同步（最大的一块） |
-| 4 | `sta_asso_res_info` | 18 | missing | 关联应答 |
-| 5 | `client_keep_alive` | 8 | missing | 客户端保活 |
-| 27 | `ac_info` | 6 | missing | AC 信息 |
-| 29 | `tunnel_mode` | 4 | missing | 隧道模式 |
-| 38 | `sw_info` | 8 | missing | 软件信息 |
-| 56 / 57 / 111 | `led_status` / `led_op` / `led_mode_control` | 4 / 4 / 4 | missing | LED |
-| 58 | `tps_info` | 4 | missing | 供电信息 |
-| 60 | `offline_self_mngr` | 24 | missing | 离线自治 |
-| 61 | `usr_password` | 128 | missing | AP 管理口令 |
-| 70 | `storm_control` | 5 | missing | 广播风暴抑制 |
-| 71 | `dhcp_defend` | 6 | missing | DHCP 防护 |
-| 72 | `arp_defend` | 6 | missing | ARP 防护 |
-| 73 | `pmk_request` | 101 | missing | 802.11r PMK 缓存 |
-| 85 | `statistics_control` | 9 | missing | 统计开关 |
-| 97 / 98 | `dhcpv6_filter` / `nd_filter` | 6 / 6 | missing | IPv6 防护 |
-| 102 | `working_channel_list` | 24 | missing | 射频调优候选信道 |
-| 118 | `mesh_control` | 7 / 8 / 161 | missing | 易展 |
-| 131 | `tdcp_config` | 90 | missing | 云/维管通道 |
-| 133 | `cfg_check_rslt` | 1 | missing | 配置校验结果 |
-| 143 | `sub_capability_control` | 32 | missing | 能力子项 |
-| 157 | `set_roam_silence_mode` | 3 | missing | 漫游静默 |
-| 159 | `telnet_config` | 3 | missing | Telnet |
-| 164 | `mng_mode_button_status` | 4 | missing | 管理模式按钮 |
+| 42 | `portal_syn_info` | 70 / 962 / **1034** | replayed, layout unknown | 服务与 Portal 同步（最大的一块） |
+| 4 | `sta_asso_res_info` | 18 | decoded | 关联应答 |
+| 5 | `client_keep_alive` | 8 | **reproduced**, from a setting | 客户端保活 |
+| 27 | `ac_info` | 6 | **reproduced**, from a setting | AC 信息 |
+| 29 | `tunnel_mode` | 4 | replayed, layout unknown | 隧道模式 |
+| 38 | `sw_info` | 8 | replayed, layout unknown | 软件信息 |
+| 56 / 57 / 111 | `led_status` / `led_op` / `led_mode_control` | 4 / 4 / 4 | replayed, layout unknown | LED |
+| 58 | `tps_info` | 4 | replayed, layout unknown | 供电信息 |
+| 60 | `offline_self_mngr` | 24 | replayed, layout unknown | 离线自治 |
+| 61 | `usr_password` | 128 | decoded, not sent | AP 管理口令 |
+| 70 | `storm_control` | 5 | **reproduced**, from a setting | 广播风暴抑制 |
+| 71 | `dhcp_defend` | 6 | replayed, layout unknown | DHCP 防护 |
+| 72 | `arp_defend` | 6 | replayed, layout unknown | ARP 防护 |
+| 73 | `pmk_request` | 101 | replayed, layout unknown | 802.11r PMK 缓存 |
+| 85 | `statistics_control` | 9 | replayed, layout unknown | 统计开关 |
+| 97 / 98 | `dhcpv6_filter` / `nd_filter` | 6 / 6 | replayed, layout unknown | IPv6 防护 |
+| 102 | `working_channel_list` | 24 | replayed, layout unknown | 射频调优候选信道 |
+| 118 | `mesh_control` | 7 / 8 / 161 | replayed, layout unknown | 易展 |
+| 131 | `tdcp_config` | 90 | replayed, layout unknown | 云/维管通道 |
+| 133 | `cfg_check_rslt` | 1 | replayed, layout unknown | 配置校验结果 |
+| 143 | `sub_capability_control` | 32 | replayed, layout unknown | 能力子项 |
+| 157 | `set_roam_silence_mode` | 3 | **reproduced**, from a setting | 漫游静默 |
+| 159 | `telnet_config` | 3 | **reproduced**, from a setting | Telnet |
+| 164 | `mng_mode_button_status` | 4 | replayed, layout unknown | 管理模式按钮 |
 
-Twenty-four of the twenty-nine are now **reproduced** by
-`openac_research/system_push.py` - every payload above except 87 (built by
-`roam.py` from the AC's settings) and 89/90 (per-client actions that carry a
-client MAC from the capture and must not be replayed). Five of the twenty-four
-are built from a live setting rather than replayed: 70 `storm_control` from
+The system push carries twenty-four of them. Four are generated from a live
+setting rather than copied - 5 `client_keep_alive`, 70 `storm_control` from
 `apmng_bcast_storm_ctrl`, 157 `set_roam_silence_mode` from
-`high_performance_silence_time`, 5 `client_keep_alive`, 159 `telnet_config`, and
-private 27 `ac_info` (the AC's MAC, patched into the recorded Join Response by
-`--ac-mac`). The rest are the captured bytes, because no AC field has been
-matched to them yet.
+`high_performance_silence_time`, and 159 `telnet_config` - and private 27
+`ac_info` is written into the recorded Join Response by
+`patch_join_response()` when `--ac-mac` is given. Private 87 is rebuilt from the AC's own roaming
+configuration by `roam.py`, and private 4 is sent as the association response by
+`clients.py`. Everything else is captured bytes, because no AC field has been
+matched to them; private 42 is the largest of those, at 1034 bytes. Private 89
+and 90 are per-client actions that carry a client MAC and must not be replayed,
+and 29, 56, 61, 73, 133 and 143 are not sent by this project at all.
 
 Verified on hardware: with `--system-push`, both APs answered **30 of 30**
 Configuration Updates with result code 0, and their client events kept arriving
@@ -222,9 +217,10 @@ An AP can be adopted, broadcast services this project defines in four security
 modes, be tuned, observed, steered and authenticated, and it receives the same
 configuration payloads a vendor AC sends it, in the same order; it cannot yet
 run a portal, be meshed, measure its own spectrum, be protected beyond the four
-defaults, upgraded or managed remotely. Of the twenty-nine payload types a real
-adoption carries, all are replayed in the vendor's order, of which twenty-four
-are understood enough to be generated from settings.
+defaults, upgraded or managed remotely. Every private payload a real adoption
+carries is replayed in the vendor's order; seven of them are generated from
+settings rather than copied, and the portal's block is copied without being
+understood.
 
 ## 9. Where the work stands
 

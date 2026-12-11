@@ -105,12 +105,6 @@ def set_roam_silence_mode(enabled, seconds):
     return bytes([1 if enabled else 0, 0, seconds])
 
 
-def usr_password(name):
-    """Private 61: the AP management user name, zero padded to 128 bytes."""
-    raw = str(name).encode('ascii', 'replace')[:128]
-    return raw + bytes(128 - len(raw))
-
-
 def telnet_config(port):
     """Private 159: one reserved byte then the Telnet port, `00 00 17` for 23."""
     if not 0 <= port <= 0xffff:
