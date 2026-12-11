@@ -33,6 +33,7 @@ PRIVATE_STA_DISASSOC = 3
 PRIVATE_STA_IP = 77
 PRIVATE_ROAMING_RESULT = 89
 PRIVATE_STA_DEAUTH = 90
+PRIVATE_STA_STAT = 82
 
 CLIENT_EVENT_TYPES = (PRIVATE_STA_ASSOC, PRIVATE_STA_DISASSOC, PRIVATE_STA_IP,
                       PRIVATE_STA_DEAUTH, PRIVATE_ROAMING_RESULT)
@@ -168,6 +169,18 @@ class ClientTable:
     def __init__(self):
         self.clients = {}
 
+    def apply_statistics(self, payload):
+        """Refresh every client the AP listed in private 82."""
+        rows = decode_statistics(payload)
+        for row in rows:
+            entry = self.clients.setdefault(row['mac'], dict(mac=row['mac'], ap=None,
+                                                             ssid=None, band=None,
+                                                             rssi=None, ip=None))
+            entry['rssi'] = row['rssi']
+            if entry.get('band') is None:
+                entry['band'] = row['band']
+        return len(rows)
+
     def apply(self, private_type, payload, ap=None):
         """Apply one element; returns the record that changed, or None."""
         if private_type == PRIVATE_STA_IP:
@@ -205,3 +218,36 @@ class ClientTable:
 
     def __len__(self):
         return len(self.clients)
+
+STATISTICS_STRIDE = 38
+
+
+def decode_statistics(payload):
+    """Private 82: the AP's whole client table, batched.
+
+    A four-byte count, then one fixed 38-byte record per client. Each record
+    starts with the client MAC, carries the band at offset 6 (1 for 2.4 GHz, 2
+    for 5 GHz) and the RSSI as a signed byte at offset 10. Nineteen records in
+    one capture gave a stride of exactly 38.0 and an RSSI that matches the
+    vendor AC's own client table - -69 for 52:69:22:64:9b:40 and -44 for
+    34:b7:da:97:8e:5c - so those three fields are settled; the rest of the
+    record is kept as bytes because nothing has been confirmed about it.
+    """
+    payload = bytes(payload)
+    if len(payload) < 4:
+        raise ValueError('Private 82 is shorter than its count')
+    count = int.from_bytes(payload[:4], 'big')
+    body = payload[4:]
+    if count == 0 or len(body) != count * STATISTICS_STRIDE:
+        raise ValueError('Private 82 declares %d records but carries %d bytes'
+                         % (count, len(body)))
+    records = []
+    for index in range(count):
+        record = body[index * STATISTICS_STRIDE:(index + 1) * STATISTICS_STRIDE]
+        rssi = record[10] - 256 if record[10] > 127 else record[10]
+        records.append(dict(
+            mac=':'.join('%02x' % byte for byte in record[:6]),
+            band=record[6],
+            rssi=rssi,
+            rest=record[11:].hex()))
+    return records

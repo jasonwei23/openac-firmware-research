@@ -66,7 +66,8 @@ sequence. On its own an AP answers `result=0` and changes nothing.
 | The AP's radio state and statistics | private 37 `wireless_res_info`, 45 `_ex` |
 | The AP's verdict on an ADD_WLAN | 0x33DD02 with the same id: private 37 plus result code, recorded as `wlan_ack` |
 | The AP's own service list, AP to AC | private 30, 33 bytes per radio and service |
-| A client's association, departure, address and statistics | private 2, 3, 31, 73, 77, 82 - now readable because the AP-to-AC direction decrypts |
+| A client's association, departure and address | private 2, 3, 77, 89, 90 |
+| The AP's whole client table with band and RSSI | private 82, 38-byte records, decoded and fed into this project's client list |
 | WLAN list, config version, clock | private 30, 32, 65, 141 |
 
 ## 4. What is only readable

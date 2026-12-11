@@ -377,7 +377,11 @@ class Controller:
         RFC 5415 requires for everything but Discovery. Raises ValueError for
         malformed input; DTLS records must be decrypted by the caller first.
         """
-        if capwap.classify(datagram) != 'clear':
+        if trusted:
+            # A decrypted message keeps the vendor's inner header, whose type
+            # bit still says DTLS; restore it to a clear-text control message.
+            datagram = capwap.as_control(bytes(datagram))
+        if capwap.classify(datagram) != 'clear' and not trusted:
             raise ValueError('DTLS datagrams require a DTLS server')
 
         message = capwap.decode_control(datagram)
@@ -473,6 +477,14 @@ class Controller:
                 if body is not None:
                     replies += radio.vendor_element(clients.PRIVATE_STA_ASSOC_RES,
                                                    body, vendor_type=4)
+            if element.private_type == clients.PRIVATE_STA_STAT:
+                # The AP sends its whole client table in one element, so a
+                # client that is not re-associating still gets a fresh RSSI.
+                try:
+                    self.clients.apply_statistics(element.payload)
+                except ValueError:
+                    continue
+                continue
             if element.private_type not in clients.CLIENT_EVENT_TYPES:
                 continue
             try:
@@ -571,7 +583,7 @@ class Controller:
         no BSS behind.
         """
         radios = [entry.get('radio_id', 1) for entry in self.radio_config] or [1, 2]
-        steps = [('remove', radio_id, wlan_id) for radio_id, wlan_id in self.wlan_remove]
+        steps = []
         for wlan in self.wlan_config:
             secured = bool(wlan.get('encryption', WLAN_ENCRYPTION_WPA_WPA2))
             for radio_id in radios:
@@ -580,6 +592,10 @@ class Controller:
                               wlan.get('uplink', 0), wlan.get('downlink', 0)))
                 if secured:
                     steps.append(('extension', radio_id, wlan['wlan_id']))
+        # Removals come last: the AP's own service list is the only evidence a
+        # delete worked, and it can only show that after the add that put the
+        # service there in the first place.
+        steps.extend(('remove', radio_id, wlan_id) for radio_id, wlan_id in self.wlan_remove)
         return steps
 
     def wlan_update(self, peer):

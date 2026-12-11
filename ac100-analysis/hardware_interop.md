@@ -755,3 +755,22 @@ direction decrypts:
     private 77   client address: MAC plus IPv4 or IPv6
     private 81   253 bytes, AP model and firmware
     private 82   194 bytes, per-client statistics
+
+## The client table, from the AP's own batch
+
+Private 82 carries the AP's whole client table in one element: a four-byte count
+then a fixed 38-byte record per client. Over nineteen records the stride is
+exactly 38.0, and each record starts with the client MAC, carries the band at
+offset 6 (1 for 2.4 GHz, 2 for 5 GHz) and the RSSI as a signed byte at offset
+10. Those three fields match the vendor AC's own client table - -69 for
+52:69:22:64:9b:40 and -44 for 34:b7:da:97:8e:5c - so they are settled; the rest
+of the record is kept as bytes because nothing is confirmed about it.
+
+Replaying one capture's AP-to-AC messages through the controller now tracks
+twenty-four clients with their AP, band and RSSI, which is the first time the
+client list could be checked against a recording rather than against a live AP.
+
+Two header details were needed for that. The AP's inner CAPWAP header says DTLS
+in its type bit even after decryption, so a trusted message has to be restored
+with `as_control` before it can be parsed; and the direction of an encrypted
+record is now decided by which key authenticates it.
