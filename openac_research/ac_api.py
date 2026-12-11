@@ -223,6 +223,7 @@ RADIUS_DEFAULTS = {'auth_port': '1812', 'account_port': '0',
 IGMP_NAME = 'igmp_settings'
 IGMP_WRITABLE = ('igmp_snooping_enable', 'igmp_drop_unknown', 'igmp_2g_rate',
                  'igmp_5g_rate', 'igmp_query_interval', 'igmp_max_resp_time')
+RATE_NAMES = ('rate_11a', 'rate_11b', 'rate_11g', 'rate_11n', 'rate_11ac', 'rate_11ax')
 BALANCE_NAME = 'settings'
 BALANCE_WRITABLE = ('enable', 'mode', 'usr_threshold', 'rssi_threshold',
                     'dif_threshold', 'max_fail_num')
@@ -376,6 +377,33 @@ class AcApi:
         for key, value in changes.items():
             payload[key] = value
         self.call({'method': 'set', 'apmng_balance': {BALANCE_NAME: payload}})
+        return payload
+
+    def rate_settings(self):
+        """The ???? object: one entry per PHY, read in one call.
+
+        Each entry carries a mandatory set (`*_base`), a supported set
+        (`*_supp`) and a multicast rate (`*_mult`). The sets are encoded - `11n`
+        reads back `31`, not a list - so they are passed through as the AC
+        returns them.
+        """
+        rows = self.call({'method': 'get', 'apmng_rate': {'name': list(RATE_NAMES)}})
+        settings = rows.get('apmng_rate')
+        if not settings:
+            raise AcApiError('no apmng_rate in the answer', rows.get('error_code'))
+        return {name: settings[name] for name in settings}
+
+    def set_rate_settings(self, **changes):
+        """Write one or more PHY entries; each must be a whole entry."""
+        unknown = sorted(set(changes) - set(RATE_NAMES))
+        if unknown:
+            raise ValueError('not a rate entry: %s' % ', '.join(unknown))
+        payload = {}
+        for name, values in changes.items():
+            if not isinstance(values, dict):
+                raise ValueError('%s needs the whole entry, not a field' % name)
+            payload[name] = dict(values, **{'.name': name, '.type': 'global'})
+        self.call({'method': 'set', 'apmng_rate': payload})
         return payload
 
     def wireless_network_mode(self):

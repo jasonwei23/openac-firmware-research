@@ -100,6 +100,8 @@ python3 tools/ac_wlan.py roam --set 11k_switch=off
 python3 tools/ac_wlan.py rrm --set chnl_2g_set=1,6,11
 python3 tools/ac_wlan.py band --set enable=on
 python3 tools/ac_wlan.py balance --set usr_threshold=25
+python3 tools/ac_wlan.py rates
+python3 tools/ac_wlan.py rates --set rate_11a.11a_supp='["36","72"]'
 python3 tools/ac_wlan.py save
 ```
 

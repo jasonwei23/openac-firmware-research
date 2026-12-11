@@ -539,6 +539,32 @@ AC puts in the same place in both, and the six record ids are 1 to 6.
 records; the same payloads can be read from the command line with
 `python3 -m openac_research --element 37 --private-type 42 --hex HEX`.
 
+## Rates, read and written, and not yet mapped to the wire
+
+???? is `apmng_rate`, six entries read in one call: `rate_11a`, `rate_11b`,
+`rate_11g`, `rate_11n`, `rate_11ac` and `rate_11ax`. Each carries a mandatory set
+(`*_base`), a supported set (`*_supp`) and a multicast rate (`*_mult`):
+
+    rate_11a   11a_base ["12","24","48"]   11a_supp ["18","36","72","96","108"]   11a_mult -1
+    rate_11b   11b_base ["2","4"]          11b_supp ["11","22"]                   11b_mult -1
+    rate_11g   11g_base ["2","4","11","22"]  11g_supp [eight values]              11g_mult -1
+    rate_11n   11n_base -1                 11n_supp "31"
+    rate_11ac  11ac_base -1                11ac_supp "11"
+    rate_11ax  11ax_base -1                11ax_supp "23"
+
+The `11n`, `11ac` and `11ax` sets are bitmasks rather than lists, which is why
+they read back as a number. `ac_api.rate_settings()` and
+`set_rate_settings()` read and write them, `tools/ac_wlan.py rates` prints them
+and `--set rate_11a.11a_supp='["36","72"]'` writes one field: dropping `18` from
+the 11a supported set took effect and restoring the list put it back, so the
+write path works.
+
+What is **not** done is the wire mapping. Private 10 and 142 still carry the two
+constants captured from this AC; changing a rate set and diffing a fresh adoption
+would say which bits they use, and the page's own note says a rate change only
+reaches an already-adopted AP after the radio is restarted, which is what makes
+that experiment a reboot rather than a push.
+
 ## Steering, tuning, and what is only a decision
 
 Three of these pages configure decisions the AC makes about a client rather than

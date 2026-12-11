@@ -175,10 +175,10 @@ remains in scope is the wireless feature set plus the AC's routing side.
    `channel`, 155 `channel_scan_start` are all unread. What is reproduced is the
    static half: the AC's candidate lists decide the channel, band and power, with
    no measurement behind the choice.
-4. **Rates.** The rate elements (10, 43, 160, 142) are reproduced only as the
-   two constants that correspond to `mode` 12 and 13; per-client and per-service
-   rate limiting exists, but the rate sets a client is offered cannot be
-   trimmed yet.
+4. **Rates on the wire.** `apmng_rate` is read and written - six PHY entries,
+   bitmask sets for 11n/11ac/11ax - but private 10 and 142 still carry the two
+   constants captured from this AC. A rate change needs a radio restart to reach
+   an adopted AP, so the differential that would map the bits is a reboot.
 5. **Security defence (70, 71, 72, 97, 98, 100).** Private 70 is settled - one
    enable byte and a 32-bit rate, proved by a differential against
    `apmng_bcast_storm_ctrl`, and `system_push.storm_control()` builds it from a

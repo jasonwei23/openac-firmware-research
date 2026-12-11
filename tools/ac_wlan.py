@@ -15,6 +15,7 @@ never has to sit in a shell history.
 """
 import argparse
 import getpass
+import json
 import os
 import pathlib
 import sys
@@ -45,7 +46,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('action', choices=('list', 'add', 'delete', 'aps', 'clients', 'roam',
                                            'balance', 'rrm', 'igmp', 'band', 'radius',
-                                           'users', 'save'))
+                                           'users', 'rates', 'save'))
     parser.add_argument('values', nargs='*', help='SSID for add, serv_ids for delete')
     parser.add_argument('--host', default=os.environ.get('AC_HOST', '192.168.99.253'))
     parser.add_argument('--user', default='admin')
@@ -184,6 +185,25 @@ def main(argv=None):
         for index, user in sorted(api.auth_users().items(), key=lambda row: int(row[0])):
             print('%-4s %-18s %-20s %s' % (index, user.get('username'),
                                             user.get('name'), user.get('enable')))
+        return 0
+
+    if args.action == 'rates':
+        settings = api.rate_settings()
+        if args.set:
+            changes = {}
+            for pair in args.set:
+                if '.' not in pair or '=' not in pair:
+                    parser.error('rates --set needs entry.field=JSON, got %r' % pair)
+                target, value = pair.split('=', 1)
+                entry, field = target.split('.', 1)
+                changes.setdefault(entry, dict(settings.get(entry) or {}))[field] = json.loads(value)
+            api.set_rate_settings(**changes)
+            settings = api.rate_settings()
+            print('wrote %s' % ', '.join(sorted(changes)))
+        for name in sorted(settings):
+            fields = {key: value for key, value in settings[name].items()
+                      if not key.startswith('.')}
+            print('%-10s %s' % (name, json.dumps(fields, sort_keys=True)))
         return 0
 
     if args.action == 'save':
