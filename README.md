@@ -342,9 +342,11 @@ keeps a symbol list, so its CAPWAP element registry could be read directly:
 Ordered by what blocks something, from
 [capability_gaps.md](ac100-analysis/capability_gaps.md):
 
-- **The portal's AP side.** Private 42 `portal_syn_info` reaches 1034 bytes, is
-  the largest payload in an adoption, and has never been decoded. It is the only
-  thing between this project and a portal a client can be redirected by.
+- **The portal's AP side.** Private 42 `portal_syn_info` is the largest payload
+  in an adoption and is now decoded in three of its five shapes - the endpoint
+  records carry the portal's HTTP port, one record is a flag, and one is a
+  per-client state. What is left is its two large tables, 962 and 1034 bytes,
+  which a differential against the portal switches did not move.
 - **Make an AP report what it serves.** Private 30 is the closed loop for a
   push; the vendor AC receives it and a stand-in does not. Until that is
   solved, a push is confirmed with a wifi scan.

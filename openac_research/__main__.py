@@ -5,6 +5,7 @@ import pathlib
 
 from . import elements, private_elements
 from .vendor_codec import decode_element, decode_protocol_version, OBSERVED_VENDOR_FIELD
+from .portal import decode_portal_sync
 from .wlan import decode_add_wlan, decode_security, decode_wlan_list, decode_radio
 
 
@@ -37,6 +38,8 @@ def decode(data, element_type, private_type=None, capability_word0=0, capability
         return decode_security(private_type, data)
     if private_type == 30:
         return decode_wlan_list(data)
+    if private_type == 42:
+        return decode_portal_sync(data)
     if private_type == 8:
         return decode_radio(data, capability_word0, capability_word2)
     if private_type in private_elements.CODECS:

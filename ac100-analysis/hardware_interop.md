@@ -425,6 +425,66 @@ templates, the free-access policy, the authentication state - is not covered.
 `ac_api.auth_users()`, `add_mac_user()`, `delete_auth_users()`,
 `portal_settings()` and `set_portal_settings()` drive both.
 
+## Private 42, the portal sync, one shape at a time
+
+`portal_syn_info` is the largest payload in an adoption, so it was attacked with a
+differential rather than a reading: change one thing on the AC, force a fresh
+adoption, and see which bytes move. That is the only way it gives anything up.
+
+Two prerequisites, both learned the hard way:
+
+- **The config must be saved before the reboot.** The AC keeps changes in its
+  running configuration, so rebooting to get a decryptable handshake discards an
+  unsaved experiment. Set, `save_cfg`, then reboot.
+- **The capture must contain a handshake.** Traffic on this segment is visible
+  from the Proxmox host with nothing more exotic than
+  `tcpdump -i <port> 'udp port 5246'`, but a capture of an existing session has no
+  ClientKeyExchange in it and cannot be decrypted. Rebooting the AC is what puts
+  one there.
+
+The type arrives in five shapes, each with a two-byte length in front:
+
+| bytes | what it is | evidence |
+| --- | --- | --- |
+| 26 | one portal endpoint: a record id and the portal's HTTP port | `portal_port` 8080 -> 8081 moved the two bytes at offset 8 of all three records from `1f90` to `1f91` |
+| 27 | one flag in the last byte | turning HTTPS, SSO and escape on moved that byte from 0 to 1 |
+| 70 | one client: a state byte and the client's MAC | 24 records, one per client in the AC's own table, MAC at offset 30 |
+| 962 | six fixed records of four numbers each, 156 bytes apart | identical in all nineteen captures |
+| 1034 | the same six records, 168 bytes apart | identical in all nineteen captures |
+
+The 26-byte record is, all big-endian:
+
+```
+00 18 | 00 00 | 00 09 | 00 00 | 1f 90 | 00 * 14
+len     -       id      -       port
+```
+
+and the AC sends three of them, with record ids 9, 0x13 and 8, in that order.
+`portal.endpoint_payloads(8080)` reproduces the captured bytes exactly, which is
+how the layout is pinned rather than guessed.
+
+The 70-byte record is a per-client portal state:
+
+```
+00 44 | 00 00 00 | ss | 00 * 7 | 01 | 00 * 15 | 01 | <client MAC> | 00 * 4 | 0f ff | 00 * 28
+len     -         state
+```
+
+After the reboot the same client appears three times, `state` going 0, then 1,
+then 0 again, so it is a transient state and not an identity. 4095 at offset 40
+is constant across every client seen.
+
+The two large payloads are the ones that did not move. HTTPS, SSO, escape and the
+idle timer changed nothing in them, so they carry something else. What they do
+carry is visible structurally: both hold the same six records with the same four
+numbers - 68/68/67/67, 67/67/68/68, 547/547/546/546, 546/546/547/547, 53/53 and
+53/53 - and only the stride differs, 156 against 168. Six is also the count the
+AC puts in the same place in both, and the six record ids are 1 to 6.
+
+`openac_research/portal.py` decodes all five shapes and builds the endpoint
+records; the same payloads can be read from the command line with
+`python3 -m openac_research --element 37 --private-type 42 --hex HEX`.
+
 ## Steering, tuning, and what is only a decision
 
 Three of these pages configure decisions the AC makes about a client rather than

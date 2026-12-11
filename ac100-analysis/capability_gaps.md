@@ -98,7 +98,7 @@ symbol table, `ap5100-analysis/ap_protocol_map.csv`):
 | 87 | `roaming_control` | 36 | **reproduced** | 智能漫游 |
 | 89 | `roaming_result` | 55 | decoded | 漫游结果 |
 | 90 | `sta_deauth_implicitly_res_info` | 8 | decoded | 隐式去认证 |
-| 42 | `portal_syn_info` | 70 / 962 / **1034** | replayed, layout unknown | 服务与 Portal 同步（最大的一块） |
+| 42 | `portal_syn_info` | 26 / 27 / 70 / 962 / **1034** | endpoint, flag and per-client shapes decoded and replayed; the two tables are copied | 服务与 Portal 同步（最大的一块） |
 | 4 | `sta_asso_res_info` | 18 | decoded | 关联应答 |
 | 5 | `client_keep_alive` | 8 | **reproduced**, from a setting | 客户端保活 |
 | 27 | `ac_info` | 6 | **reproduced**, from a setting | AC 信息 |
@@ -154,11 +154,14 @@ remains in scope is the wireless feature set plus the AC's routing side.
 
 ## 6. The gaps, in the order they matter
 
-1. **Portal, beyond its parameters.** The global object is writable, but the
-   five templates, the free-access policy, the built-in/local/remote/CMCC
-   variants and the authentication state are not, and the AP side needs private
-   42 `portal_syn_info` — one instance is 1034 bytes and is the largest payload
-   in an adoption. This is the largest single hole left in the wireless set.
+1. **Portal, beyond its parameters.** The global object is writable, and private
+   42 is now split open as far as a differential could take it: the three
+   26-byte endpoint records carry the portal's HTTP port, the 27-byte one carries
+   a single flag, and the 70-byte one carries a per-client state byte and MAC.
+   What is left is the two large tables - 962 and 1034 bytes, six fixed records
+   each, unmoved by the HTTPS, SSO, escape and idle-timer switches - and the five
+   templates, the free-access policy and the built-in, local, remote and CMCC
+   variants behind them.
 2. **易展 / Mesh.** Air: 117, 118, 150, 170-179. Four pages. Our APs run as
    ordinary standalone APs only.
 3. **Radio resource measurement.** Private 92 `rrm_ndp_params`, 93
@@ -170,9 +173,11 @@ remains in scope is the wireless feature set plus the AC's routing side.
    two constants that correspond to `mode` 12 and 13; per-client and per-service
    rate limiting exists, but the rate sets a client is offered cannot be
    trimmed yet.
-5. **Security defence (70, 71, 72, 97, 98, 100).** Every adoption carries these;
-   we send none of them. An AP keeps its defaults, which happen to match this
-   AC's defaults — so the gap is invisible until someone changes one.
+5. **Security defence (70, 71, 72, 97, 98, 100).** The captured bytes are
+   replayed, so an AP ends up with this AC's defaults, but no field has been
+   matched to a setting. Someone changing 广播风暴抑制 or DHCP 防护 on a real AC
+   would see nothing arrive through us, and the gap stays invisible until they
+   do.
 6. **无线安全 / WIPS / 深度检测.** Four pages, no protocol evidence at all, not
    even a named private type.
 7. **AP management.** Grouping, authorisation, whitelist (`apmng_set`);
