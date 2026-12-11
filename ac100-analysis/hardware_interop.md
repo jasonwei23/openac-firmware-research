@@ -577,3 +577,37 @@ with a bare result code.
 
 The ADD_WLAN ack is the one signal worth trusting: it says the AP parsed the
 service, not that it is broadcasting it.
+
+## The service list works, once the configuration sequence is right
+
+The blocker was never the ADD_WLAN. It was the sequence in front of it. Two bugs
+sat in the same place:
+
+1. `configuration_update()` joins a *sequence* of elements. The per-service
+   follow-ups passed a bare `bytes`, which Python iterates as octets, and
+   `bytes(octet)` is that many zero bytes. Every private 69 and private 192
+   therefore went out as a single 423-byte configuration update full of empty
+   type-0 elements. The AP answered result 0 to those, which is why the failure
+   looked like a refusal rather than a corruption.
+2. Even fixed, the generated adoption sequence is not the vendor's. Replaying the
+   captured one - 65 Configuration Updates, element 30 and 54 first, five copies
+   of private 118, element 12 and 23 inside the fifth payload, private 42
+   repeated twenty-odd times, private 87, private 131, private 102 twice - and
+   then adding a service works.
+
+The proof, on the real hardware, in one run:
+
+    --system-push --exact-sequence --wlan-id 5 \
+    --wlan OpenAC-Lab:secret123:1 --wlan OpenAC-Guest::0
+
+    SSID OpenAC-Lab    WPA2-Personal CCMP  BSSID 76:39:89:ff:c1:ad  5 GHz ch 52
+    SSID OpenAC-Guest  Open               BSSID 76:39:89:00:c1:ad  5 GHz ch 52
+
+Both BSSIDs are derived from AP 74:39:89:ff:c1:ac, and neither SSID was ever
+configured on the vendor AC, so the AP is broadcasting services this project
+created.
+
+What the capture shows about where the services are added: the 0x33DD01 for the
+vendor's own two services comes at sequence 56 and 58, that is, after all 65
+Configuration Updates, not before them. The generated sequence put the services
+in the middle; the recorded one puts them last, and only the recorded one works.

@@ -23,7 +23,7 @@ from .vendor_codec import (ELEMENT_TYPE as VENDOR_ELEMENT_TYPE, OBSERVED_VENDOR_
 from . import wlan as wlan_module
 from .wlan import (BANDWIDTH_CONTROL, CONFIG_EXTENSION, encode_add_wlan,
                    encode_bandwidth_control, encode_config_extension, encode_radio,
-                   encode_security, encode_wlan_list)
+                   encode_security, encode_wlan_list, encode_wlan_removal)
 
 import struct
 
@@ -232,13 +232,16 @@ class Controller:
                  discovery_template=None, private_key=None, certificate=None,
                  config_template=None, join_template=None, status_template=None,
                  wlan_encoding='vendor', radio_config=None, roam_control=None,
-                 system_config=None, ac_mac=None):
+                 system_config=None, ac_mac=None, wlan_remove=None,
+                 vendor_status=False):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
         self.vendor_type = vendor_type
         self.allow_plaintext_control = allow_plaintext_control
         self.wlan_config = list(wlan_config or [])
+        self.wlan_remove = list(wlan_remove or [])
+        self.vendor_status = bool(vendor_status)
         self.discovery_template = None if discovery_template is None else bytes(discovery_template)
         self.config_template = [bytes(message) for message in config_template or []]
         self.join_template = None if join_template is None else bytes(join_template)
@@ -331,6 +334,10 @@ class Controller:
             reply = bytearray(self.status_template)
             reply[JOIN_TEMPLATE_SEQUENCE] = sequence & 0xff
             return bytes(reply)
+        if self.vendor_status:
+            block = system_push.status_response(self.control_ipv4)
+            return capwap.encode_control(capwap.MSG_CONFIG_STATUS_RESPONSE, sequence,
+                                         block, vendor_length=True)
         return capwap.encode_control(capwap.MSG_CONFIG_STATUS_RESPONSE, sequence,
                                      idle_timeout_element(), vendor_length=True)
 
@@ -560,7 +567,7 @@ class Controller:
         no BSS behind.
         """
         radios = [entry.get('radio_id', 1) for entry in self.radio_config] or [1, 2]
-        steps = []
+        steps = [('remove', radio_id, wlan_id) for radio_id, wlan_id in self.wlan_remove]
         for wlan in self.wlan_config:
             secured = bool(wlan.get('encryption', WLAN_ENCRYPTION_WPA_WPA2))
             for radio_id in radios:
@@ -592,7 +599,7 @@ class Controller:
         if self.config_template:
             queue = self._template_queue.setdefault(peer, list(self.config_template))
             return queue.pop(0) if queue else None
-        if not self.wlan_config:
+        if not self.wlan_config and not self.wlan_remove:
             return None
         if self.wlan_encoding == 'vendor':
             # The vendor sends one ADD_WLAN per message and follows each with a
@@ -615,14 +622,26 @@ class Controller:
                     VENDOR_WLAN_MESSAGE_TYPE, self.next_sequence(),
                     b''.join(bytes(element) for element in elements),
                     vendor_length=True, **VENDOR_WLAN_HEADER)
+            if step[0] == 'remove':
+                _, radio_id, wlan_id = step
+                return capwap.encode_control(
+                    VENDOR_WLAN_MESSAGE_TYPE, self.next_sequence(),
+                    capwap.encode_element(1027, encode_wlan_removal(radio_id, wlan_id)),
+                    vendor_length=True, **VENDOR_WLAN_HEADER)
             if step[0] == 'bandwidth':
                 _, radio_id, wlan_id = step
                 return self.configuration_update(
-                    private_element(BANDWIDTH_CONTROL,
-                                    encode_bandwidth_control(radio_id, wlan_id)))
+                    [private_element(BANDWIDTH_CONTROL,
+                                     encode_bandwidth_control(radio_id, wlan_id),
+                                     OBSERVED_VENDOR_FIELD, BANDWIDTH_CONTROL)],
+                    **VENDOR_WLAN_HEADER)
             _, radio_id, wlan_id = step
+            # Unlike private 69 and 99, this one carries zero in both vendor
+            # header words, which is how the capture spells it.
             return self.configuration_update(
-                private_element(CONFIG_EXTENSION, encode_config_extension(radio_id, wlan_id)))
+                [private_element(CONFIG_EXTENSION,
+                                 encode_config_extension(radio_id, wlan_id), 0, 0)],
+                **VENDOR_WLAN_HEADER)
         if peer in self._wlan_sent:
             return None
         self._wlan_sent.add(peer)
@@ -630,13 +649,20 @@ class Controller:
 
     # --- AC-initiated configuration -------------------------------------
 
-    def configuration_update(self, elements, sequence=None):
-        """Wrap a message element block in a Configuration Update Request."""
+    def configuration_update(self, elements, sequence=None, **header):
+        """Wrap a message element block in a Configuration Update Request.
+
+        `elements` is a sequence: passing a bare `bytes` would be read as
+        individual octets and each would become that many zero bytes, which is
+        how a service's bandwidth control silently went out as 423 zeros.
+        """
+        if isinstance(elements, (bytes, bytearray, memoryview)):
+            raise TypeError('configuration_update takes a sequence of elements')
         block = b''.join(bytes(element) for element in elements)
         if sequence is None:
             sequence = self.next_sequence()
         return capwap.encode_control(capwap.MSG_CONFIG_UPDATE_REQUEST, sequence, block,
-                                     vendor_length=True)
+                                     vendor_length=True, **header)
 
     def wlan_elements(self, wlans, radio=None, allow_batch=False):
         """Build the element block for a WLAN push.

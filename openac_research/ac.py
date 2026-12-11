@@ -81,6 +81,24 @@ def parse_radio_spec(text):
     return config
 
 
+def parse_removals(specs):
+    """Parse `RADIO:WLAN` pairs into (radio_id, wlan_id) for element 1027."""
+    removals = []
+    for spec in specs:
+        parts = spec.split(':')
+        if len(parts) != 2:
+            raise ValueError('%r is not RADIO:WLAN' % spec)
+        try:
+            radio_id, wlan_id = int(parts[0], 0), int(parts[1], 0)
+        except ValueError:
+            raise ValueError('%r has a non-numeric id' % spec) from None
+        for value in (radio_id, wlan_id):
+            if not 0 < value < 256:
+                raise ValueError('%r is out of range' % spec)
+        removals.append((radio_id, wlan_id))
+    return removals
+
+
 def parse_wlan_spec(text):
     """Parse `SSID:PSK[:ENCRYPTION[:VLAN]]` into keywords for one WLAN.
 
@@ -129,6 +147,13 @@ def main(argv=None):
     parser.add_argument('--config-template',
                         help='Lab only: replay the Configuration Update Requests recorded by '
                              'tools/decode_capwap_session.py --templates')
+    parser.add_argument('--exact-sequence', action='store_true',
+                        help='replay the captured Configuration Update sequence '
+                             'verbatim instead of the generated payloads')
+    parser.add_argument('--vendor-status', action='store_true',
+                        help='answer the Configuration Status Request with the recorded '
+                             'vendor block (elements 16, 40, 2, private 118, private 61, '
+                             '12 and private 38) instead of an idle-timeout element')
     parser.add_argument('--status-template',
                         help='Lab only: answer Configuration Status with a recorded response')
     parser.add_argument('--join-template',
@@ -148,6 +173,10 @@ def main(argv=None):
     parser.add_argument('--encryption', type=int, default=1,
                         help='security mode in private 99, the AC UI enum: '
                              '0 open, 1 WPA/WPA2-PSK, 4 WPA2/WPA3-SAE (default 1)')
+    parser.add_argument('--wlan-remove', action='append', default=[], metavar='RADIO:WLAN',
+                        help='delete one service from one radio with element 1027, as the '
+                             'vendor does when a service is removed (repeatable, e.g. '
+                             '--wlan-remove 1:1)')
     parser.add_argument('--wlan-encoding', choices=('vendor', 'rfc'), default='vendor',
                         help='vendor: bytes captured from a real AC (default); '
                              'rfc: the earlier synthetic layout')
@@ -180,6 +209,8 @@ def main(argv=None):
     system_config = None
     if args.system_push:
         system_config = {}
+    if args.exact_sequence:
+        system_config = dict(recorded=True)
     roam_control = None
     if args.roam:
         roam_control = {}
@@ -282,7 +313,10 @@ def main(argv=None):
             return 2
     controller = Controller(ac_name=args.ac_name, control_ipv4=args.control_ipv4,
                             allow_plaintext_control=args.allow_plaintext_control,
-                            wlan_config=wlan_config, discovery_template=template,
+                            wlan_config=wlan_config,
+                         wlan_remove=parse_removals(args.wlan_remove),
+                         vendor_status=args.vendor_status,
+                         discovery_template=template,
                             config_template=config_template, join_template=join_template,
                             status_template=status_template,
                             wlan_encoding=args.wlan_encoding,
