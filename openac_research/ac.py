@@ -9,11 +9,22 @@ accepted inside the DTLS 1.0 channel that shares the same UDP port.
 import argparse
 import json
 import sys
+import threading
 
 from . import capwap, radio, tuning
 from .ac_service import serve
 from .controller import Controller, WLAN_ENCRYPTIONS, psk_security_fields
 from .crypto import RsaKey, pem_blocks
+
+
+def report_wlan_summary(controller, interval):
+    """Print what the APs report serving, so a push can be verified in the log."""
+    def loop():
+        while True:
+            threading.Event().wait(interval)
+            print(json.dumps(dict(event='ap_wlans', ap_wlans=controller.wlan_summary()),
+                             sort_keys=True), flush=True)
+    threading.Thread(target=loop, name='wlan-report', daemon=True).start()
 
 
 def load_identity(private_key_path, certificate_path):
@@ -202,6 +213,8 @@ def main(argv=None):
                         help='Advertise this CAPWAP Control IPv4 Address in Discovery Response')
     parser.add_argument('--seconds', type=float, help='Stop after this many seconds')
     parser.add_argument('--once', action='store_true', help='Stop after the first reply')
+    parser.add_argument('--report', type=float, metavar='SECONDS',
+                        help='Print what each AP reports serving, this often')
     parser.add_argument('--allow-plaintext-control', action='store_true',
                         help='Lab only: answer Join/Configure outside DTLS')
     parser.add_argument('--discovery-template',
@@ -428,6 +441,8 @@ def main(argv=None):
     if wlan_config:
         print('WLAN %r will be pushed after the AP reaches Run.' % args.ssid,
               file=sys.stderr)
+    if args.report:
+        report_wlan_summary(controller, args.report)
     try:
         serve(controller, bind=args.bind, port=args.port, seconds=args.seconds,
               device=args.bind_device, stop_after_reply=args.once,

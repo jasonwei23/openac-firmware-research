@@ -244,6 +244,7 @@ def encode_wlan_list(fields):
 
 
 BANDWIDTH_CONTROL = 69
+WLAN_LIST = 30
 CONFIG_EXTENSION = 192
 
 

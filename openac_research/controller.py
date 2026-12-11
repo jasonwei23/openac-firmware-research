@@ -21,9 +21,9 @@ from . import (capwap, clients, crypto, dtls, elements as element_types, radio,
 from .vendor_codec import (ELEMENT_TYPE as VENDOR_ELEMENT_TYPE, OBSERVED_VENDOR_FIELD,
                           VendorElement, encode_element as encode_vendor)
 from . import wlan as wlan_module
-from .wlan import (BANDWIDTH_CONTROL, CONFIG_EXTENSION, encode_add_wlan,
-                   encode_bandwidth_control, encode_config_extension, encode_radio,
-                   encode_security, encode_wlan_list, encode_wlan_removal)
+from .wlan import (BANDWIDTH_CONTROL, CONFIG_EXTENSION, WLAN_LIST, decode_wlan_list,
+                   encode_add_wlan, encode_bandwidth_control, encode_config_extension,
+                   encode_radio, encode_security, encode_wlan_list, encode_wlan_removal)
 
 import struct
 
@@ -308,6 +308,7 @@ class Controller:
         if ac_mac and join_template is not None and not config_template:
             self.join_template = system_push.patch_join_response(join_template, ac_mac)
         self.clients = clients.ClientTable()
+        self.ap_wlans = {}
 
     def dtls_session(self, peer):
         """Per-peer DTLS 1.0 session, created with a lazily generated key."""
@@ -521,6 +522,14 @@ class Controller:
                 except ValueError:
                     continue
                 continue
+            if element.private_type == wlan_module.WLAN_LIST:
+                # The AP reports the SSIDs it is serving, which is the only
+                # closed-loop check that a push actually reached the air.
+                try:
+                    self._record_wlan_list(peer[0], element.payload)
+                except ValueError:
+                    continue
+                continue
             if element.private_type not in clients.CLIENT_EVENT_TYPES:
                 continue
             try:
@@ -528,6 +537,21 @@ class Controller:
             except ValueError:
                 continue
         return replies
+
+    def _record_wlan_list(self, ap, payload):
+        """Remember the SSIDs an AP says it is serving, per radio."""
+        decoded = decode_wlan_list(payload)
+        entries = []
+        for entry in decoded['entries']:
+            raw = bytes.fromhex(entry['ssid_hex'])
+            entries.append(dict(radio_id=entry['radio_id'],
+                                ssid=raw.split(b'\0')[0].decode('utf-8', 'replace')))
+        self.ap_wlans[ap] = entries
+        return entries
+
+    def wlan_summary(self):
+        """What each AP reports serving; the closed-loop check on a push."""
+        return {ap: list(entries) for ap, entries in self.ap_wlans.items()}
 
     def _system_buckets(self, peer):
         if self.system_config is None:
