@@ -559,9 +559,13 @@ class Controller:
         if peer not in self._system_queue:
             before_radio, before_wlan, after_wlan = system_push.phases(
                 **(self.system_config or {}))
-            self._system_queue[peer] = [[element] for element in before_radio], \
-                [[element] for element in before_wlan], \
-                [[element] for element in after_wlan]
+            first = [[element] for element in before_radio]
+            if self.control_ipv4 is not None:
+                # The vendor's first update carries the AC's own addresses.
+                first.insert(0, system_push.address_elements(self.control_ipv4))
+            self._system_queue[peer] = (first,
+                                        [[element] for element in before_wlan],
+                                        [[element] for element in after_wlan])
         return self._system_queue[peer]
 
     def system_update(self, peer, phase=0):

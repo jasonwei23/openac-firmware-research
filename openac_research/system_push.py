@@ -28,12 +28,15 @@ decoded elsewhere (`clients.py`, `roam.py`).
 """
 import struct
 
-from . import radio
+from . import capwap, radio
 
 # (vendor_type, private, length, name, payload as captured)
 PUSH = (
     (0, 118, 8, 'mesh_control', '0001000b00020000'),
     (0, 118, 7, 'mesh_control', '00010017000101'),
+    (0, 118, 8, 'mesh_control', '0001001500020000'),
+    (0, 118, 8, 'mesh_control', '0001000e00020101'),
+    (0, 118, 7, 'mesh_control', '00010018000103'),
     (0, 5, 8, 'client_keep_alive', '0000012c00000006'),
     (0, 60, 24, 'offline_self_mngr', '000000010000012c00000000000000000000000000000000'),
     (0, 111, 4, 'led_mode_control', '00000001'),
@@ -52,6 +55,7 @@ PUSH = (
     (0, 71, 6, 'dhcp_defend', '000100000000'),
     (0, 97, 6, 'dhcpv6_filter', '000100000000'),
     (0, 42, 27, 'portal_syn_info', '001900000018000000000000000000000000000000000000000000'),
+    (0, 102, 24, 'working_channel_list', '000000000000000000000000000000000000000000000000'),
     (0, 102, 24, 'working_channel_list', '000000400010000000000000000000000000000000000000'),
     (157, 157, 3, 'set_roam_silence_mode', '01003c'),
     (0, 87, 36, 'roaming_control', '01010101bf00b014000a01bf00ab14000a01080202000000000000000000000000000000'),
@@ -167,7 +171,35 @@ def names():
 # session synchronisation. Pushing the later payloads before a service makes the
 # AP acknowledge the service and never bring its BSS up.
 PRE_RADIO = (118, 5, 60, 111, 164, 159, 58, 70, 38)
-PRE_WLAN_AFTER_RADIO = (72, 98)
+# Everything else the vendor sends before a service: in the recorded adoption
+# the portal sync, the channel lists and the session blocks all precede the
+# per-service messages, so they belong to this burst and not to a later one.
+PRE_WLAN_AFTER_RADIO = (72, 98, 85, 71, 97, 42, 102, 157, 131, 57)
+
+
+def address_elements(ipv4):
+    """The AC's own local IPv4 and IPv6, the pair the vendor sends first.
+
+    A real adoption opens with one Configuration Update carrying element 30 with
+    the AC's address and element 54 with sixteen zero bytes, before any vendor
+    payload. A run that omits it is one message short of the capture.
+    """
+    if isinstance(ipv4, (bytes, bytearray, memoryview)):
+        octets = bytes(ipv4)
+        if len(octets) != 4:
+            raise ValueError('An IPv4 address is four bytes')
+    else:
+        parts = str(ipv4 or '').split('.')
+        if len(parts) != 4:
+            raise ValueError('Not an IPv4 address: %r' % (ipv4,))
+        try:
+            octets = bytes(int(part, 10) for part in parts)
+        except ValueError:
+            raise ValueError('Not an IPv4 address: %r' % (ipv4,)) from None
+        if any(octet > 255 for octet in octets):
+            raise ValueError('Octet outside a byte in %r' % (ipv4,))
+    return [capwap.encode_element(capwap.EL_LOCAL_IPV4, octets),
+            capwap.encode_element(capwap.EL_LOCAL_IPV6, bytes(16))]
 
 
 def phases(**overrides):

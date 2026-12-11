@@ -294,8 +294,26 @@ Where the services are added is part of it: the vendor's own `0x33DD01` for its
 two services comes at sequence 56 and 58, that is after all 65 Configuration
 Updates. The generated sequence put the services in the middle.
 
-Dropping the first update (elements 30 and 54, where element 30 is the 802.11
-WLAN list) changes nothing, so that element is not the gate.
+Dropping the first update (elements 30 and 54) changes nothing *on top of the
+recorded sequence*, so it is not what gates a service there.
+
+Comparing the generated set with the recorded one, payload by payload, leaves
+four differences and three of them are now closed. The recorded adoption opens
+with one Configuration Update carrying element 30 (the AC's own IPv4) and
+element 54 (sixteen zero bytes); the vendor sends five mesh-control payloads
+where the generated set had two, two channel lists where it had one, and it puts
+the whole portal sync, the statistics block and the session blocks *before* the
+per-service messages, while the generated set sent them afterwards. Those three
+are fixed: `system_push.address_elements()` reproduces that first update byte for
+byte, the push carries five 118s and two 102s, and every payload except the
+first burst now lands in the burst before the services.
+
+It is still not enough. With those three in place a run without
+`--exact-sequence` pushes both services to both APs, the APs acknowledge
+everything, and nothing appears on the air - checked with a scan from the same
+segment, not by eye. What remains is the fourth difference: the recorded adoption
+carries one private-42 client record for each client in the AC's table (34
+records against our 7), and nothing else in the two sequences differs.
 
 ### Private 65
 

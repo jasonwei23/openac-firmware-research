@@ -71,9 +71,11 @@ EL_AC_NAME = 4
 EL_AC_NAME_WITH_PRIORITY = 5
 EL_CAPWAP_CONTROL_IPV4 = 10
 EL_CAPWAP_CONTROL_IPV6 = 11
+EL_LOCAL_IPV4 = 30
 EL_DISCOVERY_TYPE = 20
 EL_RESULT_CODE = 33
 EL_VENDOR_PAYLOAD = 37
+EL_LOCAL_IPV6 = 54
 
 # AC Descriptor DTLS Policy bits (RFC 5415 4.6.1): D secures the data
 # channel, C allows a clear text data channel.
