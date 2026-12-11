@@ -123,7 +123,8 @@ symbol table, `ap5100-analysis/ap_protocol_map.csv`):
 | 159 | `telnet_config` | 3 | **reproduced**, from a setting | Telnet |
 | 164 | `mng_mode_button_status` | 4 | replayed, layout unknown | 管理模式按钮 |
 
-The system push carries eighteen of them, and none is private 42. Four are
+The system push carries twenty-three payloads across eighteen of those types,
+and none of them is private 42. Four are
 generated from a live setting rather than copied - 5 `client_keep_alive`, 70
 `storm_control` from `apmng_bcast_storm_ctrl`, 157 `set_roam_silence_mode` from
 `high_performance_silence_time`, and 159 `telnet_config` - and private 27
