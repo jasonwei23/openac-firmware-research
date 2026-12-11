@@ -182,26 +182,33 @@ a setting changed on a real AC would not reach the AP through us.
 
 ## 8. In one sentence
 
-An AP can be adopted, given a WLAN, tuned, observed and steered, and it now
-receives the same configuration payloads a vendor AC sends it, in the same
-order, all acknowledged; it cannot yet be authenticated, meshed,
-self-optimised, rate-limited, protected, upgraded or managed remotely. Of the
-twenty-nine payload types a real adoption carries, twenty-four are reproduced
-and three are read.
+An AP can be adopted, broadcast services this project defines, be tuned,
+observed and steered, and it receives the same configuration payloads a
+vendor AC sends it, in the same order; it cannot yet be authenticated,
+meshed, self-optimised, rate-limited, protected, upgraded or managed
+remotely. Of the twenty-nine payload types a real adoption carries, all are
+now replayed in the vendor's order, of which twenty-four are understood
+enough to be generated from settings.
 
-## 5. Where the work stands
 
-What is finished is the control plane: an AP adopts, joins, reaches Run and can be
+## 9. Where the work stands
+
+The control plane is finished: an AP is discovered, joins, reaches Run, and is
 configured by this project instead of the vendor AC, and its clients and their
 roaming are tracked from the AP's own reports.
 
-What is not finished is the feature set the AC sells. Of the eighty-eight pages,
-about forty-five are wireless, and the reproducible ones are the radio block, the
-roaming settings, the traffic defences and the adoption sequence. The service
-list, the authentication stack (portal, 802.1X, MAC, RADIUS), mesh, the cloud
-channel, spectrum analysis and AP firmware upgrade are either replayed without
-understanding or absent. The service list is no longer the blocker: adding a service works on real
-hardware, so portal, per-service limits and the rest can now be exercised.
-Two things are still open there: the generated configuration sequence does
-not work yet (only the recorded one does), and removing a service has no
-effect.
+The service list also works now, on top of the recorded configuration sequence:
+a real AP broadcasts `OpenAC-Lab` (WPA2-PSK) and `OpenAC-Guest` (open) on 5 GHz
+channel 52, both BSSIDs derived from the AP's own base MAC and neither SSID ever
+configured on the vendor AC. That unblocks everything that hangs off a service -
+portal, 802.1X, per-service limits, band steering - which had been untestable.
+
+Two things there are still open: the *generated* configuration sequence does not
+work yet (only the recorded one does), and removing a service with element 1027
+has no effect.
+
+What is left is mostly the feature set the AC sells rather than the protocol:
+authentication (portal, 802.1X, MAC, RADIUS, LDAP), mesh, the cloud channel,
+spectrum analysis and tuning, rate limiting per client, the security suite beyond
+the four defences already reproduced, AP firmware upgrade, and the twenty-odd
+pages where the AC is simply a router or a Linux box.
