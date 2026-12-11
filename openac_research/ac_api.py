@@ -131,6 +131,16 @@ def parse_services(answer):
     return services
 
 
+def parse_auth_users(answer):
+    """Flatten the `userlist` rows, keeping the instance index."""
+    rows = (answer.get('authentication') or {}).get(USER_LIST_TABLE) or []
+    users = {}
+    for row in rows:
+        for name, data in row.items():
+            users[name.rsplit('_', 1)[-1]] = dict(data, name=name)
+    return users
+
+
 def parse_radius_servers(answer):
     """Flatten the `radius_list` rows, keeping the instance index."""
     rows = (answer.get('authentication') or {}).get(RADIUS_TABLE) or []
@@ -172,6 +182,19 @@ CLIENT_TABLE = 'client_list'
 # Roaming is one global object, not a table, and only these fields are writable
 # from the AC's own page. The recorded `set` carries exactly these ten.
 ROAM_NAME = 'roam'
+PORTAL_NAME = 'portal_para'
+PORTAL_OBJECT = 'portal'
+PORTAL_WRITABLE = ('portal_port', 'portal_https_port', 'https_enable',
+                   'sso_enable', 'sso_type', 'age_enable', 'age_time',
+                   'escape_enable', 'escape_interval', 'escape_strategy',
+                   'dns_upd_intv', 'cmcc_port', 'cmcc_portal_port')
+USER_LIST_TABLE = 'userlist'
+MAC_USER = 'mac_user'
+MAC_USER_DEFAULTS = {'action': 'add', 'password': '', 'expire_time': '',
+                     'allow_auth_time': '0', 'free_time': '0',
+                     'mac_bind_type': 'none', 'mac': '', 'allow_user': '1',
+                     'up_limit': '0', 'down_limit': '0', 'telephone': '',
+                     'note': '', 'enable': 'on'}
 RADIUS_TABLE = 'radius_list'
 RADIUS_DEFAULTS = {'auth_port': '1812', 'account_port': '0',
                    'retry_count': '3', 'retry_interval': '3',
@@ -383,6 +406,70 @@ class AcApi:
                 return status
             time.sleep(poll)
         return last
+
+    def portal_settings(self):
+        """The portal page's global object, `authentication` name `portal_para`.
+
+        The page asks for `portal_para` and the object it holds is named
+        `portal`. Its fields are the two portal ports (8080 and 10443), whether
+        HTTPS and SSO are on, the SSO type, the idle and escape timers, the CMCC
+        ports and the redirect field list.
+        """
+        answer = self.call({'method': 'get', 'authentication': {'name': PORTAL_NAME}})
+        settings = answer.get('authentication', {}).get(PORTAL_NAME)
+        if settings is None:
+            raise AcApiError('the AC returned no %s object' % PORTAL_NAME)
+        return settings
+
+    def set_portal_settings(self, **changes):
+        """Write portal settings; the AC validates each value itself."""
+        unknown = sorted(set(changes) - set(PORTAL_WRITABLE))
+        if unknown:
+            raise ValueError('not writable: %s' % ', '.join(unknown))
+        settings = self.portal_settings()
+        for key, value in changes.items():
+            settings[key] = str(value)
+        # The read is asked for `portal_para` but the write is keyed `portal`,
+        # which is the object's own name, and it takes only the writable fields.
+        payload = {key: settings[key] for key in PORTAL_WRITABLE if key in settings}
+        self.call({'method': 'set', 'authentication': {PORTAL_OBJECT: payload}})
+        return payload
+
+    def auth_users(self, user_type=MAC_USER, limit=64):
+        """The user list behind the MAC-authentication page.
+
+        The page asks for `authentication` table `userlist` filtered by
+        `user_type`; `mac_user` is the MAC list. A MAC entry keeps its address in
+        `username` - the `mac` field stays empty - which is easy to get wrong and
+        is why `add_mac_user` writes it there.
+        """
+        answer = self.call({'method': 'get', 'authentication': {
+            'table': USER_LIST_TABLE, 'filter': [{'user_type': user_type}],
+            'para': {'start': 0, 'end': limit}}})
+        return parse_auth_users(answer)
+
+    def add_mac_user(self, mac, name='', **kwargs):
+        """Authorise one MAC address and return its entry id."""
+        para = dict(MAC_USER_DEFAULTS)
+        # The AC takes the address from `mac` and mirrors it into `username`
+        # and `password`; sending only the address in `username` stores nothing.
+        para.update({'user_type': MAC_USER, 'mac': mac, 'username': mac,
+                     'name': name or mac})
+        para.update({key: str(value) for key, value in kwargs.items()})
+        answer = self.call({'method': 'add', 'authentication': {
+            'table': USER_LIST_TABLE, 'para': para}})
+        names = answer.get('authentication', {}).get('name') or []
+        if not names:
+            raise AcApiError('the add answer carries no instance name')
+        return names[0].rsplit('_', 1)[-1]
+
+    def delete_auth_users(self, entry_ids):
+        entry_ids = [str(value) for value in entry_ids]
+        if not entry_ids:
+            return
+        self.call({'method': 'delete', 'authentication': {
+            'table': USER_LIST_TABLE,
+            'filter': [{'entry_id': value} for value in entry_ids]}})
 
     def radius_servers(self):
         """The RADIUS server list, from the ????? page's own request.

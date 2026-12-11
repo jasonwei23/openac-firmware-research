@@ -923,3 +923,24 @@ On the air, with `--radius 192.168.99.9:1812:0 --wlan Probe-Ent:radpass:2`:
 So the four security modes the AC offers - open, WPA-PSK/WPA2-PSK, WPA/WPA2
 enterprise and WPA2-PSK/WPA3-SAE - are all reproduced and all checked by what a
 client sees.
+
+## The two authentication lists, and the portal's global object
+
+Both were found the same way - a request the page itself makes, read from the
+browser with the page open.
+
+**MAC authentication** is `authentication` table `userlist` filtered by
+`user_type = mac_user`. One trap: the address has to be *sent* in `mac`. A row
+created with the address only in `username` reads back empty, while the stored
+row shows it in `username` and `password` and leaves `mac` blank, which makes the
+wrong field look right.
+
+**Portal** settings are `authentication` name `portal_para` for the read, but the
+object it holds is named `portal` and that is the key a write needs. Writing with
+`portal_para` is refused with -55852; writing `portal` with just the writable
+fields is accepted. The fields are the two portal ports (8080 and 10443), the
+HTTPS and SSO switches with the SSO type, the idle and escape timers, the CMCC
+ports and the redirect field list.
+
+`ac_api.auth_users()`, `add_mac_user()`, `delete_auth_users()`,
+`portal_settings()` and `set_portal_settings()` drive both.
