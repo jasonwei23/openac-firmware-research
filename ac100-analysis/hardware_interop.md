@@ -961,3 +961,21 @@ bands.
 
 `ac_api.band_navigation_settings()` and `set_band_navigation_settings()` read and
 write it, round-tripped.
+
+## An acknowledgement says the bytes arrived, not that a BSS changed
+
+Every vendor WLAN message is answered on type `0x33DD02` with the sequence of the
+request and a result word. Removing a service is sent as type `0x33DD01` carrying
+element 1027 (`02 02` for radio 2, service 2), and both APs answer it with
+`result 0`, sixty-nine times over a ten-minute run, exactly as they answer the
+`01 01` removal that visibly took a BSS off the air. So the AP accepted the
+removal on radio 2; whether the BSS stopped beaconing is a separate question, and
+the earlier note that "removing from radio 2 does nothing" rested on an air scan
+plus a lab log that counted pushes rather than SSIDs.
+
+The closed loop belongs in the protocol: an AP reports what it is serving in
+private 30, one (radio, SSID) pair per entry, and the controller now keeps that
+list per AP and prints it with `--report`. In the last three runs at the bench
+the APs did not send private 30 at all, so the list stayed empty - the report
+itself became the finding. Whatever makes an AP volunteer that list is still
+unknown, and until it is known the only honest check on a push is an air scan.
