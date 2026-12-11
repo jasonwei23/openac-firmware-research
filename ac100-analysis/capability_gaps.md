@@ -179,10 +179,13 @@ remains in scope is the wireless feature set plus the AC's routing side.
    two constants that correspond to `mode` 12 and 13; per-client and per-service
    rate limiting exists, but the rate sets a client is offered cannot be
    trimmed yet.
-5. **Security defence (70, 71, 72, 97, 98, 100).** The captured bytes are
-   replayed, so an AP ends up with this AC's defaults, but no field has been
-   matched to a setting. Someone changing 广播风暴抑制 or DHCP 防护 on a real AC
-   would see nothing arrive through us, and the gap stays invisible until they
+5. **Security defence (70, 71, 72, 97, 98, 100).** Private 70 is settled - one
+   enable byte and a 32-bit rate, proved by a differential against
+   `apmng_bcast_storm_ctrl`, and `system_push.storm_control()` builds it from a
+   setting. The rest are per-AP bindings rather than switches: the DHCP ?? page
+   reads `apmng_dhcp_defense` table `ap_list` and lists one row per AP, so
+   private 71 follows from binding a DHCP server to an AP, which needs the
+   server-list experiment first. 72, 97 and 98 are in the same position.
    do.
 6. **无线安全 / WIPS / 深度检测.** Four pages, no protocol evidence at all, not
    even a named private type.

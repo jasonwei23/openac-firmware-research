@@ -96,10 +96,12 @@ def ac_info(mac):
 def storm_control(enabled, rate):
     """Private 70: one enable byte, then the storm rate as a 32-bit value.
 
-    `apmng_bcast_storm_ctrl` reads back `enable: off` and `storm_rate: 1024` on
-    this AC, and the capture carries `00` then `00000400`.
+    Confirmed by a differential: `apmng_bcast_storm_ctrl` reads `off` / 1024 on
+    this AC and the adoption carries `00 00000400`; switching it to `on` / 512
+    and re-adopting makes the same payload `01 00000200`. The page offers 1 to
+    1024 KBps and refuses anything else with -40209.
     """
-    if rate < 0 or rate > 0xffffffff:
+    if not 0 <= rate <= 0xffffffff:
         raise ValueError('storm rate outside 0..2**32-1')
     return bytes([1 if enabled else 0]) + struct.pack('!I', rate)
 

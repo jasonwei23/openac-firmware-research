@@ -644,30 +644,77 @@ a reboot discards it. `ac_api.save_config()` reproduces it, and the proof is a
 round trip: set the multicast rates to 11 and 12 Mbps, save, reboot, and they are
 still 11 and 12.
 
-## The storm-control object reads, and does not write
+## Reading a page's own request out of the browser
 
-`apmng_bcast_storm_ctrl` name `settings` is a global object with three fields:
+The pages behind ???? are thin shells, so the request they make cannot be
+grepped out of their HTML. What works is to hook `XMLHttpRequest` before the page
+loads, drive the menu, and read back what the page posted:
+
+```js
+page.addInitScript(() => {
+  window.__reqs = [];
+  const open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (m, u) { this.__url = u; return open.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function (b) {
+    window.__reqs.push({ url: String(this.__url), body: typeof b === 'string' ? b : null });
+    return send.apply(this, arguments);
+  };
+});
+```
+
+The menu has to be clicked rather than navigated to: the page runs inside the
+framework's frame, and loading it directly only produces `$ is not defined`. Two
+menu entries that read the same in different places are common, so clicking is
+done by finding the visible element whose text matches exactly.
+
+The paths these pages use, once the anchors are readable:
+
+    userrpm/apmng_bcast_storm_ctrl.htm   ??????
+    userrpm/apmng_dhcp_defend.htm        DHCP ??
+    userrpm/apmng_dhcp_server_list.htm   DHCP ???
+    userrpm/apmng_arpdefend_ap.htm       ARP/ND ??
+    userrpm/apmng_arpdefend_arp.htm      ARP/ND ??
+
+## Broadcast storm suppression, and what -40209 really means
+
+`apmng_bcast_storm_ctrl` name `settings` is a global object:
 
     enable off    storm_rate 1024    type pre_define
 
-The five bytes private 70 carries in an adoption are `00 00 00 04 00`, which is
-`enable = 0` followed by `0x00000400` = 1024 - the rate, big-endian - so the
-layout is very likely one enable byte and a 32-bit rate. **That is a reading, not
-a result**: nothing has moved the setting to confirm it.
+The page's own write, recorded from the browser:
 
-Writing it is where it stops. These shapes are all answered with `error_code 0`
-and change nothing:
+```json
+{"method":"set","apmng_bcast_storm_ctrl":{"settings":{
+  "enable":"on","storm_rate":"512","type":"pre_define"}}}
+```
 
-    {"settings": [{"enable": "on", "storm_rate": "2048", "type": "pre_define"}]}
-    {"settings": [{"enable": "1", "storm_rate": "2048", "type": "pre_define"}]}
-    {"settings": [{"enable": true, "storm_rate": 2048, "type": "pre_define"}]}
-    {"settings": [{"name": "settings", "enable": "on", "storm_rate": "2048", "type": "pre_define"}]}
+That is the same shape that had been refused with -40209 earlier, and the reason
+is worth writing down: **-40209 for this object is a value outside the allowed
+range, not an unknown name.** The page's rate control offers 1 to 1024 KBps, so
+`storm_rate: "2048"` is rejected while `"512"` is accepted. An array body is
+answered with `error_code 0` and does nothing at all, which is the shape that
+looks like success.
 
-while the dict forms are refused outright (-40209 for an unknown name, -40205 for
-a shape the parser rejects, -40106 for `modify`). An accepted call that silently
-does nothing is the pattern this AC shows when the request is missing a field the
-page always sends, so the next move is the page's own request, recorded from the
-browser - the same method that opened the IGMP object.
+Private 70 follows it exactly, and a differential proved it: the adoption carries
+`00 00000400` with the feature off at 1024, and `01 00000200` with it on at 512.
+One enable byte, then the rate big-endian. `system_push.storm_control()` builds
+it.
+
+## The DHCP and ARP defences are per-AP bindings, not settings
+
+The ???? pages that look like the storm-control page are not: they hold a
+per-AP list of bound servers rather than a global switch. DHCP ?? reads
+
+```json
+{"method":"get","apmng_dhcp_defense":{"table":"ap_list",
+  "filter":[{"group_id":["-1"]}],"para":{"start":0,"end":9}}}
+```
+
+and what it returns is one row per AP - name, model, MAC, how many servers are
+bound - so private 71 `dhcp_defend` is a consequence of the bindings rather than
+something to configure directly. Making it produce a different payload means
+creating a DHCP server entry and binding it to an AP, which is a bigger
+experiment than changing a number on a form.
 
 ## Clients, from the AP's own reports
 
