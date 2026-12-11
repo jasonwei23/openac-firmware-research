@@ -337,7 +337,10 @@ on both bands of both APs within twenty seconds.
 
 That closes the largest gap this project had. A stand-in AC can now configure an
 AP from its own bytes, and `--exact-sequence` is no longer a precondition for
-anything. Exactly which part of the portal sync the AP objected to - the
+anything. Run again with the portal sync gone from the code rather than from the
+command line, the same command brought `OpenAC-Gen` up on four BSSes - both bands
+of both APs - and the scan found it from twenty seconds in and for the rest of
+the run. Exactly which part of the portal sync the AP objected to - the
 per-client records, the flag, the two tables, or the order they arrived in - is
 not separated; the honest statement is that this project's 42 payloads break the
 bring-up and the vendor's, in a capture, do not.
