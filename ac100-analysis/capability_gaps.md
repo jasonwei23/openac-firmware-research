@@ -189,7 +189,10 @@ remains in scope is the wireless feature set plus the AC's routing side.
    largest payload in an adoption and the most likely carrier of the service
    table, the VLAN pool and the portal bindings — decoding it opens several
    pages at once.
-2. **Configure load balancing and one authentication method on the vendor AC and
+2. **Find the authentication-server object, then one authentication method.**
+   Enterprise services are `encryption = 2` with four RADIUS fields, but the
+   add is refused until a server exists. Configure load balancing and one
+        authentication method on the vendor AC and
    diff a capture.** Every other gap in this list is blocked on the same thing:
    the vendor only sends a feature's bytes when that feature is not at its
    default, so each one needs to be switched on first.

@@ -799,3 +799,25 @@ Operational note: after our AC deletes a service, the vendor AC does not put it
 back. Its own config checksum still matches what it last pushed, so it pushes
 nothing, and rebooting it changes nothing either. Recreating the service on the
 vendor AC - delete and add again - is what restores it.
+
+## 802.1X: the mode is known, the add is not accepted yet
+
+The wireless service page's own HTML settles the encoding: fields for the shared
+key carry the class `sec_wpa_psk`, fields for the RADIUS server carry `sec_wpa`,
+and the page's own script compares `encryption` against `"2"` when it warns that a
+service is using WPA/WPA2-Enterprise. So enterprise is `encryption = 2` with
+`radius_ip`, `radius_port`, `radius_acct_port` and `radius_pwd`, in place of a key.
+
+Creating such a service is refused, twice:
+
+    bare payload, encryption 2            -55302
+    a known-good service dict, retargeted
+    to encryption 2 with the RADIUS fields -55859
+
+Two different codes means the request got further the second time, so the shape is
+close and something else is missing. The likely prerequisite is a configured
+authentication server - the ????? page - and that object has not been found
+yet: `apmng_radius`, `apmng_authsrv`, `portal`, `apmng_portal` and `apmng_auth`
+all answer with empty lists, which is what this AC returns for a name it does not
+have. Finding it needs the page recorded in a browser, the way `apmng_rrm` and
+`apmng_wserv.igmp_settings` were.
