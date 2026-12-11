@@ -388,8 +388,8 @@ mode.** With it the add is accepted, and the captured body for radio 1, service
 that is radio, service, VLAN, the fixed `0064 03 00` run, mode, auth, cipher, the
 key update interval, then three copies of `family + address` (the capture repeats
 the one server three times), three 16-bit ports - 1812, 0 and 0 - and the shared
-key with its length. This project's encoder reproduces all 55 bytes exactly,
-including the element header. On the air, with
+key with its length. This project's encoder reproduces that body exactly, byte
+for byte. On the air, with
 `--radius 192.168.99.9:1812:0 --wlan Probe-Ent:radpass:2`:
 
 ```
