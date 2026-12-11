@@ -760,10 +760,10 @@ Private 70 follows it exactly, and a differential proved it: the adoption carrie
 One enable byte, then the rate big-endian. `system_push.storm_control()` builds
 it.
 
-## The DHCP and ARP defences are per-AP bindings, not settings
+## The DHCP and ARP defences are per-AP bindings, and now on the wire
 
-The pages that look like the storm-control page are not: they hold a
-per-AP list of bound servers rather than a global switch. The DHCP defence object reads
+The pages that look like the storm-control page are not: they hold a per-AP list
+of bound servers rather than a global switch. The DHCP defence object reads
 
 ```json
 {"method":"get","apmng_dhcp_defense":{"table":"ap_list",
@@ -772,9 +772,71 @@ per-AP list of bound servers rather than a global switch. The DHCP defence objec
 
 and what it returns is one row per AP - name, model, MAC, how many servers are
 bound - so private 71 `dhcp_defend` is a consequence of the bindings rather than
-something to configure directly. Making it produce a different payload means
-creating a DHCP server entry and binding it to an AP, which is a bigger
-experiment than changing a number on a form.
+something to configure directly.
+
+Nothing here could be guessed from the page, so both writes were recorded from
+it in the browser. Adding a server and binding it to an AP:
+
+```json
+{"method":"add","apmng_dhcp_defense":{"table":"dhcp_filter",
+  "para":{"name":"OpenAC-DHCP","addr_type":"ip","ip":"192.168.99.1"}}}
+{"method":"set","apmng_dhcp_defense":{"table":"dhcp_filter",
+  "filter":[{"svr_id":"0","ap_id":["0"]}],"para":{"bind_status":"bind"}}}
+```
+
+and the ARP/ND side, whose entries live in `usr_bind` under `apmng_arpdefend`:
+
+```json
+{"method":"add","apmng_arpdefend":{"table":"usr_bind",
+  "para":{"description":"OpenAC-GW","ip":"192.168.99.2","mac":"24-5A-5F-46-D4-DF"}}}
+{"method":"set","apmng_arpdefend":{"table":"usr_bind",
+  "filter":[{"arp_id":"0","ap_id":["0"]}],"para":{"bind_status":"bind"}}}
+```
+
+One read behaves in a way worth knowing: `bind_status` in the **unfiltered**
+`dhcp_filter` list reads `unbind` even for a server that is bound. It is only
+meaningful under an `ap_id` filter, which is the only way to ask "what does this
+AP get". `ap_list`'s `bind_server_num` is right in both cases.
+
+### What the four payloads look like
+
+Three captures, each after `save_cfg` and a reboot, with different bindings,
+settled all four. Two APs are on this bench, so every capture carries both a
+bound AP's payload and an unbound one's, which is what makes the leading flag
+readable:
+
+    no bindings    71 00 01 00 00 00 00
+    one IPv4       71 01 01 00 00 00 01 00 c0a86301 0000
+    IPv4 + MAC     71 01 01 00 00 00 02 00 c0a86301 0000 01 743989ffb8ca
+    three          71 01 01 00 00 00 03 00 c0a86301 0000 01 743989ffb8ca 01 245a5f46d4df
+
+So private 71 is a six-byte header - a per-AP flag, `01 00 00 00`, and a count -
+then seven bytes per server: a type byte (`00` IPv4, `01` MAC) and six bytes the
+address sits left-aligned in, which is why an IPv4 record ends in two zeros.
+Servers appear in `svr_id` order.
+
+Private 72 has no type byte, because an ARP/ND entry is always an address and a
+MAC, ten bytes each:
+
+    72 01 01 00 00 00 02 c0a86302 245a5f46d4df c0a86303 743989ffb8ca
+
+Private 97 `dhcpv6_filter` carries only the **MAC-addressed** servers: an AP with
+one IPv4 server bound still reads `01 01 00 00 00 00` there. One MAC server makes
+the payload 23 bytes and two make 40, which fixes the record at seventeen bytes -
+`01`, the MAC, ten zeros.
+
+Private 98 `nd_filter` has stayed empty in every run - nothing on this bench has
+put an ND entry in it - but its flag byte still follows the DHCP bindings, so the
+flag is one per-AP value shared by all four types rather than four separate ones.
+That is what `system_push.defence_enabled()` reports, and it is the only part of
+98 that is not an assumption.
+
+`system_push.dhcp_defend()`, `arp_defend()`, `dhcpv6_filter()` and `nd_filter()`
+rebuild all eight payloads of the last capture byte for byte from the AC's own
+bindings, and the controller re-runs the push once per AP with that AP's MAC -
+read out of element 38 in its Join Request - so each AP gets its own records.
+`ac_wlan.py defences` prints the table and the `--defences` file `ac.py` takes;
+`--defences` without `--system-push` is an error rather than a silent no-op.
 
 ## Clients, from the AP's own reports
 

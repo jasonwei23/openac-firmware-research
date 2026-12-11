@@ -2,17 +2,23 @@
 
 A capture of one adoption carries twenty-seven distinct vendor payloads. Each is
 named by the AP's own symbol table (`ap5100-analysis/ap_protocol_map.csv`), and
-that is all most of them have: no AC setting has been matched to their bytes
-yet, so they are reproduced exactly as the vendor sent them. Five could be tied
-to a live setting, and those are built from the setting instead, with the
-capture's value as the default:
+most of them have nothing more: no AC setting has been matched to their bytes
+yet, so they are reproduced exactly as the vendor sent them. The ones that can
+be tied to a live setting are built from the setting instead, with the capture's
+value as the default:
 
 | private | symbol | built from |
 | --- | --- | --- |
+| 5 | `client_keep_alive` | interval and retry count (300 s, 6 in every capture) |
 | 70 | `storm_control` | `apmng_bcast_storm_ctrl`: `enable`, `storm_rate` |
+| 71 | `dhcp_defend` | the DHCP servers bound to this AP |
+| 72 | `arp_defend` | the ARP/ND entries bound to this AP |
+| 97 | `dhcpv6_filter` | the MAC-addressed servers bound to this AP |
 | 157 | `set_roam_silence_mode` | `high_performance_silence_time` (60 s) |
 | 159 | `telnet_config` | the Telnet port |
-| 5 | `client_keep_alive` | interval and retry count (300 s, 6 in every capture) |
+
+The four defence payloads are per-AP, which is why `phases()` takes them through
+`overrides` and the controller re-runs it once per AP with that AP's MAC.
 
 Two more have a known meaning but travel outside this push: private 27
 `ac_info` is the AC's MAC in the Join Response, and private 61 `usr_password` is
@@ -75,7 +81,7 @@ PUSH = tuple(entry for entry in PUSH if entry[1] not in (87, 89, 90))
 # Payloads a builder replaces, keyed by the private type. Private 27 and 61 are
 # deliberately absent: ac_info travels in the Join Response (see
 # `patch_join_response`) and usr_password in a WTP Event Response.
-_PARAMETERISED = {5, 70, 157, 159}
+_PARAMETERISED = {5, 70, 71, 72, 97, 98, 157, 159}
 
 
 def _captured(private):
@@ -125,6 +131,132 @@ def client_keep_alive(interval, retries):
     return struct.pack('!II', interval, retries)
 
 
+def _ipv4_bytes(value):
+    """Four decimal octets, or four raw bytes, as the four bytes themselves."""
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        octets = bytes(value)
+        if len(octets) != 4:
+            raise ValueError('An IPv4 address is four bytes')
+        return octets
+    parts = str(value or '').split('.')
+    if len(parts) != 4:
+        raise ValueError('Not an IPv4 address: %r' % (value,))
+    try:
+        octets = bytes(int(part, 10) for part in parts)
+    except ValueError:
+        raise ValueError('Not an IPv4 address: %r' % (value,)) from None
+    if any(octet > 255 for octet in octets):
+        raise ValueError('Octet outside a byte in %r' % (value,))
+    return octets
+
+
+def _hw_address(value):
+    """Six bytes of MAC, from `74-39-89-FF-B8-CA` or `74:39:89:ff:b8:ca`."""
+    text = str(value or '').strip()
+    parts = text.replace('-', ':').replace('.', ':').split(':')
+    if len(parts) != 6:
+        raise ValueError('Not a MAC address: %r' % (value,))
+    try:
+        return bytes(int(part, 16) for part in parts)
+    except ValueError:
+        raise ValueError('Not a MAC address: %r' % (value,)) from None
+
+
+def _defence_header(count, enabled):
+    """The six bytes every one of the four defence payloads starts with.
+
+    Captured on an AP with bindings as `01 01 00 00 00 <count>` and on an AP
+    without any as `00 01 00 00 00 00`, so the first byte is a per-AP flag that
+    the AC sets when the AP has something bound, and the fifth is the record
+    count.
+    """
+    return bytes([1 if enabled else 0, 1, 0, 0, 0, count])
+
+
+def dhcp_defend(servers=(), enabled=None):
+    """Private 71: the DHCP servers bound to one AP, seven bytes each.
+
+    A record is the address type - `00` for an IPv4 address, `01` for a MAC -
+    and six bytes the address sits left-aligned in, which is why an IPv4 record
+    ends in two zeros. Proved by binding one server of each type: the payload
+    became `01 01 00 00 00 02 00 c0a86301 0000 01 743989ffb8ca`.
+    """
+    servers = list(servers)
+    flag = bool(servers) if enabled is None else enabled
+    body = bytearray(_defence_header(len(servers), flag))
+    for kind, address in servers:
+        if str(kind).lower() in ('mac', 'hw', 'link'):
+            body += b'\x01' + _hw_address(address)
+        else:
+            body += b'\x00' + _ipv4_bytes(address) + bytes(2)
+    return bytes(body)
+
+
+def arp_defend(entries=(), enabled=None):
+    """Private 72: the ARP/ND entries bound to one AP, ten bytes each.
+
+    An entry is an IPv4 address followed by the MAC that may use it, with no
+    type byte: `01 01 00 00 00 02 c0a86302 245a5f46d4df c0a86303 743989ffb8ca`
+    is this AC with two entries bound.
+    """
+    entries = list(entries)
+    flag = bool(entries) if enabled is None else enabled
+    body = bytearray(_defence_header(len(entries), flag))
+    for address, mac in entries:
+        body += _ipv4_bytes(address) + _hw_address(mac)
+    return bytes(body)
+
+
+def dhcpv6_filter(servers=(), enabled=None):
+    """Private 97: the MAC-addressed DHCP servers bound to one AP, 17 bytes each.
+
+    Only servers whose `addr_type` is `mac` appear here - an AP with one IPv4
+    server bound still gets a count of zero - and a record is `01`, the MAC, and
+    ten zero bytes. Two servers bound make the payload 40 bytes, which is what
+    fixes the record size.
+    """
+    servers = list(servers)
+    flag = bool(servers) if enabled is None else enabled
+    body = bytearray(_defence_header(len(servers), flag))
+    for address in servers:
+        body += b'\x01' + _hw_address(address) + bytes(10)
+    return bytes(body)
+
+
+def nd_filter(entries=(), enabled=None):
+    """Private 98: the ND entries bound to one AP, in the same 17-byte records.
+
+    Nothing has put an entry in it on this bench - every capture carries the
+    count-zero header, though the per-AP flag beside it does follow the DHCP
+    bindings - so an entry here is assumed to follow private 97 rather than
+    reproduced from a measurement.
+    """
+    entries = list(entries)
+    flag = bool(entries) if enabled is None else enabled
+    body = bytearray(_defence_header(len(entries), flag))
+    for address in entries:
+        body += b'\x01' + _hw_address(address) + bytes(10)
+    return bytes(body)
+
+
+_DEFENCE_TYPES = (71, 72, 97, 98)
+
+
+def defence_enabled(overrides):
+    """The per-AP flag the four defence payloads share.
+
+    It is set on an AP that has any binding at all and clear on one that has
+    none, even in the payloads that carry no records - the AP with a DHCP server
+    bound reads `01 01 00 00 00 00` in private 98 while the other reads
+    `00 01 00 00 00 00`.
+    """
+    given = overrides.get('defence_enabled')
+    if given is not None:
+        return bool(given)
+    return any(overrides.get(key) for key in ('dhcp_servers', 'arp_entries',
+                                              'dhcpv6_servers', 'nd_entries'))
+
+
 def payload_for(private, overrides):
     """The payload for one entry, built from a setting when there is one."""
     if private == 70:
@@ -137,6 +269,15 @@ def payload_for(private, overrides):
     if private == 5:
         return client_keep_alive(overrides.get('keepalive_seconds', 300),
                                  overrides.get('keepalive_retries', 6))
+    if private in _DEFENCE_TYPES:
+        flag = defence_enabled(overrides)
+        if private == 71:
+            return dhcp_defend(overrides.get('dhcp_servers', ()), flag)
+        if private == 72:
+            return arp_defend(overrides.get('arp_entries', ()), flag)
+        if private == 97:
+            return dhcpv6_filter(overrides.get('dhcpv6_servers', ()), flag)
+        return nd_filter(overrides.get('nd_entries', ()), flag)
     return _captured(private)
 
 

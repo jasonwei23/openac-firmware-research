@@ -240,6 +240,42 @@ def _mac(text):
     return ':'.join(part.lower() for part in str(text or '').split('-')) or None
 
 
+def _dashed_mac(text):
+    """The same address back in the AC's own form, for a write."""
+    return '-'.join(part.upper() for part in str(text or '').replace(':', '-').split('-'))
+
+
+def _added_id(answer, module, table):
+    """The id the AC gives a newly added row, from `{"<table>_<n>": ...}`."""
+    names = answer.get(module, {}).get('name') or []
+    for name in names:
+        if str(name).startswith(table + '_'):
+            return str(name).rsplit('_', 1)[-1]
+    raise AcApiError('the add answer carries no instance name',
+                     answer.get('error_code'))
+
+
+def _row_fields(answer, module, table):
+    """The fields of every row in a table answer, whatever its nesting.
+
+    A read returns one `{<table>_<n>: {...}}` object per row, but a single-row
+    answer sometimes collapses into a bare object, so both are flattened here.
+    """
+    rows = answer.get(module, {}).get(table)
+    if rows is None:
+        raise AcApiError('no %s in the answer' % table, answer.get('error_code'))
+    if isinstance(rows, dict):
+        rows = [rows]
+    fields = []
+    for entry in rows:
+        if isinstance(entry, dict) and len(entry) == 1 and \
+                isinstance(next(iter(entry.values())), dict):
+            fields.append(next(iter(entry.values())))
+        else:
+            fields.append(entry)
+    return fields
+
+
 def _int(value):
     try:
         return int(value)
@@ -604,6 +640,133 @@ class AcApi:
         self.call({'method': 'delete', 'authentication': {
             'table': RADIUS_TABLE,
             'filter': [{'entry_id': value} for value in indices]}})
+
+    def defence_aps(self, module='apmng_dhcp_defense'):
+        """One row per AP for a defence page: `ap_list` under the module name.
+
+        `module` is `apmng_dhcp_defense` or `apmng_arpdefend`; the row carries
+        the AP's MAC, its id, how many entries are bound to it, and a per-AP
+        `enable` that no page on this AC exposes.
+        """
+        answer = self.call({'method': 'get', module: {
+            'table': 'ap_list', 'filter': [{'group_id': ['-1']}],
+            'para': {'start': 0, 'end': 32}}})
+        rows = answer.get(module, {}).get('ap_list')
+        if rows is None:
+            raise AcApiError('no ap_list in the answer', answer.get('error_code'))
+        found = []
+        for entry in rows:
+            for _name, fields in entry.items():
+                found.append(dict(ap_id=fields.get('ap_id'),
+                                  mac=_mac(fields.get('mac')),
+                                  model=urllib.parse.unquote(str(fields.get('model') or '')),
+                                  bound=_int(fields.get('bind_server_num')
+                                             or fields.get('bind_cnt')),
+                                  enabled=fields.get('enable')))
+        return found
+
+    def dhcp_servers(self):
+        """The DHCP server list, `apmng_dhcp_defense` table `dhcp_filter`.
+
+        `addr_type` is `ip` or `mac`; the address lands in `ip` or `mac`. A
+        server identified by MAC is also what private 97 carries, which is why
+        binding one changes two payloads and not one.
+        """
+        answer = self.call({'method': 'get', 'apmng_dhcp_defense': {
+            'table': 'dhcp_filter', 'para': {'start': 0, 'end': 32}}})
+        rows = answer.get('apmng_dhcp_defense', {}).get('dhcp_filter')
+        if rows is None:
+            raise AcApiError('no dhcp_filter in the answer', answer.get('error_code'))
+        found = []
+        for entry in rows:
+            for _name, fields in entry.items():
+                found.append(dict(svr_id=fields.get('svr_id'),
+                                  name=urllib.parse.unquote(str(fields.get('name') or '')),
+                                  addr_type=fields.get('addr_type'),
+                                  ip=fields.get('ip'),
+                                  mac=_mac(fields.get('mac')),
+                                  bound=fields.get('bind_status')))
+        return found
+
+    def arp_bindings(self):
+        """The ARP/ND entry list, `apmng_arpdefend` table `usr_bind`."""
+        answer = self.call({'method': 'get', 'apmng_arpdefend': {
+            'table': 'usr_bind', 'para': {'start': 0, 'end': 32}}})
+        rows = answer.get('apmng_arpdefend', {}).get('usr_bind')
+        if rows is None:
+            raise AcApiError('no usr_bind in the answer', answer.get('error_code'))
+        found = []
+        for entry in rows:
+            for _name, fields in entry.items():
+                found.append(dict(arp_id=fields.get('arp_id'),
+                                  name=urllib.parse.unquote(str(fields.get('description') or '')),
+                                  ip=fields.get('ip'),
+                                  mac=_mac(fields.get('mac')),
+                                  bound=fields.get('bind_status')))
+        return found
+
+    def add_dhcp_server(self, name, address, addr_type='ip'):
+        """Add one DHCP server and return its id, as the page's own `add` does."""
+        para = {'name': name, 'addr_type': addr_type}
+        para['mac' if addr_type == 'mac' else 'ip'] = address
+        answer = self.call({'method': 'add', 'apmng_dhcp_defense': {
+            'table': 'dhcp_filter', 'para': para}})
+        return _added_id(answer, 'apmng_dhcp_defense', 'dhcp_filter')
+
+    def bind_dhcp_servers(self, svr_ids, ap_ids, bind=True):
+        """Bind or unbind servers to APs, the write the 绑定 button sends."""
+        for svr_id in svr_ids:
+            self.call({'method': 'set', 'apmng_dhcp_defense': {
+                'table': 'dhcp_filter',
+                'filter': [{'svr_id': str(svr_id),
+                            'ap_id': [str(value) for value in ap_ids]}],
+                'para': {'bind_status': 'bind' if bind else 'unbind'}}})
+
+    def add_arp_binding(self, name, ip, mac):
+        """Add one ARP/ND entry and return its id."""
+        answer = self.call({'method': 'add', 'apmng_arpdefend': {
+            'table': 'usr_bind',
+            'para': {'description': name, 'ip': ip, 'mac': _dashed_mac(mac)}}})
+        return _added_id(answer, 'apmng_arpdefend', 'usr_bind')
+
+    def bind_arp_bindings(self, arp_ids, ap_ids, bind=True):
+        """Bind or unbind ARP/ND entries to APs."""
+        for arp_id in arp_ids:
+            self.call({'method': 'set', 'apmng_arpdefend': {
+                'table': 'usr_bind',
+                'filter': [{'arp_id': str(arp_id),
+                            'ap_id': [str(value) for value in ap_ids]}],
+                'para': {'bind_status': 'bind' if bind else 'unbind'}}})
+
+    def defence_plan(self):
+        """What each AP is told about the four defences, keyed by MAC.
+
+        The shape `system_push` wants: for every AP, the DHCP servers bound to
+        it, the ARP/ND entries bound to it, and the MAC-addressed servers again
+        for private 97. The AC lists the bound entries per AP only by its own
+        filters, so this reads the bindings out of the per-AP views.
+        """
+        plan = {}
+        for ap in self.defence_aps():
+            servers = self.call({'method': 'get', 'apmng_dhcp_defense': {
+                'table': 'dhcp_filter', 'filter': [{'ap_id': [ap['ap_id']]}],
+                'para': {'start': 0, 'end': 32}}})
+            entries = self.call({'method': 'get', 'apmng_arpdefend': {
+                'table': 'usr_bind', 'filter': [{'ap_id': [ap['ap_id']]}],
+                'para': {'start': 0, 'end': 32}}})
+            bound = [row for row in _row_fields(servers, 'apmng_dhcp_defense', 'dhcp_filter')
+                     if row.get('bind_status') == 'bind']
+            paired = [row for row in _row_fields(entries, 'apmng_arpdefend', 'usr_bind')
+                      if row.get('bind_status') == 'bind']
+            plan[ap['mac']] = dict(
+                dhcp_servers=[(row.get('addr_type') or 'ip',
+                               row.get('mac') if row.get('addr_type') == 'mac'
+                               else row.get('ip')) for row in bound],
+                dhcpv6_servers=[row.get('mac') for row in bound
+                                if row.get('addr_type') == 'mac'],
+                arp_entries=[(row.get('ip'), _dashed_mac(row.get('mac')))
+                             for row in paired])
+        return plan
 
     def igmp_settings(self):
         """The multicast page's global object, `apmng_wserv.igmp_settings`.

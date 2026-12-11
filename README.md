@@ -102,8 +102,17 @@ python3 tools/ac_wlan.py band --set enable=on
 python3 tools/ac_wlan.py balance --set usr_threshold=25
 python3 tools/ac_wlan.py rates
 python3 tools/ac_wlan.py rates --set rate_11a.11a_supp='["36","72"]'
+python3 tools/ac_wlan.py defences
+python3 tools/ac_wlan.py defences --add dhcp:OpenAC-DHCP=192.168.99.1
+python3 tools/ac_wlan.py defences --add arp:OpenAC-GW=192.168.99.2/24-5A-5F-46-D4-DF
+python3 tools/ac_wlan.py defences --bind dhcp:0:0
 python3 tools/ac_wlan.py save
 ```
+
+`rates` and `defences` print exactly the JSON the stand-in AC takes through
+`--rates FILE` and `--defences FILE`, so a table read from the vendor AC can be
+handed to the replacement unchanged. `defences` is per AP: each row is what that
+AP is told about the four DHCP/ARP defence payloads.
 
 `save` matters: the AC keeps changes in its running configuration only, and a
 reboot discards anything that was not saved. The same module,
@@ -120,6 +129,7 @@ reboot discards anything that was not saved. The same module,
 | Radio state, channel, power, RSSI thresholds | retunes a radio that has no clients, and the vendor's own RRM candidate lists move both bands (6 to 1, 52 to 36) |
 | Rate sets | every 11a/11b/11g/11n/11ac/11ax window and the three multicast rates in the rate elements are mapped and built from the AC's own rate object |
 | Roaming block | 36 bytes, every value confirmed by a differential capture |
+| DHCP and ARP/ND defences | the servers and entries bound to each AP, sent to that AP as private 71/72/97 |
 | Client table | associations, departures, addresses, roams and the AP's whole client table with band and RSSI |
 
 What is decoded but not generated, what is only readable through the AC's API,

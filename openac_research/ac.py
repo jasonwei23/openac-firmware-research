@@ -8,6 +8,7 @@ accepted inside the DTLS 1.0 channel that shares the same UDP port.
 """
 import argparse
 import json
+import pathlib
 import sys
 import threading
 
@@ -293,6 +294,10 @@ def main(argv=None):
     parser.add_argument('--rates', metavar='FILE',
                         help='JSON from `ac_wlan.py rates`; the per-radio rate '
                              'elements are built from it instead of replayed')
+    parser.add_argument('--defences', metavar='FILE',
+                        help='JSON from `ac_wlan.py defences`; the four per-AP '
+                             'defence payloads are built from each AP\'s bindings '
+                             'instead of replayed (needs --system-push)')
     parser.add_argument('--radio', action='append', default=[], metavar='RADIO:CH:POWER',
                         help='per-radio configuration pushed once the AP is in Run, '
                              'as radio_id:channel:tx_power_dbm (repeatable, e.g. '
@@ -450,6 +455,21 @@ def main(argv=None):
             return 2
         for entry in radio_config:
             entry['rates'] = rates
+    if args.defences:
+        if system_config is None:
+            print('--defences needs --system-push', file=sys.stderr)
+            return 2
+        try:
+            defences = json.loads(pathlib.Path(args.defences).read_text(encoding='utf-8'))
+        except (OSError, ValueError) as exc:
+            print('Cannot read %s: %s' % (args.defences, exc), file=sys.stderr)
+            return 2
+        if not isinstance(defences, dict) or not defences:
+            print('--defences needs the JSON `ac_wlan.py defences` prints', file=sys.stderr)
+            return 2
+        system_config = dict(system_config, defences=defences)
+        print('The four defence payloads will follow the AP\'s own bindings, for %d APs'
+              % len(defences), file=sys.stderr)
 
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)

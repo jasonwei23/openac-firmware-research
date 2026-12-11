@@ -181,13 +181,13 @@ remains in scope is the wireless feature set plus the AC's routing side.
    11g basic at 27, 11g supported at 39, 11g multicast at 51 and the 11n mask at
    53, with the 11ac and 11ax masks in 43 and 160. `--rates` builds the block
    from the rate table the AC returns and reproduces all four captures.
-5. **Security defence (70, 71, 72, 97, 98, 100).** Private 70 is settled - one
-   enable byte and a 32-bit rate, proved by a differential against
-   `apmng_bcast_storm_ctrl`, and `system_push.storm_control()` builds it from a
-   setting. The rest are per-AP bindings rather than switches: the DHCP defence page
-   reads `apmng_dhcp_defense` table `ap_list` and lists one row per AP, so
-   private 71 follows from binding a DHCP server to an AP, which needs the
-   server-list experiment first. 72, 97 and 98 are in the same position.
+5. **Security defence (70, 71, 72, 97, 98, 100).** Settled for 71, 72 and 97.
+   Private 70 is one enable byte and a 32-bit rate, proved by a differential
+   against `apmng_bcast_storm_ctrl`; 71, 72 and 97 are the DHCP servers and
+   ARP/ND entries bound to one AP, decoded from three captures over different
+   bindings and rebuilt byte for byte by `system_push`. 98 `nd_filter` has never
+   carried an entry here (no IPv6 addressing on this bench), so only its flag
+   byte is measured and its record is assumed to follow 97. 100 is untouched.
 6. **无线安全 / WIPS / 深度检测.** Four pages, no protocol evidence at all, not
    even a named private type.
 7. **AP management.** Grouping, authorisation, whitelist (`apmng_set`);

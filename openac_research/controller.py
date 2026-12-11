@@ -40,6 +40,23 @@ STATE_RUN = 'run'
 JOIN_TEMPLATE_SEQUENCE = 12
 
 
+def join_request_mac(message):
+    """The AP's own MAC out of the WTP Board Data (element 38) in a Join Request.
+
+    The payload opens with a twelve-byte header and then the usual type/length
+    list; type 4 is the MAC, six bytes. Both APs here send it, which is how a
+    stand-in AC learns which AP a JOIN came from - the DTLS peer address is the
+    AP's IPv4 address and says nothing about the MAC the AC's own tables use.
+    """
+    for kind, value in message.get('elements') or ():
+        if kind != 38:
+            continue
+        at = value.find(b'\x00\x04\x00\x06')
+        if at != -1 and len(value) >= at + 10:
+            return ':'.join('%02x' % octet for octet in value[at + 4:at + 10])
+    return None
+
+
 def result_code_element(code):
     return capwap.encode_element(capwap.EL_RESULT_CODE, int(code).to_bytes(4, 'big'))
 
@@ -438,6 +455,7 @@ class Controller:
         sequence = message['sequence']
         if msg_type == capwap.MSG_JOIN_REQUEST:
             record['state'] = STATE_JOINED
+            record['mac'] = join_request_mac(message) or record.get('mac')
             return self._join_response(sequence)
         if msg_type == capwap.MSG_CONFIG_STATUS_REQUEST:
             record['state'] = STATE_CONFIGURED
@@ -553,12 +571,33 @@ class Controller:
         """What each AP reports serving; the closed-loop check on a push."""
         return {ap: list(entries) for ap, entries in self.ap_wlans.items()}
 
+    def ap_mac(self, peer):
+        """The AP's own MAC, read out of the WTP Board Data in its Join Request."""
+        return self.peer(peer).get('mac')
+
+    def _defence_overrides(self, peer):
+        """The per-AP half of a system push, keyed by the AP's MAC.
+
+        The two traffic defences are bindings rather than settings: the vendor
+        sends each AP the servers bound to that AP, so the same table produces a
+        different private 71/72 per AP. `defences` in the system config maps a
+        MAC to the fields for it, with `*` as the fallback.
+        """
+        defences = (self.system_config or {}).get('defences')
+        if not defences:
+            return {}
+        mac = self.ap_mac(peer)
+        found = defences.get(mac) if mac else None
+        return dict(found or defences.get('*') or {})
+
     def _system_buckets(self, peer):
         if self.system_config is None:
             return [], [], []
         if peer not in self._system_queue:
-            before_radio, before_wlan, after_wlan = system_push.phases(
-                **(self.system_config or {}))
+            overrides = dict(self.system_config or {})
+            overrides.pop('defences', None)
+            overrides.update(self._defence_overrides(peer))
+            before_radio, before_wlan, after_wlan = system_push.phases(**overrides)
             first = [[element] for element in before_radio]
             if self.control_ipv4 is not None:
                 # The vendor's first update carries the AC's own addresses.

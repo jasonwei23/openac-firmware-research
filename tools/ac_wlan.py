@@ -46,7 +46,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('action', choices=('list', 'add', 'delete', 'aps', 'clients', 'roam',
                                            'balance', 'rrm', 'igmp', 'band', 'radius',
-                                           'users', 'rates', 'save'))
+                                           'users', 'rates', 'defences', 'save'))
     parser.add_argument('values', nargs='*', help='SSID for add, serv_ids for delete')
     parser.add_argument('--host', default=os.environ.get('AC_HOST', '192.168.99.253'))
     parser.add_argument('--user', default='admin')
@@ -62,6 +62,12 @@ def main(argv=None):
     parser.add_argument('--name', help='users add: a label for the entry')
     parser.add_argument('--set', action='append', default=[], metavar='FIELD=VALUE',
                         help='roam: write one setting, repeatable, e.g. 11k_switch=off')
+    parser.add_argument('--add', metavar='KIND:NAME=VALUE',
+                        help='defences: add a DHCP server (`dhcp:NAME=ADDRESS`) or an '
+                             'ARP/ND entry (`arp:NAME=IP/MAC`)')
+    parser.add_argument('--bind', metavar='KIND:IDS:APS',
+                        help='defences: bind entries to APs, e.g. `dhcp:0,1:0` or '
+                             '`arp:0:0,1`')
     args = parser.parse_args(argv)
 
     password = args.password or getpass.getpass('AC password for %s: ' % args.user)
@@ -204,6 +210,54 @@ def main(argv=None):
             fields = {key: value for key, value in settings[name].items()
                       if not key.startswith('.')}
             print('%-10s %s' % (name, json.dumps(fields, sort_keys=True)))
+        return 0
+
+    if args.action == 'defences':
+        if args.bind:
+            target = args.bind.split(':')
+            if len(target) < 2:
+                parser.error('defences --bind needs module:id[,id]:ap_id, e.g. '
+                             'dhcp:0:0 or arp:0,1:1')
+            module, ids, aps = target[0], target[1].split(','), target[2].split(',')
+            if module == 'dhcp':
+                api.bind_dhcp_servers(ids, aps)
+            elif module == 'arp':
+                api.bind_arp_bindings(ids, aps)
+            else:
+                parser.error('defences --bind takes dhcp or arp, not %r' % module)
+            print('bound %s %s to AP %s' % (module, ','.join(ids), ','.join(aps)),
+                  file=sys.stderr)
+        if args.add:
+            kind, _, value = args.add.partition(':')
+            if kind == 'dhcp':
+                name, _, address = value.partition('=')
+                print('added DHCP server %s as %s' % (name, api.add_dhcp_server(
+                    name, address, 'mac' if ':' in address or '-' in address else 'ip')),
+                    file=sys.stderr)
+            elif kind == 'arp':
+                name, _, rest = value.partition('=')
+                ip, _, mac = rest.partition('/')
+                print('added ARP entry %s as %s' % (name, api.add_arp_binding(name, ip, mac)),
+                      file=sys.stderr)
+            else:
+                parser.error('defences --add takes dhcp or arp')
+        for module, label in (('apmng_dhcp_defense', 'DHCP'),
+                              ('apmng_arpdefend', 'ARP/ND')):
+            print('%s defence, per AP:' % label, file=sys.stderr)
+            for ap in api.defence_aps(module):
+                print('  %-18s %-6s bound %-2s enable %s'
+                      % (ap['mac'], ap['ap_id'], ap['bound'], ap['enabled']),
+                      file=sys.stderr)
+        for server in api.dhcp_servers():
+            print('  server %-2s %-18s %-4s %-16s %s'
+                  % (server['svr_id'], server['name'], server['addr_type'],
+                     server['ip'] or server['mac'], server['bound']), file=sys.stderr)
+        for entry in api.arp_bindings():
+            print('  entry  %-2s %-18s %-16s %s %s'
+                  % (entry['arp_id'], entry['name'], entry['ip'], entry['mac'],
+                     entry['bound']), file=sys.stderr)
+        # The JSON is what `--defences FILE` takes, so it goes to stdout alone.
+        print(json.dumps(api.defence_plan(), indent=1, sort_keys=True))
         return 0
 
     if args.action == 'save':
