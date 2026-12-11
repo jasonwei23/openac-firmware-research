@@ -46,7 +46,7 @@ them are wireless; the rest are the AC as a box (interfaces, routes, logging).
 | Capability | Air format | Evidence |
 | --- | --- | --- |
 | WLAN service: SSID, security, VLAN, broadcast | element 1024 + vendor 37 / private 99, then private 69 per radio, private 192 when keyed | **a real AP broadcast three services with three security modes at once** - WPA3-SAE, WPA2-PSK and open, 5 GHz ch 52, each BSSID carrying its service id |
-| Removing a service | element 1027 inside the same 0x33DD01 message | sent and acknowledged, **no effect**: the service stays on the air (see hardware_interop.md) |
+| Removing a service | element 1027 inside the same 0x33DD01 message | **works on radio 1** - `IOTWifi` leaves the air on top of the recorded sequence; a removal on radio 2 leaves the service in place |
 | Adoption sequence in the vendor's three bursts | the 24 recorded payloads split before the radios, between radios and services, and after the services | two APs complete every message with result 0 |
 | Radio configuration: state, channel, bandwidth, power | elements 31, 1028, 1030, 1041, 1046 and 37 / private 8, 10, 43, 160, 142 | a real AP moved 6→11 and 52→149 dBm 27→17 |
 | Roaming configuration: 11k/v/r, per-band trigger, kick switches, floors, rate thresholds, hysteresis, blacklist | 37 / private 87 (36 bytes) | two captures, every byte confirmed by a differential test |

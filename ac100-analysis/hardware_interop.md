@@ -774,3 +774,28 @@ Two header details were needed for that. The AP's inner CAPWAP header says DTLS
 in its type bit even after decryption, so a trusted message has to be restored
 with `as_control` before it can be parsed; and the direction of an encrypted
 record is now decided by which key authenticates it.
+
+## Deleting a service does work - on the recorded sequence
+
+The earlier note that element 1027 has no effect was measured on the *generated*
+configuration sequence, which does not take effect for adds either. On top of the
+recorded sequence the delete works: `--wlan-remove 1:1` removes `IOTWifi` from the
+air, its two BSSIDs disappear from a scan and `RoomWifi` stays.
+
+Three runs, same script, same acks:
+
+    --wlan-remove 1:1 --post-checksum <16 bytes>   IOTWifi gone
+    --wlan-remove 1:1                              IOTWifi gone
+    --wlan-remove 2:2                              RoomWifi still on the air
+
+So the trailing private 65 the vendor sends after a batch of removals is not what
+commits the change - with it and without it the result is the same - and the
+differentiator is the radio: a removal on radio 1 takes effect, a removal on
+radio 2 does not. All three runs got `result 0` with no element echo, so the ack
+does not distinguish them either. `--post-checksum` is kept because its bytes are
+an exact match for the vendor's message, but it is not required.
+
+Operational note: after our AC deletes a service, the vendor AC does not put it
+back. Its own config checksum still matches what it last pushed, so it pushes
+nothing, and rebooting it changes nothing either. Recreating the service on the
+vendor AC - delete and add again - is what restores it.

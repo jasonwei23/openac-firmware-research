@@ -169,6 +169,8 @@ VENDOR_WLAN_MESSAGE_TYPE = 0x0033DD01
 # The AP answers an ADD_WLAN on the next type up, carrying the same ID. Its
 # result code is the only way to tell an accepted service from a dropped one.
 VENDOR_WLAN_ACK_TYPE = 0x0033DD02
+# Private 65, which the element table calls the AP config checksum.
+CONFIG_CHECKSUM = 65
 VENDOR_WLAN_HEADER = dict(rid=1, wbid=1, t=1)
 VENDOR_SECURITY_AUTH = 3
 # The fixed run of the security element after the VLAN: 0064 03 00.
@@ -237,7 +239,7 @@ class Controller:
                  config_template=None, join_template=None, status_template=None,
                  wlan_encoding='vendor', radio_config=None, roam_control=None,
                  system_config=None, ac_mac=None, wlan_remove=None,
-                 vendor_status=False):
+                 vendor_status=False, config_checksum=None):
         self.ac_name = ac_name
         self.control_ipv4 = control_ipv4
         self.vendor_field = vendor_field
@@ -246,6 +248,7 @@ class Controller:
         self.wlan_config = list(wlan_config or [])
         self.wlan_remove = list(wlan_remove or [])
         self.vendor_status = bool(vendor_status)
+        self.config_checksum = config_checksum
         self.discovery_template = None if discovery_template is None else bytes(discovery_template)
         self.config_template = [bytes(message) for message in config_template or []]
         self.join_template = None if join_template is None else bytes(join_template)
@@ -596,6 +599,11 @@ class Controller:
         # delete worked, and it can only show that after the add that put the
         # service there in the first place.
         steps.extend(('remove', radio_id, wlan_id) for radio_id, wlan_id in self.wlan_remove)
+        if self.config_checksum:
+            # The vendor sends private 65 right after a batch of removals, and
+            # nothing else follows - so it is the only candidate for whatever
+            # makes the AP commit the new service set.
+            steps.append(('checksum', self.config_checksum))
         return steps
 
     def wlan_update(self, peer):
@@ -644,6 +652,12 @@ class Controller:
                     VENDOR_WLAN_MESSAGE_TYPE, self.next_sequence(),
                     b''.join(bytes(element) for element in elements),
                     vendor_length=True, **VENDOR_WLAN_HEADER)
+            if step[0] == 'checksum':
+                value = bytes(step[1])
+                if len(value) != 16:
+                    raise ValueError('The configuration checksum is 16 bytes')
+                return self.configuration_update(
+                    [private_element(CONFIG_CHECKSUM, value, 0, 0)], **VENDOR_WLAN_HEADER)
             if step[0] == 'remove':
                 _, radio_id, wlan_id = step
                 return capwap.encode_control(
