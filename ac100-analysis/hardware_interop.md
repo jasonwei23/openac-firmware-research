@@ -641,3 +641,29 @@ The fourth octet of each BSSID carries the service id, so the AP is deriving one
 BSS per service id and the mapping is unambiguous. Encryption 0, 1 and 4 therefore
 mean open, WPA2-PSK and WPA2/WPA3-SAE, confirmed by what the client sees rather
 than by what the AC's page says.
+
+## Hidden SSID, bandwidth control, and where VLAN is not
+
+Three variants were created on the vendor AC through its own JSON API and the
+resulting ADD_WLAN and follow-ups compared with a plain service:
+
+* **Hidden.** `ssidbrd=0` changes exactly one byte - the last of the five flag
+  bytes of element 1024, 1 -> 0. Everything else is identical. Ours now matches
+  the capture byte for byte, and on the air the service appears with an empty
+  SSID and BSSID `76:39:89:02:c1:ad`, which is our BSS.
+* **Bandwidth control.** `bw_ctrl_enable=1, up_limit=5000, down_limit=2000`
+  changes private 69 only: `02 00001388 000007d0 <radio> <wlan>`. So the first
+  byte is 1 when the control is off and 2 when it is on, and the two 32-bit
+  values are the uplink and downlink limits in kbps. Ours matches for both the
+  off form (`01 00000000 00000000 01 01`) and the limited form.
+* **VLAN 20.** `default_bind_vlan=20` changes *nothing* in the service messages:
+  element 1024 and private 99 are byte-identical to a service on VLAN 0. The
+  per-service VLAN therefore travels somewhere else - private 42 or the VLAN
+  pool - and is not something ADD_WLAN carries. Writing it into element 1024 or
+  private 99, as a guess, would be wrong.
+
+Also captured: private 65, which the element table calls `ap config checksum`,
+changes on every service change. Four distinct values were seen for four
+configuration states. It is not the MD5 of the element stream, the payloads, or
+any prefix of either that was tried; the values are on record in
+`features.pcap` if a later attempt wants them.

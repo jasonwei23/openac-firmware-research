@@ -12,6 +12,10 @@ Legend
 | --- | --- |
 | **reproduced** | we generate the same bytes, verified on a real AP |
 | **bytes only** | our bytes match the capture, the AP accepts them, the effect is not yet there |
+
+Both of these are generated from settings now: the hidden-SSID switch and the
+per-service upload/download limit, each confirmed byte for byte against a
+capture taken from the vendor AC's own configuration page.
 | **decoded** | we parse it, we do not send it |
 | **readable** | reachable through the AC's own JSON API, read only |
 | **missing** | nothing |

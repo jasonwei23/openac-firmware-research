@@ -81,6 +81,23 @@ def parse_radio_spec(text):
     return config
 
 
+def parse_bandwidth_limit(text):
+    """Parse `UPLINK:DOWNLINK` in kbps into the pair private 69 carries."""
+    if not text:
+        return (0, 0)
+    parts = text.split(':')
+    if len(parts) != 2:
+        raise ValueError('%r is not UPLINK:DOWNLINK' % text)
+    try:
+        uplink, downlink = int(parts[0], 0), int(parts[1], 0)
+    except ValueError:
+        raise ValueError('%r has a non-numeric limit' % text) from None
+    for value in (uplink, downlink):
+        if not 0 <= value <= 0xffffffff:
+            raise ValueError('%r is out of range' % text)
+    return (uplink, downlink)
+
+
 def parse_removals(specs):
     """Parse `RADIO:WLAN` pairs into (radio_id, wlan_id) for element 1027."""
     removals = []
@@ -168,6 +185,9 @@ def main(argv=None):
                              'encryption uses the AC enum (0 open, 1 WPA/WPA2-PSK, 4 WPA2/WPA3-SAE)')
     parser.add_argument('--ssid', help='Push this SSID once the AP reaches Run')
     parser.add_argument('--psk', default='', help='WPA passphrase for --ssid')
+    parser.add_argument('--bw-limit', metavar='UPLINK:DOWNLINK',
+                        help='per-client bandwidth control in kbps for every service, '
+                             'as uplink:downlink (e.g. 5000:2000); omit for unlimited')
     parser.add_argument('--hidden-ssid', action='store_true',
                         help='set Suppress SSID, hiding the pushed WLAN from scans')
     parser.add_argument('--encryption', type=int, default=1,
@@ -204,6 +224,7 @@ def main(argv=None):
                              '--radio 1:6:19 --radio 2:52:27); optional trailing '
                              'fields are rssi_restrict:rssi_kick, for weak-signal kick')
     args = parser.parse_args(argv)
+    limit = parse_bandwidth_limit(args.bw_limit)
 
     ac_mac = args.ac_mac
     system_config = None
@@ -242,6 +263,8 @@ def main(argv=None):
                                 psk=spec['psk'].encode('utf-8'),
                                 encryption=spec['encryption'],
                                 vlan=spec['vlan'],
+                                hidden=bool(args.hidden_ssid),
+                                uplink=limit[0], downlink=limit[1],
                                 suppress_ssid=1 if args.hidden_ssid else 0,
                                 security=dict(private_type=99, fields=security, secret=key)))
     if args.ssid:
@@ -254,6 +277,8 @@ def main(argv=None):
                                 psk=args.psk.encode('utf-8'),
                                 encryption=args.encryption,
                                 vlan=args.vlan,
+                                hidden=bool(args.hidden_ssid),
+                                uplink=limit[0], downlink=limit[1],
                                 suppress_ssid=1 if args.hidden_ssid else 0,
                                 security=dict(private_type=99, fields=security,
                                               secret=args.psk.encode('utf-8'))))

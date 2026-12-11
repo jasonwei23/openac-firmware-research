@@ -191,7 +191,8 @@ WLAN_ENCRYPTIONS = (WLAN_ENCRYPTION_OPEN, WLAN_ENCRYPTION_WPA_WPA2,
 
 def vendor_wlan_elements(radio_id, wlan_id, ssid, psk=b'', *,
                          encryption=WLAN_ENCRYPTION_WPA_WPA2,
-                         vlan_candidate=VENDOR_VLAN, key_update=VENDOR_KEY_UPDATE):
+                         vlan_candidate=VENDOR_VLAN, key_update=VENDOR_KEY_UPDATE,
+                         hidden=False):
     """Add WLAN plus security, byte for byte as the vendor AC sends them.
 
     Both captured bodies carry the security mode twice — right after the radio
@@ -205,10 +206,13 @@ def vendor_wlan_elements(radio_id, wlan_id, ssid, psk=b'', *,
         raise ValueError('SSID must be one to 32 bytes')
     if encryption not in WLAN_ENCRYPTIONS:
         raise ValueError('encryption must be 0, 1 or 4')
+    # The five flag bytes end with the broadcast switch: a service the AC hides
+    # carries 0 there and 1 in every other capture.
+    flags = VENDOR_WLAN_FLAGS[:4] + bytes([0 if hidden else 1])
     add_wlan = capwap.encode_element(1024, (
         bytes([radio_id & 0xff, wlan_id & 0xff])
         + VENDOR_WLAN_CAPABILITY.to_bytes(2, 'big')
-        + bytes(2) + bytes(2) + bytes(6) + VENDOR_WLAN_FLAGS + ssid))
+        + bytes(2) + bytes(2) + bytes(6) + flags + ssid))
     # The AC sends the security element even for an open service: it is the
     # service parameter, not just the key. Without it the AP drops the service
     # silently, the same way it drops one whose bandwidth control never follows.
@@ -572,7 +576,8 @@ class Controller:
             secured = bool(wlan.get('encryption', WLAN_ENCRYPTION_WPA_WPA2))
             for radio_id in radios:
                 steps.append(('add', wlan, radio_id))
-                steps.append(('bandwidth', radio_id, wlan['wlan_id']))
+                steps.append(('bandwidth', radio_id, wlan['wlan_id'],
+                              wlan.get('uplink', 0), wlan.get('downlink', 0)))
                 if secured:
                     steps.append(('extension', radio_id, wlan['wlan_id']))
         return steps
@@ -617,7 +622,8 @@ class Controller:
                     radio_id, wlan['wlan_id'], wlan.get('ssid', b''),
                     wlan.get('psk', b''),
                     encryption=wlan.get('encryption', WLAN_ENCRYPTION_WPA_WPA2),
-                    vlan_candidate=wlan.get('vlan', VENDOR_VLAN))
+                    vlan_candidate=wlan.get('vlan', VENDOR_VLAN),
+                    hidden=bool(wlan.get('hidden')))
                 return capwap.encode_control(
                     VENDOR_WLAN_MESSAGE_TYPE, self.next_sequence(),
                     b''.join(bytes(element) for element in elements),
@@ -629,10 +635,16 @@ class Controller:
                     capwap.encode_element(1027, encode_wlan_removal(radio_id, wlan_id)),
                     vendor_length=True, **VENDOR_WLAN_HEADER)
             if step[0] == 'bandwidth':
-                _, radio_id, wlan_id = step
+                _, radio_id, wlan_id, uplink, downlink = step
+                # Off is 1, on is 2: the AC's own two services carry 1 with zero
+                # limits, and a limited service carries 2 with the kbps values.
+                enabled = 2 if uplink or downlink else 1
                 return self.configuration_update(
                     [private_element(BANDWIDTH_CONTROL,
-                                     encode_bandwidth_control(radio_id, wlan_id),
+                                     encode_bandwidth_control(radio_id, wlan_id,
+                                                              enabled=enabled,
+                                                              uplink=uplink,
+                                                              downlink=downlink),
                                      OBSERVED_VENDOR_FIELD, BANDWIDTH_CONTROL)],
                     **VENDOR_WLAN_HEADER)
             _, radio_id, wlan_id = step
