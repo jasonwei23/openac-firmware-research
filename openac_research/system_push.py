@@ -167,10 +167,11 @@ def names():
     return {private: name for _vendor_type, private, _length, name, _payload in PUSH}
 
 # The recorded vendor adoption does not send all of this in one burst. It sends
-# ?? and the small system payloads first, then the per-radio blocks, then the
-# two defences, and only after the services the rest -- including the portal and
-# session synchronisation. Pushing the later payloads before a service makes the
-# AP acknowledge the service and never bring its BSS up.
+# the AC's own address and the small system payloads first, then the per-radio
+# blocks, then the two defences, and only after the services the rest --
+# including the portal and session synchronisation. Pushing the later payloads
+# before a service makes the AP acknowledge the service and never bring its BSS
+# up.
 PRE_RADIO = (118, 5, 60, 111, 164, 159, 58, 70, 38)
 # Everything else the vendor sends before a service: in the recorded adoption
 # the portal sync, the channel lists and the session blocks all precede the

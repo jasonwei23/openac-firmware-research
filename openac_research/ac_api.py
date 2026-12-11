@@ -380,7 +380,7 @@ class AcApi:
         return payload
 
     def rate_settings(self):
-        """The ???? object: one entry per PHY, read in one call.
+        """The rate table: one entry per PHY, read in one call.
 
         Each entry carries a mandatory set (`*_base`), a supported set
         (`*_supp`) and a multicast rate (`*_mult`). The sets are encoded - `11n`

@@ -118,7 +118,7 @@ reboot discards anything that was not saved. The same module,
 | Removing a service | element 1027 inside the vendor's WLAN message; verified on radio 1 |
 | The adoption sequence | the vendor's 24-payload order, replayed; every message acknowledged with result 0 |
 | Radio state, channel, power, RSSI thresholds | retunes a radio that has no clients, and the vendor's own RRM candidate lists move both bands (6 to 1, 52 to 36) |
-| Rate sets | every 11a/11b/11g/11n/11ac/11ax window in the rate elements is mapped and built from the AC's own ???? object |
+| Rate sets | every 11a/11b/11g/11n/11ac/11ax window and the three multicast rates in the rate elements are mapped and built from the AC's own rate object |
 | Roaming block | 36 bytes, every value confirmed by a differential capture |
 | Client table | associations, departures, addresses, roams and the AP's whole client table with band and RSSI |
 

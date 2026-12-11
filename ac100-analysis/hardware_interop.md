@@ -541,7 +541,7 @@ records; the same payloads can be read from the command line with
 
 ## Rates: read, written, and now on the wire
 
-???? is `apmng_rate`, six entries read in one call: `rate_11a`, `rate_11b`,
+The rate page is `apmng_rate`, six entries read in one call: `rate_11a`, `rate_11b`,
 `rate_11g`, `rate_11n`, `rate_11ac` and `rate_11ax`. Each carries a mandatory set
 (`*_base`), a supported set (`*_supp`) and a multicast rate (`*_mult`):
 
@@ -567,31 +567,37 @@ codes in a five-byte window at offset 9, and the 11n bitmask at offset 53. Codes
 beyond a list are zero, which is why the removed `12` left a zero at the end of
 its window rather than shrinking the payload.
 
-A second differential did the 2.4 GHz side: `11b_base` from two codes to one,
-`11b_supp` from two to one, `11g_base` from four to two and `11g_supp` from eight
-to six. Six bytes changed, at offsets 19, 23, 29, 30, 45 and 46, which gives the
-whole table:
+A third differential did the multicast rate, which the page stores as -1 when it
+is left on auto: `11a_mult` to 36, `11b_mult` to 22 and `11g_mult` to 96 moved
+exactly three bytes, 17, 26 and 51, and nothing else. So the payload is each
+band's basic set, supported set, then its multicast rate, and -1 on the page is
+a zero here:
 
 | window | offsets | codes |
 | --- | --- | --- |
 | 11a basic | 1..3 | 3 |
 | 11a supported | 9..13 | 5 |
+| 11a multicast | 17 | 1 |
 | 11b basic | 18..19 | 2 |
 | 11b supported | 22..23 | 2 |
+| 11b multicast | 26 | 1 |
 | 11g basic | 27..30 | 4 |
 | 11g supported | 39..46 | 8 |
+| 11g multicast | 51 | 1 |
 | 11n mask | 53 | 1 byte |
 
-`radio.rate_set()` now reproduces all three captures - the original, the 11a/11n
-run and the 11b/11g run - byte for byte on both radios.
+`radio.rate_set()` reproduces all four captures - the original, the 11a/11n run,
+the 11b/11g run and the multicast run - byte for byte on both radios, and a rate
+table read back from the AC after its multicast rates were restored to -1 builds
+the original payload again.
 
 Private 43 and 160 are simpler still: `radio, 0, <11ac_supp>, 0` and `radio, 0,
 <11ax_supp>, 0`, with this AC reading 0x0b and 0x17.
 
-`--rates FILE` takes the JSON `ac_wlan.py rates` prints and uses it for every
-radio; without it the captured constants are replayed as before. The one field
-inside private 10 that no experiment has moved is `*_mult`, the multicast rate,
-which sits somewhere in the bytes still identical to the capture.
+`--rates FILE` takes the JSON `ac_wlan.py rates` prints - the six nested entries
+as the AC answers them - and uses it for every radio; without it the captured
+constants are replayed as before. `radio.rate_table()` flattens the nesting, so
+the flat field names the builders work with can be passed instead.
 
 ## Steering, tuning, and what is only a decision
 
@@ -700,7 +706,7 @@ still 11 and 12.
 
 ## Reading a page's own request out of the browser
 
-The pages behind ???? are thin shells, so the request they make cannot be
+The config pages behind these menus are thin shells, so the request they make cannot be
 grepped out of their HTML. What works is to hook `XMLHttpRequest` before the page
 loads, drive the menu, and read back what the page posted:
 
@@ -723,11 +729,11 @@ done by finding the visible element whose text matches exactly.
 
 The paths these pages use, once the anchors are readable:
 
-    userrpm/apmng_bcast_storm_ctrl.htm   ??????
-    userrpm/apmng_dhcp_defend.htm        DHCP ??
-    userrpm/apmng_dhcp_server_list.htm   DHCP ???
-    userrpm/apmng_arpdefend_ap.htm       ARP/ND ??
-    userrpm/apmng_arpdefend_arp.htm      ARP/ND ??
+    userrpm/apmng_bcast_storm_ctrl.htm   broadcast storm control
+    userrpm/apmng_dhcp_defend.htm        DHCP defence toggle
+    userrpm/apmng_dhcp_server_list.htm   DHCP server list
+    userrpm/apmng_arpdefend_ap.htm       ARP/ND defence (AP)
+    userrpm/apmng_arpdefend_arp.htm      ARP/ND defence (ARP table)
 
 ## Broadcast storm suppression, and what -40209 really means
 
@@ -756,8 +762,8 @@ it.
 
 ## The DHCP and ARP defences are per-AP bindings, not settings
 
-The ???? pages that look like the storm-control page are not: they hold a
-per-AP list of bound servers rather than a global switch. DHCP ?? reads
+The pages that look like the storm-control page are not: they hold a
+per-AP list of bound servers rather than a global switch. The DHCP defence object reads
 
 ```json
 {"method":"get","apmng_dhcp_defense":{"table":"ap_list",

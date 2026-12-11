@@ -175,20 +175,19 @@ remains in scope is the wireless feature set plus the AC's routing side.
    `channel`, 155 `channel_scan_start` are all unread. What is reproduced is the
    static half: the AC's candidate lists decide the channel, band and power, with
    no measurement behind the choice.
-4. **Rates.** Settled for everything but the multicast rate. `apmng_rate` is read
-   and written, and two differentials mapped private 10 completely: 11a basic at
-   offset 1, 11a supported at 9, 11b basic at 18, 11b supported at 22, 11g basic
-   at 27, 11g supported at 39 and the 11n mask at 53, with the 11ac and 11ax masks
-   in 43 and 160. `--rates` builds the block from a ???? group and reproduces
-   all three captures; `*_mult` is the one field nothing has moved.
+4. **Rates.** Settled. `apmng_rate` is read and written, and three differentials
+   mapped private 10 completely: 11a basic at offset 1, 11a supported at 9, 11a
+   multicast at 17, 11b basic at 18, 11b supported at 22, 11b multicast at 26,
+   11g basic at 27, 11g supported at 39, 11g multicast at 51 and the 11n mask at
+   53, with the 11ac and 11ax masks in 43 and 160. `--rates` builds the block
+   from the rate table the AC returns and reproduces all four captures.
 5. **Security defence (70, 71, 72, 97, 98, 100).** Private 70 is settled - one
    enable byte and a 32-bit rate, proved by a differential against
    `apmng_bcast_storm_ctrl`, and `system_push.storm_control()` builds it from a
-   setting. The rest are per-AP bindings rather than switches: the DHCP ?? page
+   setting. The rest are per-AP bindings rather than switches: the DHCP defence page
    reads `apmng_dhcp_defense` table `ap_list` and lists one row per AP, so
    private 71 follows from binding a DHCP server to an AP, which needs the
    server-list experiment first. 72, 97 and 98 are in the same position.
-   do.
 6. **无线安全 / WIPS / 深度检测.** Four pages, no protocol evidence at all, not
    even a named private type.
 7. **AP management.** Grouping, authorisation, whitelist (`apmng_set`);

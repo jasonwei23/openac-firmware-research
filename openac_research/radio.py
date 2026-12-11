@@ -184,13 +184,18 @@ def custom_radio_param(radio_id, mode, rssi_restrict=-80, rssi_kick=-80):
 
 # Offsets inside the 55-byte private-10 payload, established by a differential:
 # switching the 11a supported set from five codes to four and the 11n mask from
-# 31 to 15 produced a payload whose only differences are these windows.
+# 31 to 15 produced a payload whose only differences are these windows. A second
+# differential moved the 11b and 11g sets, and a third the three multicast rates,
+# which the page stores as -1 when it is left on auto.
 RATE_11A_BASE_OFFSET = 1    # three codes
 RATE_11A_SUPP_OFFSET = 9    # five codes
 RATE_11B_BASE_OFFSET = 18   # two codes
 RATE_11B_SUPP_OFFSET = 22   # two codes
 RATE_11G_BASE_OFFSET = 27   # four codes
 RATE_11G_SUPP_OFFSET = 39   # eight codes
+RATE_11A_MULT_OFFSET = 17   # one code, zero when the page says -1
+RATE_11B_MULT_OFFSET = 26   # one code
+RATE_11G_MULT_OFFSET = 51   # one code
 RATE_11N_MASK_OFFSET = 53   # the 11n bitmask, the page's 11n_supp as a byte
 
 
@@ -206,17 +211,45 @@ def _rate_codes(values, width, name):
     return bytes(codes) + bytes(width - len(codes))
 
 
-def rate_set(radio_id, rates=None):
-    """Private 10: the basic and supported rates of one radio.
+def _mult_code(value, name):
+    """The multicast rate byte: the AC's -1 (auto) is a zero here."""
+    if value is None or str(value).strip() in ('', '-1'):
+        return 0
+    code = int(value)
+    if not 0 < code < 0x100:
+        raise ValueError('%s code outside 1..255' % name)
+    return code
 
-    Without `rates` this is the captured payload. With a ???? entry it is the
-    capture with the 11a windows and the 11n mask rewritten, which is the part a
-    differential established; the 11b and 11g blocks in the middle are still the
-    captured bytes because nothing has moved them yet.
+
+def rate_table(settings):
+    """One flat `{field: value}` table from `apmng_rate` as the AC returns it.
+
+    `apmng_rate` is six entries (`rate_11a` ... `rate_11ax`) nested under their
+    names; the builders below want the fields themselves. A table that is
+    already flat is passed through, so both shapes work.
+    """
+    table = {}
+    for key, value in (settings or {}).items():
+        if isinstance(value, dict):
+            table.update({field: field_value for field, field_value in value.items()
+                          if not field.startswith('.')})
+        else:
+            table[key] = value
+    return table
+
+
+def rate_set(radio_id, rates=None):
+    """Private 10: the basic, supported and multicast rates of one radio.
+
+    Without `rates` this is the captured payload. With a rate-table entry every
+    window the differentials located is rewritten, so a rate set read from an AC
+    round-trips: 11a, 11b and 11g basic and supported sets, the 11n mask and the
+    three multicast rates. Bytes the differentials did not move stay as captured.
     """
     _uint(radio_id, 0xff, 'radio id')
     payload = bytearray(bytes([radio_id, RATE_SET_CONSTANT]) + RATE_SET)
-    if rates is not None:
+    if rates:
+        rates = rate_table(rates)
         payload[RATE_11A_BASE_OFFSET:RATE_11A_BASE_OFFSET + 3] = _rate_codes(
             rates.get('11a_base'), 3, '11a base')
         payload[RATE_11A_SUPP_OFFSET:RATE_11A_SUPP_OFFSET + 5] = _rate_codes(
@@ -229,6 +262,11 @@ def rate_set(radio_id, rates=None):
             rates.get('11g_base'), 4, '11g basic')
         payload[RATE_11G_SUPP_OFFSET:RATE_11G_SUPP_OFFSET + 8] = _rate_codes(
             rates.get('11g_supp'), 8, '11g supported')
+        for offset, key, name in ((RATE_11A_MULT_OFFSET, '11a_mult', '11a multicast'),
+                                  (RATE_11B_MULT_OFFSET, '11b_mult', '11b multicast'),
+                                  (RATE_11G_MULT_OFFSET, '11g_mult', '11g multicast')):
+            if key in rates:
+                payload[offset] = _mult_code(rates[key], name)
         mask = rates.get('11n_supp')
         if mask is not None:
             payload[RATE_11N_MASK_OFFSET] = _uint(int(mask), 0xff, '11n mask')
@@ -310,11 +348,13 @@ def radio_config(radio_id, channel, tx_power_dbm, *, band=1, mode=None,
     `band` selects the rate block and the elements that only exist on one band:
     1 for 2.4 GHz, 2 for the 5 GHz radio. `mode` is `rf_entry.mode`, which the
     capture shows as 12 and 13 and which the vendor repeats inside private 8.
-    `rates` is a ???? entry group, or None to replay the captured constants.
+    `rates` is the rate table read from an AC, flat or nested as `apmng_rate`
+    returns it; None replays the captured constants.
     """
     if band not in BAND_MARKER:
         raise ValueError('band must be 1 or 2')
     mode = MODE_BY_BAND[band] if mode is None else _uint(mode, 0xff, 'mode')
+    rates = rate_table(rates) if rates else None
     elements = [radio_admin_state(radio_id, enabled),
                 dss_control(radio_id, channel, bandwidth=bandwidth),
                 mac_operation(radio_id, rts_threshold=rts_threshold,
