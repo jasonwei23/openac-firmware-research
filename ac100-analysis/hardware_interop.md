@@ -644,6 +644,31 @@ a reboot discards it. `ac_api.save_config()` reproduces it, and the proof is a
 round trip: set the multicast rates to 11 and 12 Mbps, save, reboot, and they are
 still 11 and 12.
 
+## The storm-control object reads, and does not write
+
+`apmng_bcast_storm_ctrl` name `settings` is a global object with three fields:
+
+    enable off    storm_rate 1024    type pre_define
+
+The five bytes private 70 carries in an adoption are `00 00 00 04 00`, which is
+`enable = 0` followed by `0x00000400` = 1024 - the rate, big-endian - so the
+layout is very likely one enable byte and a 32-bit rate. **That is a reading, not
+a result**: nothing has moved the setting to confirm it.
+
+Writing it is where it stops. These shapes are all answered with `error_code 0`
+and change nothing:
+
+    {"settings": [{"enable": "on", "storm_rate": "2048", "type": "pre_define"}]}
+    {"settings": [{"enable": "1", "storm_rate": "2048", "type": "pre_define"}]}
+    {"settings": [{"enable": true, "storm_rate": 2048, "type": "pre_define"}]}
+    {"settings": [{"name": "settings", "enable": "on", "storm_rate": "2048", "type": "pre_define"}]}
+
+while the dict forms are refused outright (-40209 for an unknown name, -40205 for
+a shape the parser rejects, -40106 for `modify`). An accepted call that silently
+does nothing is the pattern this AC shows when the request is missing a field the
+page always sends, so the next move is the page's own request, recorded from the
+browser - the same method that opened the IGMP object.
+
 ## Clients, from the AP's own reports
 
 Everything the AP says about clients is readable because the AP-to-AC direction
