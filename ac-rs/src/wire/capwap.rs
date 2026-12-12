@@ -58,6 +58,10 @@ pub fn message_name(msg_type: u32) -> &'static str {
         MSG_IMAGE_DATA_RESPONSE => "Image Data Response",
         MSG_RESET_REQUEST => "Reset Request",
         MSG_RESET_RESPONSE => "Reset Response",
+        // The vendor's own service message: an add is 0x0033DD01 and its
+        // acknowledgement the next type up.
+        0x0033_DD01 => "WLAN Add (vendor)",
+        0x0033_DD02 => "WLAN Add Response (vendor)",
         _ => "unknown",
     }
 }

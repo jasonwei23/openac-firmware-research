@@ -136,8 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn the_led_message_carries_the_switch_in_the_first_byte() {
-        let on = led_op(true);
+    fn the_led_message_carries_the_switch_in_the_first_byte() {        let on = led_op(true);
         let off = led_op(false);
         assert_eq!(&on[4 + 10..4 + 14], &[0, 0, 0, 0], "the captured value for on");
         assert_eq!(&off[4 + 10..4 + 14], &[1, 0, 0, 0], "off");

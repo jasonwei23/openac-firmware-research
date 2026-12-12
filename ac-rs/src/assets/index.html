@@ -25,6 +25,7 @@
     <button class="nav-item" data-view="clients"><i class="i-users"></i>客户端</button>
     <button class="nav-item" data-view="freeauth"><i class="i-key"></i>免认证策略</button>
     <button class="nav-item" data-view="defences"><i class="i-shield"></i>安全防护</button>
+    <button class="nav-item" data-view="diagnostics"><i class="i-signal"></i>诊断</button>
     <button class="nav-item" data-view="system"><i class="i-cog"></i>系统</button>
   </nav>
   <div class="sidebar-foot">
@@ -113,7 +114,7 @@
     <div class="panel">
       <div class="panel-head"><h2>在线客户端</h2><select id="client-filter" aria-label="终端筛选"><option value="">全部终端</option><option value="weak">弱信号</option><option value="roamed">发生过漫游</option></select><span class="hint" id="clients-hint"></span></div>
       <table class="table" id="clients-table">
-        <thead><tr><th>MAC</th><th>地址</th><th>SSID</th><th>接入点</th><th>频段</th><th>信号</th><th>上行</th><th>下行</th><th>漫游</th><th>在线</th><th></th></tr></thead>
+        <thead><tr><th>MAC</th><th>地址</th><th>SSID</th><th>接入点</th><th>频段</th><th>信号</th><th>协商速率</th><th>漫游</th><th>在线</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -171,6 +172,21 @@
     </div>
   </section>
 
+  <section class="view" data-view="diagnostics">
+    <div class="panel">
+      <div class="panel-head"><h2>AP 上报的报文</h2><span class="hint" id="wire-hint"></span></div>
+      <div class="hint block">
+        这台控制器收到的每一种 CAPWAP 消息和私有元素，按次数排序。AP 与控制器之间的流量在 DTLS 里，
+        抓包看不到内容，所以这张表就是判断「某个元素到底会不会来」的依据。
+        「private 82 sta_statistics」是客户端的统计表（速率、流量就来自它）；它不出现，客户端页的速率就只能显示为横线。
+      </div>
+      <table class="table" id="wire-table">
+        <thead><tr><th>类型</th><th>次数</th><th>字节</th><th>最近长度</th><th>最近时间</th><th>最近内容（前 64 字节）</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
   <section class="view" data-view="system">
     <div class="split">
       <div class="panel">
@@ -188,6 +204,14 @@
     <div class="panel">
       <div class="panel-head"><h2>漫游与负载均衡</h2><span class="hint">决定客户端在 AP 之间如何移动</span></div>
       <div class="form-grid" id="roam-form"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>统计上报</h2><span class="hint">私有 85（statistics_control）</span></div>
+      <div class="hint block">
+        这一项决定 AP 多久上报一次客户端统计表（私有 82）。速率、流量都来自那张表；
+        关掉后客户端页只剩关联状态和信号强度。
+      </div>
+      <div class="form-grid" id="stats-form"></div>
     </div>
     <div class="panel">
       <div class="panel-head"><h2>状态指示灯</h2><span class="hint">私有 57（led_op）</span></div>

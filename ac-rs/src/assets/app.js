@@ -19,6 +19,7 @@ const titles = {
   clients: ["客户端", "AP 上报的关联状态、信号与漫游"],
   freeauth: ["免认证策略", "放行指定流量，不再需要认证；当前仅保存，v0.6 才下发"],
   defences: ["安全防护", "DHCP 与 ARP 防护、广播抑制；当前仅保存，尚未下发"],
+  diagnostics: ["诊断", "AP 真的发了什么：报文种类、次数和内容"],
   system: ["系统", "设备身份、接入控制、漫游与负载均衡"],
 };
 
@@ -81,6 +82,7 @@ const api = {
   apply: () => request("POST", "/api/apply"),
   restart: () => request("POST", "/api/engine/restart"),
   kick: (mac) => request("POST", `/api/clients/${encodeURIComponent(mac)}/kick`),
+  wire: () => request("GET", "/api/wire"),
 };
 
 /* ---------- toasts and login ---------- */
@@ -443,31 +445,38 @@ function renderClients() {
     filter === "weak" ? c.rssi < -75 : filter === "roamed" ? c.roams > 0 : true);
   clear(table);
   if (!clients.length) {
-    table.append(el("tr", {}, [el("td", { colspan: 9 }, [el("div", { class: "empty", text: "暂无在线客户端" })])]));
+    table.append(el("tr", {}, [el("td", { colspan: 10 }, [el("div", { class: "empty", text: "暂无在线客户端" })])]));
   }
-  const rates = clients.some((client) => client.rx_kbps || client.tx_kbps);
+  const rates = clients.some((client) => client.rate_kbps);
   for (const client of clients) {
     const strength = Math.max(0, Math.min(100, (client.rssi + 95) * 2));
-    const dash = { class: "muted", text: "—", title: "AP 未上报（客户端统计表 private 82 未到达）" };
     table.append(el("tr", {}, [
       el("td", { class: "mono", text: client.mac }),
       el("td", { text: client.ip || "—" }),
-      el("td", { text: client.ssid || "—", title: client.ssid ? "" : "AP 的关联上报不带 SSID" }),
+      el("td", { text: client.ssid || "—", title: client.ssid ? "" : "该射频上有多个 SSID，无法从上报推断" }),
       el("td", { class: "mono muted", text: client.ap_mac || "—" }),
       el("td", { text: client.band || "—" }),
       el("td", {}, [el("span", { class: "signal" }, [
         el("span", { class: "bar" }, [el("span", { style: `width:${strength}%` })]),
         el("span", { text: `${client.rssi} dBm` }),
       ])]),
-      el("td", { class: "num" }, [rates ? el("span", { text: `${client.tx_kbps} kbps` }) : el("span", dash)]),
-      el("td", { class: "num" }, [rates ? el("span", { text: `${client.rx_kbps} kbps` }) : el("span", dash)]),
+      el("td", { class: "num" }, [
+        client.rate_kbps
+          ? el("span", { text: mbps(client.rate_kbps), title: "私有 82 上报的协商速率" })
+          : el("span", { class: "muted", text: "—", title: "AP 未上报（统计间隔 120 秒）" }),
+      ]),
       el("td", { text: client.roams }),
       el("td", { class: "muted", text: duration(elapsed(client.online_s)) }),
       el("td", {}, [el("button", { class: "btn small ghost", text: "踢下线", title: "让这台终端重新关联", onclick: () => kick(client.mac) })]),
     ]));
   }
   const hint = $("#clients-hint");
-  if (hint) hint.textContent = rates ? `${clients.length} 台` : `${clients.length} 台 · 速率未上报`;
+  if (hint) hint.textContent = rates ? `${clients.length} 台` : `${clients.length} 台 · 速率待 AP 上报`;
+}
+
+/// kbit/s as the console shows a link rate.
+function mbps(kbps) {
+  return kbps >= 1000 ? `${(kbps / 1000).toFixed(1)} Mbps` : `${kbps} kbps`;
 }
 
 async function kick(mac) {
@@ -523,8 +532,52 @@ function renderAll() {
   renderRadios();
   renderFreeAuth();
   renderDefences();
+  renderDiagnostics();
   renderSystem();
   renderLive();
+}
+
+/// The diagnostic table: what the APs actually sent, by kind. Filled from
+/// `/api/wire`, which only exists on the controller, so a failed call leaves
+/// the table saying so rather than showing an empty list.
+async function renderDiagnostics() {
+  const body = $("#wire-table")?.querySelector("tbody");
+  if (!body) return;
+  if (!state.wire) {
+    try {
+      state.wire = await api.wire();
+      state.wireAt = Date.now();
+    } catch (error) {
+      if (String(error.message).includes("404")) {
+        state.wire = { kinds: [] };
+        state.wireAt = Date.now();
+      } else {
+        body.innerHTML = "";
+        body.append(el("tr", {}, [el("td", { colspan: 6 }, [el("div", { class: "empty", text: error.message })])]));
+        return;
+      }
+    }
+  }
+  const kinds = state.wire.kinds || [];
+  clear(body);
+  if (!kinds.length) {
+    body.append(el("tr", {}, [el("td", { colspan: 6 }, [el("div", { class: "empty", text: "还没有收到 AP 的上报" })])]));
+  }
+  for (const kind of kinds) {
+    body.append(el("tr", {}, [
+      el("td", { class: "mono", text: kind.label }),
+      el("td", { class: "num", text: kind.count }),
+      el("td", { class: "num muted", text: kind.bytes }),
+      el("td", { class: "num muted", text: kind.last_len }),
+      el("td", { class: "muted", text: kind.last_at ? clock(kind.last_at) : "—" }),
+      el("td", { class: "mono muted hex", text: kind.last_hex || "—" }),
+    ]));
+  }
+  const hint = $("#wire-hint");
+  if (hint) {
+    const stamp = state.wireAt ? clock(Math.floor(state.wireAt / 1000)) : "—";
+    hint.textContent = `${kinds.length} 种 · 采样于 ${stamp}`;
+  }
 }
 
 function renderServices() {
@@ -831,12 +884,23 @@ function renderSystem() {
     field("802.11r", toggle(config.roam.feature_11r, (value) => mutate(() => { config.roam.feature_11r = value; }))),
     field("负载均衡", toggle(config.balance.enabled, (value) => mutate(() => { config.balance.enabled = value; }))),
     field("客户端门限", numberInput(config.balance.user_threshold, (value) => mutate(() => { config.balance.user_threshold = value; }), { min: 1, max: 200 })),
+    field("可迁移信号下限 (dBm)", numberInput(config.balance.rssi_threshold_dbm, (value) => mutate(() => { config.balance.rssi_threshold_dbm = value; }), { min: -95, max: 0 })),
+    field("黑名单时长 (分钟)", numberInput(config.roam.blacklist_minutes, (value) => mutate(() => { config.roam.blacklist_minutes = value; }), { min: 1, max: 60 })),
   );
   const led = $("#led-form");
   if (led) {
     clear(led);
     led.append(
       field("面板指示灯", toggle(config.led.enabled, (value) => mutate(() => { config.led.enabled = value; }))),
+    );
+  }
+  const stats = $("#stats-form");
+  if (stats) {
+    clear(stats);
+    if (!config.statistics) config.statistics = { enabled: true, interval_seconds: 120 };
+    stats.append(
+      field("上报统计", toggle(config.statistics.enabled, (value) => mutate(() => { config.statistics.enabled = value; }))),
+      field("上报间隔 (秒)", numberInput(config.statistics.interval_seconds, (value) => mutate(() => { config.statistics.interval_seconds = value; }), { min: 5, max: 3600 })),
     );
   }
 }

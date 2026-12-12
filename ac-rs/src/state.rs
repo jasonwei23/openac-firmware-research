@@ -83,6 +83,9 @@ pub struct Client {
     pub ap_mac: String,
     pub band: String,
     pub rssi: i32,
+    /// The rate the AP negotiated with this client, kbit/s.
+    /// The rate the AP negotiated with this client, kbit/s.
+    pub rate_kbps: u32,
     pub rx_kbps: u32,
     pub tx_kbps: u32,
     pub online_s: u64,
@@ -137,6 +140,19 @@ pub struct LogLine {
     pub text: String,
 }
 
+/// One kind of message an AP sent, counted. The console shows this as a
+/// diagnostic: it is how "does the AP ever send private 82?" gets answered
+/// without a packet capture, because the traffic itself is inside DTLS.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Tap {
+    pub count: u64,
+    pub bytes: u64,
+    pub last_len: usize,
+    pub last_hex: String,
+    pub last_at: u64,
+    pub from: String,
+}
+
 #[derive(Default)]
 pub struct Live {
     pub revision: u64,
@@ -145,11 +161,27 @@ pub struct Live {
     pub clients: BTreeMap<String, Client>,
     pub counters: Counters,
     pub log: Vec<LogLine>,
+    /// CAPWAP messages and vendor private types seen from the APs, keyed by a
+    /// readable label.
+    pub wire: BTreeMap<String, Tap>,
 }
 
 impl Live {
     pub fn touch(&mut self) {
         self.revision += 1;
+    }
+
+    /// Record one message an AP sent. Kept cheap: a counter, a size, and the
+    /// first 64 bytes of the last payload, so the console can show the shape of
+    /// a message nobody has decoded yet.
+    pub fn tap(&mut self, label: String, size: usize, payload: &[u8], from: &str) {
+        let entry = self.wire.entry(label).or_default();
+        entry.count += 1;
+        entry.bytes += size as u64;
+        entry.last_len = size;
+        entry.last_hex = payload.iter().take(64).map(|byte| format!("{byte:02x}")).collect();
+        entry.last_at = now();
+        entry.from = from.to_string();
     }
 
     /// A client associated to `ap_mac`; the SSID is not in the report.
@@ -177,6 +209,7 @@ impl Live {
                 ap_mac: ap_mac.to_string(),
                 band: band_name.clone(),
                 rssi,
+                rate_kbps: 0,
                 rx_kbps: 0,
                 tx_kbps: 0,
                 online_s: now,
@@ -237,12 +270,27 @@ impl Live {
         }
     }
 
+    /// The SSID a client is on: the AP reports the band but not the service, so
+    /// the engine works it out from the plan (one service on that radio means no
+    /// ambiguity) and fills it in here.
+    pub fn client_ssid(&mut self, mac: &str, ssid: Option<&str>) {
+        let Some(ssid) = ssid else {
+            return;
+        };
+        if let Some(entry) = self.clients.get_mut(mac) {
+            if entry.ssid != ssid {
+                entry.ssid = ssid.to_string();
+                self.touch();
+            }
+        }
+    }
+
     /// A batch of records from the AP's own client table: refreshed RSSI, even
     /// for a client that is not re-associating.
-    pub fn client_statistics(&mut self, records: &[(String, u8, i32, String)], ap_mac: &str) {
+    pub fn client_statistics(&mut self, records: &[(String, u8, i32, u32, String)], ap_mac: &str) {
         let mut changed = false;
         let now = now();
-        for (mac, band, rssi, record) in records {
+        for (mac, band, rssi, rate, record) in records {
             if !self.clients.contains_key(mac) {
                 self.clients.insert(
                     mac.clone(),
@@ -253,6 +301,7 @@ impl Live {
                         ap_mac: ap_mac.to_string(),
                         band: String::new(),
                         rssi: *rssi,
+                        rate_kbps: 0,
                         rx_kbps: 0,
                         tx_kbps: 0,
                         online_s: now,
@@ -276,6 +325,7 @@ impl Live {
                 }
                 entry.last_seen = now;
                 entry.stats = record.clone();
+                entry.rate_kbps = *rate;
                 if *band == 1 {
                     entry.band = "2.4G".to_string();
                 } else if *band == 2 {
@@ -466,6 +516,7 @@ impl Shared {
             clients: live.clients.values().cloned().collect(),
             counters: live.counters.clone(),
             log: live.log.clone(),
+            wire: live.wire.clone(),
         }
     }
 }
@@ -478,6 +529,7 @@ pub struct LiveSnapshot {
     pub clients: Vec<Client>,
     pub counters: Counters,
     pub log: Vec<LogLine>,
+    pub wire: BTreeMap<String, Tap>,
 }
 
 /// Seconds since the epoch, which is what every timestamp in the API uses.
@@ -557,12 +609,12 @@ mod tests {
 fn stats_restore_and_late_departures_do_not_break_roaming() {
     let shared = Shared::default();
     let mut live = shared.lock();
-    live.client_statistics(&[("client".into(), 1, -72, String::new())], "a");
+    live.client_statistics(&[("client".into(), 1, -72, 0, String::new())], "a");
     assert_eq!(live.clients.len(), 1);
     live.client_associated("client", "b", -50, Some(2), &[]);
     live.client_address("client", "192.0.2.1", "b");
     live.client_address("client", "192.0.2.2", "a");
-    live.client_statistics(&[("client".into(), 1, -80, String::new())], "a");
+    live.client_statistics(&[("client".into(), 1, -80, 0, String::new())], "a");
     assert_eq!(live.clients["client"].ip, "192.0.2.1");
     assert_eq!(live.clients["client"].roams, 1);
     assert_eq!(live.clients["client"].rssi, -50);

@@ -56,6 +56,9 @@ AP 从相同 UDP 地址重新发起 DTLS 时，控制器保留旧连接，至新
 | **WLAN services from the console** | built as element 1024 plus private 99, followed by the private-69 bandwidth control, the private-192 key extension and the per-service checksum, radio by radio; **a 2.4/5 GHz service set from the console replaced the vendor's on the air** |
 | **Radios from the console** | each radio is built from the settings (channel, width, power, rate set) and pushed after the system burst and before the services, because the captured vendor burst carries no per-radio frames; **both APs moved from ch6/ch40 to the configured ch1/ch149 on the air** |
 | **Client table from the AP reports** | association (private 2), departure (private 3/90), address (77), client table (82) and the radio/service lists (37/30): **a real client showed up with its MAC, band, RSSI and AP**, and a client no AP mentions for five minutes is dropped |
+| **Client rates (v0.5)** | private 82 only arrives once the AP is told how often to report: private 85 `statistics_control` was in the captured burst all along, and building it from the console makes the table arrive every interval. The record's bytes at offset 12 are the negotiated rate in 0.5 Mbit/s steps, so the console shows `67.5 Mbps` where the vendor shows `nego_rate` |
+| **Load balancing (v0.5)** | opt-in, off by default: the weakest client on an access point above the threshold is asked to re-associate (private 90), never twice inside the blacklist window, and only when another AP is quieter |
+| **Diagnostics page** | every CAPWAP message and vendor private type the APs send, with counts, sizes and the first 64 bytes of the last one. This is how "does private 82 ever arrive?" gets answered without a packet capture, because the traffic is inside DTLS |
 | Session recovery | a failed DTLS session is dropped so the AP's next ClientHello starts clean |
 | Engine supervision | the wire engine runs on its own thread and is rebuilt on demand; the console never blocks on it |
 | Console: configuration, validation, atomic persistence | working |
@@ -86,7 +89,7 @@ Debian 13 / Proxmox, no toolchain needed beyond the distribution's:
 ```bash
 apt-get install -y --no-install-recommends rustc cargo pkg-config libssl-dev
 cargo build --release          # target/release/openac
-cargo test --release           # 58 unit tests: framing, PRF, records, templates, radio and client decoders
+cargo test --release           # 69 unit tests: framing, PRF, records, templates, radio and client decoders
 ```
 
 `openssl` (the system library) is used for RSA and AES only; the DTLS state
@@ -153,6 +156,8 @@ src/wire/capwap.rs CAPWAP headers, control messages, message elements
 src/wire/radio.rs  the per-radio configuration block built from `config.radios`
 src/wire/wlan.rs   the per-service block (element 1024, private 99/69/192)
 src/wire/clients.rs what the AP reports about clients, radios and services
+src/wire/roam.rs   private 87 roaming control, private 90 kick, private 57 LED
+src/wire/telemetry.rs private 85 statistics control (makes private 82 arrive)
 src/wire/push.rs   the recorded system burst and the three recorded templates
 ```
 
@@ -183,16 +188,17 @@ Every call needs `Authorization: Basic base64(user:password)`.
 4. What an AP does with a removal for an id it does not hold: the console sends
    the whole managed set on every push, so a stale id from another controller is
    only cleaned when the configuration once contained it.
-5. **The client table never arrives.** Private 82 is the AP's per-client table
-   and carries the up/down rates the vendor console shows, but neither bench AP
-   sends it under this controller: the console has no traffic numbers and no
-   SSID. The association report (private 2) does not carry the SSID either — a
-   live station reports `band, flag, MAC, RSSI` and six trailing bytes that are
-   `000000020000` for every 2.4 GHz client, so the field has to be found in
-   private 82, or the AP has to be asked for it.
-6. The LED message (private 57) is pushed as `01 00 00 00` for off and the
+5. **No traffic counters exist in the protocol.** Private 82 carries band, RSSI
+   and a negotiated rate; a controlled 1.6 MB download changed nothing in the
+   record, and the vendor AC's own client table only has `nego_rate` as well. So
+   up/down throughput cannot be shown, and the console shows the negotiated rate
+   instead of pretending.
+6. The rate unit (0.5 Mbit/s per step) is inferred from the value moving between
+   121 and 54 during a download and from the "twice the Mbps" convention the
+   rate sets use; it has not been compared against the vendor AC's own number.
+7. The LED message (private 57) is pushed as `01 00 00 00` for off and the
    captured `00 00 00 00` for on; whether the AP honours the first byte has not
    been confirmed against a real LED.
-7. The escape hatch for a station the controller cannot move: it can only let go
-   (private 90), so band steering needs the SSID of the association, which is
-   item 5.
+8. The SSID a client joined is not in any report. The console derives it from the
+   plan when the radio carries exactly one service, and shows a dash when two
+   services share a radio, which is what band steering would need.

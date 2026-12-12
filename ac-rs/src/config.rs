@@ -278,6 +278,24 @@ impl Default for Led {
     }
 }
 
+/// How often an AP reports its client table (private 85 `statistics_control`).
+/// Without this the AP never sends private 82, so the console has no rates.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Statistics {
+    pub enabled: bool,
+    pub interval_seconds: u16,
+}
+
+impl Default for Statistics {
+    fn default() -> Self {
+        Statistics {
+            enabled: true,
+            interval_seconds: 120,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Balance {
@@ -450,6 +468,7 @@ pub struct Config {
     pub rates: Rates,
     pub roam: Roam,
     pub balance: Balance,
+    pub statistics: Statistics,
     pub led: Led,
     pub defences: Defences,
     pub free_auth: Vec<FreeAuth>,
@@ -486,6 +505,7 @@ impl Default for Config {
             rates: Rates::default(),
             roam: Roam::default(),
             balance: Balance::default(),
+            statistics: Statistics::default(),
             led: Led::default(),
             defences: Defences::default(),
             free_auth: default_free_auth(),

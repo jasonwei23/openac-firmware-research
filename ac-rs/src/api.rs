@@ -72,6 +72,33 @@ pub fn handle(app: &Arc<App>, request: &Request) -> Response {
             let live = app.live.snapshot();
             Response::json(200, json!({ "log": live.log }))
         }
+        ("GET", "/api/wire") => {
+            // The message kinds the APs actually send, newest first. This is the
+            // diagnostic that answers "does this AP ever send private 82?"
+            // without a packet capture, since the traffic is inside DTLS.
+            let live = app.live.snapshot();
+            let mut rows: Vec<_> = live.wire.into_iter().collect();
+            rows.sort_by(|a, b| b.1.count.cmp(&a.1.count));
+            Response::json(
+                200,
+                json!({
+                    "kinds": rows
+                        .into_iter()
+                        .map(|(label, tap)| {
+                            json!({
+                                "label": label,
+                                "count": tap.count,
+                                "bytes": tap.bytes,
+                                "last_len": tap.last_len,
+                                "last_hex": tap.last_hex,
+                                "last_at": tap.last_at,
+                                "from": tap.from,
+                            })
+                        })
+                        .collect::<Vec<_>>(),
+                }),
+            )
+        }
         ("POST", path) if path.starts_with("/api/clients/") && path.ends_with("/kick") => {
             kick(app, path)
         }

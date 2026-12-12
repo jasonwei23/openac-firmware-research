@@ -151,6 +151,10 @@ nav { display: flex; flex-direction: column; gap: 1px; }
 }
 .chip.warn { color: #a15c00; background: #fff4e5; }
 .table td.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.table td.hex {
+  font-size: 11px; max-width: 320px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .ap-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
 .ap-card { border: 1px solid var(--line); border-radius: 6px; padding: 11px 13px; background: var(--panel); }

@@ -25,6 +25,46 @@ pub const PRIVATE_DEAUTH: u16 = 90;
 pub const PRIVATE_CONFIG_CHECKSUM: u16 = 65;
 pub const PRIVATE_CONFIG_CHECK_RESULT: u16 = 133;
 
+/// A name for a private type, for the diagnostic table. Types this controller
+/// does not decode are still named when the firmware symbol table gives one,
+/// because "private 84 arrives 300 times" is the question that starts the next
+/// piece of research.
+pub fn private_name(private_type: u16) -> &'static str {
+    match private_type {
+        2 => "sta_asso_req_info",
+        3 => "sta_disasso_info",
+        4 => "sta_asso_res_info",
+        5 => "client_keep_alive",
+        27 => "ac_info",
+        30 => "wlan_list",
+        33 => "rrm_neigh_list",
+        37 => "wireless_res_info",
+        42 => "free_auth_list",
+        55 => "ap_led",
+        57 => "led_op",
+        61 => "usr_password",
+        65 => "config_checksum",
+        69 => "bandwidth_control",
+        71 => "bcast_storm_ctrl",
+        72 => "arp_defend",
+        77 => "sta_ip",
+        82 => "sta_statistics",
+        87 => "roaming_control",
+        89 => "roaming_result",
+        90 => "sta_deauth_implicitly",
+        97 => "dhcp_defend",
+        98 => "nd_filter",
+        99 => "security",
+        133 => "config_check_result",
+        141 => "clock",
+        157 => "roam_silence_mode",
+        192 => "wlan_extension",
+        1024 => "add_wlan",
+        1027 => "del_wlan",
+        _ => "未命名",
+    }
+}
+
 const STATISTICS_STRIDE: usize = 38;
 
 /// One element 37 payload: vendor field, vendor type, private type, then the
@@ -66,6 +106,11 @@ pub struct Statistic {
     pub mac: String,
     pub band: u8,
     pub rssi: i32,
+    /// Negotiated rate in kbit/s, from the two bytes at offset 12. The unit is
+    /// 0.5 Mbit/s, the same "twice the Mbps" code the rate sets use, so 135
+    /// reads 67.5 Mbit/s — a plausible 2.4 GHz MCS7 rate and the value that
+    /// moved while a client was downloading.
+    pub rate_kbps: u32,
     /// The whole 38-byte record, hex, for the fields that are not identified.
     pub record: String,
 }
@@ -83,14 +128,23 @@ pub fn decode(private_type: u16, payload: &[u8]) -> Option<Event> {
             Some(Event::Disassociated { mac: mac(&body[..6]) })
         }
         PRIVATE_STA_IP => {
+            // `prefix, MAC, family, IPv4`. The prefix is two bytes in the
+            // earliest capture and four in the live one (`00 00 00 01`), so the
+            // fixed tail is what is read: family and address from the end, the
+            // MAC immediately in front of them.
             if payload.len() < 13 {
                 return None;
             }
+            let end = payload.len();
             Some(Event::Address {
-                mac: mac(&payload[2..8]),
-                ipv4: format!("{}.{}.{}.{}", payload[payload.len() - 4],
-                              payload[payload.len() - 3], payload[payload.len() - 2],
-                              payload[payload.len() - 1]),
+                mac: mac(&payload[end - 11..end - 5]),
+                ipv4: format!(
+                    "{}.{}.{}.{}",
+                    payload[end - 4],
+                    payload[end - 3],
+                    payload[end - 2],
+                    payload[end - 1]
+                ),
             })
         }
         PRIVATE_STA_STAT => decode_statistics(payload).map(Event::Statistics),
@@ -167,10 +221,12 @@ fn decode_statistics(payload: &[u8]) -> Option<Vec<Statistic>> {
     let mut out = Vec::with_capacity(count);
     for index in 0..count {
         let record = &body[index * STATISTICS_STRIDE..(index + 1) * STATISTICS_STRIDE];
+        let rate = u16::from_be_bytes([record[12], record[13]]);
         out.push(Statistic {
             mac: mac(&record[..6]),
             band: record[6],
             rssi: record[10] as i8 as i32,
+            rate_kbps: u32::from(rate) * 500,
             record: record.iter().map(|byte| format!("{byte:02x}")).collect(),
         });
     }
@@ -288,6 +344,29 @@ mod tests {
     }
 
     #[test]
+    fn the_address_report_is_read_from_its_fixed_tail() {
+        // What a live AP sent: a four-byte prefix, the MAC, the family, the
+        // address. The earliest capture had a two-byte prefix, so both lengths
+        // have to work.
+        let live = [0, 0, 0, 1, 0x34, 0xb7, 0xda, 0x97, 0x8e, 0x5c, 1, 0xc0, 0xa8, 0x63, 0xcc];
+        match decode(PRIVATE_STA_IP, &live).expect("address") {
+            Event::Address { mac, ipv4 } => {
+                assert_eq!(mac, "34:b7:da:97:8e:5c");
+                assert_eq!(ipv4, "192.168.99.204");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        let older = [0, 2, 0x34, 0xb7, 0xda, 0x97, 0x8e, 0x5c, 1, 0xc0, 0xa8, 0x63, 0xcc];
+        match decode(PRIVATE_STA_IP, &older).expect("address") {
+            Event::Address { mac, ipv4 } => {
+                assert_eq!(mac, "34:b7:da:97:8e:5c");
+                assert_eq!(ipv4, "192.168.99.204");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
     fn the_client_table_is_one_fixed_record_per_client() {
         let mut payload = 1u32.to_be_bytes().to_vec();
         let mut record = vec![0u8; 38];
@@ -302,6 +381,25 @@ mod tests {
                 assert_eq!(records[0].mac, "52:69:22:64:9b:40");
                 assert_eq!(records[0].band, 2);
                 assert_eq!(records[0].rssi, -69);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_client_table_record_carries_the_negotiated_rate() {
+        let mut payload = 1u32.to_be_bytes().to_vec();
+        let mut record = vec![0u8; 38];
+        record[..6].copy_from_slice(&[0x34, 0xb7, 0xda, 0x97, 0x8e, 0x5c]);
+        record[6] = 1;
+        record[10] = 0xd4; // -44 dBm
+        record[12] = 0x00;
+        record[13] = 0x87; // 135 half-Mbit/s, i.e. 67.5 Mbit/s
+        payload.extend_from_slice(&record);
+        match decode(PRIVATE_STA_STAT, &payload).expect("statistics") {
+            Event::Statistics(records) => {
+                assert_eq!(records[0].rate_kbps, 67_500);
+                assert_eq!(records[0].rssi, -44);
             }
             other => panic!("unexpected {other:?}"),
         }

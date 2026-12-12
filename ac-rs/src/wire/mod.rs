@@ -12,6 +12,7 @@ mod dtls;
 mod push;
 mod radio;
 mod roam;
+mod telemetry;
 mod wlan;
 
 /// The on-air code of a security mode, and whether the AP accepts it at all.
@@ -219,6 +220,7 @@ fn run_once(
         identity,
         templates,
         peers: HashMap::new(),
+        balance: Default::default(),
     };
     *version.lock().unwrap() = Some(engine.config.version);
     let outcome = engine.pump(&socket, commands, version);
@@ -297,6 +299,8 @@ enum Step {
     Roam,
     /// Private 57: the status LED.
     Led,
+    /// Private 85: how often the AP reports its client table.
+    Statistics,
     Checksum,
 }
 
@@ -409,6 +413,16 @@ pub struct Engine {
     identity: Option<Arc<Identity>>,
     templates: push::Templates,
     peers: HashMap<SocketAddr, Peer>,
+    balance: BalanceState,
+}
+
+/// What load balancing remembers between ticks. A client that has just been
+/// asked to move is left alone for the blacklist window, which is what the
+/// vendor's `blacklist_restrict_time` means.
+#[derive(Default)]
+struct BalanceState {
+    moved: HashMap<String, Instant>,
+    last: Option<Instant>,
 }
 
 impl Engine {
@@ -620,6 +634,7 @@ impl crate::profiles::Plan<'_> {
                 });
             }
         }
+        steps.push_back(Step::Statistics);
         steps.push_back(Step::Roam);
         steps.push_back(Step::Led);
         if !self.config.push.checksum.is_empty() {
@@ -825,6 +840,15 @@ impl Engine {
         };
         for message in messages {
             let sequence = message.sequence;
+            let span = message.elements.iter().map(|(_, body)| body.len() + 4).sum::<usize>()
+                + message.trailing
+                + 16;
+            self.shared.lock().tap(
+                format!("msg {} {}", message.msg_type, capwap::message_name(message.msg_type)),
+                span,
+                &[],
+                &peer_address.to_string(),
+            );
             if matches!(
                 message.msg_type,
                 wlan::WLAN_ACK_TYPE | capwap::MSG_CONFIG_UPDATE_RESPONSE
@@ -1014,6 +1038,7 @@ impl Engine {
         let mut replies = Vec::new();
         let mut before_result = false;
         let mut lines: Vec<String> = Vec::new();
+        let mut taps: Vec<(String, usize, Vec<u8>)> = Vec::new();
         for (kind, body) in &message.elements {
             if *kind != clients::EL_VENDOR {
                 continue;
@@ -1021,6 +1046,15 @@ impl Engine {
             let Some(vendor) = clients::parse_vendor(body) else {
                 continue;
             };
+            taps.push((
+                format!(
+                    "private {} {}",
+                    vendor.private_type,
+                    clients::private_name(vendor.private_type)
+                ),
+                vendor.payload.len(),
+                vendor.payload.to_vec(),
+            ));
             match clients::decode(vendor.private_type, vendor.payload) {
                 Some(clients::Event::Associated { mac, rssi, band, trailing }) => {
                     if let Some(reply) = clients::association_reply(vendor.payload) {
@@ -1032,6 +1066,10 @@ impl Engine {
                         ));
                     }
                     self.shared.lock().client_associated(&mac, &ap_mac, rssi, band, &trailing);
+                    if let Some(band) = band {
+                        let ssid = self.ssid_for(&ap_mac, band);
+                        self.shared.lock().client_ssid(&mac, ssid.as_deref());
+                    }
                     lines.push(format!("{mac} associated at {rssi} dBm"));
                 }
                 Some(clients::Event::Disassociated { mac }) => {
@@ -1042,18 +1080,30 @@ impl Engine {
                     self.shared.lock().client_address(&mac, &ipv4, &ap_mac);
                 }
                 Some(clients::Event::Statistics(records)) => {
-                    let batch: Vec<(String, u8, i32, String)> = records
+                    let batch: Vec<(String, u8, i32, u32, String)> = records
                         .iter()
                         .map(|record| {
                             (
                                 record.mac.clone(),
                                 record.band,
                                 record.rssi,
+                                record.rate_kbps,
                                 record.record.clone(),
                             )
                         })
                         .collect();
-                    self.shared.lock().client_statistics(&batch, &ap_mac);
+                    let bands: Vec<(String, u8)> = records
+                        .iter()
+                        .map(|record| (record.mac.clone(), record.band))
+                        .collect();
+                    {
+                        let mut live = self.shared.lock();
+                        live.client_statistics(&batch, &ap_mac);
+                    }
+                    for (mac, band) in bands {
+                        let ssid = self.ssid_for(&ap_mac, band);
+                        self.shared.lock().client_ssid(&mac, ssid.as_deref());
+                    }
                 }
                 Some(clients::Event::Services(services)) => {
                     let names: Vec<String> = services
@@ -1116,13 +1166,44 @@ impl Engine {
                 before_result = true;
             }
         }
-        if !lines.is_empty() {
+        {
             let mut live = self.shared.lock();
+            for (label, size, payload) in taps {
+                live.tap(label, size, &payload, &ap_mac);
+            }
             for line in lines {
                 live.note("info", format!("{ap_mac}: {line}"));
             }
         }
         (replies, before_result)
+    }
+
+    /// Which SSID an AP serves on one band, when that is unambiguous. The AP
+    /// reports a client's band and RSSI but not the service it joined, so this
+    /// is worked out from the plan: one service on the radio means one answer.
+    fn ssid_for(&self, ap_mac: &str, band: u8) -> Option<String> {
+        let plan = self.config.plan(ap_mac);
+        let radio = plan
+            .radios
+            .iter()
+            .find(|radio| radio.enabled && ((band == 2) == (radio.band == "5g")))?;
+        let mut names: Vec<String> = plan
+            .bindings()
+            .into_iter()
+            .filter(|(id, _, _)| *id == radio.id)
+            .filter_map(|(_, wlan, _)| {
+                self.config
+                    .service(u32::from(wlan))
+                    .map(|service| service.ssid.clone())
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+        if names.len() == 1 {
+            names.pop()
+        } else {
+            None
+        }
     }
 
     fn join_response(&self, sequence: u8) -> Vec<u8> {
@@ -1282,6 +1363,13 @@ impl Engine {
                 capwap::VENDOR_HEADER,
                 true,
             ),
+            Next::Step(Step::Statistics) => capwap::encode_control(
+                capwap::MSG_CONFIG_UPDATE_REQUEST,
+                sequence,
+                &telemetry::statistics_control(&self.config.statistics),
+                capwap::VENDOR_HEADER,
+                true,
+            ),
             Next::Step(Step::Checksum) => {
                 let value = match push::decode_hex(&self.config.push.checksum) {
                     Ok(value) if value.len() == 16 => value,
@@ -1380,8 +1468,91 @@ impl Engine {
         });
     }
 
+    /// Move one client off an access point that carries more than the threshold.
+    ///
+    /// A controller cannot steer a station: it can only let go of it (private
+    /// 90) and hope it picks a quieter AP. So this is deliberately conservative
+    /// — only when balancing is switched on, only the weakest client of the
+    /// busiest AP, only below the configured RSSI, only if another AP is less
+    /// loaded, and never the same client twice inside the blacklist window.
+    fn balance(&mut self, socket: &UdpSocket) {
+        if !self.config.balance.enabled {
+            self.balance.moved.clear();
+            self.balance.last = None;
+            return;
+        }
+        if self
+            .balance
+            .last
+            .is_some_and(|last| last.elapsed() < Duration::from_secs(10))
+        {
+            return;
+        }
+        self.balance.last = Some(Instant::now());
+        let window = Duration::from_secs(u64::from(self.config.roam.blacklist_minutes.max(1)) * 60);
+        self.balance.moved.retain(|_, at| at.elapsed() < window);
+        let cooled: std::collections::HashSet<String> =
+            self.balance.moved.keys().cloned().collect();
+
+        let threshold = self.config.balance.user_threshold.max(1);
+        let floor = i32::from(self.config.balance.rssi_threshold_dbm);
+        let Some((mac, ap_mac, band, load)) = self.pick_move(threshold, floor, &cooled) else {
+            return;
+        };
+        self.balance.moved.insert(mac.clone(), Instant::now());
+        self.shared.lock().note(
+            "info",
+            format!(
+                "负载均衡：{ap_mac} 有 {load} 台终端（门限 {threshold}），让 {mac} 重新关联到更空闲的 AP"
+            ),
+        );
+        self.kick(socket, &mac, &ap_mac, band);
+    }
+
+    /// Which client, if any, to ask to move. Split out from `balance` so the
+    /// decision is testable without a socket.
+    fn pick_move(
+        &self,
+        threshold: u32,
+        floor: i32,
+        cooled: &std::collections::HashSet<String>,
+    ) -> Option<(String, String, u8, u32)> {
+        let live = self.shared.lock();
+        let running: Vec<(&str, u32)> = live
+            .aps
+            .values()
+            .filter(|ap| ap.state == "running")
+            .map(|ap| (ap.mac.as_str(), ap.clients))
+            .collect();
+        let (ap_mac, load) = running
+            .iter()
+            .filter(|(_, count)| *count > threshold)
+            .max_by_key(|(_, count)| *count)
+            .map(|(mac, count)| (mac.to_string(), *count))?;
+        if !running
+            .iter()
+            .any(|(mac, count)| *mac != ap_mac && *count < load)
+        {
+            return None;
+        }
+        let (mac, band) = live
+            .clients
+            .values()
+            .filter(|client| {
+                // Only a client with a decent signal is worth moving: a weak
+                // one would re-associate to the same AP. Among those, take the
+                // weakest, which is the one most likely to benefit.
+                client.ap_mac == ap_mac && client.rssi >= floor && !cooled.contains(&client.mac)
+            })
+            .min_by_key(|client| client.rssi)
+            .map(|client| (client.mac.clone(), client.band.clone()))?;
+        let band = if band == "5G" { 2 } else { 1 };
+        Some((mac, ap_mac, band, load))
+    }
+
     fn maintain(&mut self, socket: &UdpSocket) {
         self.expire();
+        self.balance(socket);
         let active: Vec<_> = self
             .peers
             .iter()
@@ -1528,6 +1699,7 @@ mod delivery_tests {
             peers: HashMap::new(),
             identity: None,
             templates: Default::default(),
+            balance: Default::default(),
         };
         let mut peer = Peer::new();
         peer.steps = engine.config.plan("").service_steps();
@@ -1537,12 +1709,11 @@ mod delivery_tests {
         ));
         peer.radios = engine.config.plan("").radio_blocks().into();
         peer.start_push();
-        assert_eq!(peer.total, 7, "two removals, two radio blocks, roam, LED and a checksum");
+        assert_eq!(peer.total, 8, "two removals, two radio blocks, statistics, roam, LED and a checksum");
     }
 
     #[test]
-    fn a_close_notify_is_a_plaintext_alert_before_the_handshake() {
-        let alert = dtls::unknown_session_alert();
+    fn a_close_notify_is_a_plaintext_alert_before_the_handshake() {        let alert = dtls::unknown_session_alert();
         assert_eq!(alert[0], 21, "content type: alert");
         assert_eq!(&alert[1..3], &[0xFE, 0xFF], "DTLS 1.0");
         assert_eq!(&alert[3..5], &[0, 0], "epoch 0, so the AP can read it");
@@ -1565,6 +1736,7 @@ mod delivery_tests {
             peers: HashMap::new(),
             identity: None,
             templates: Default::default(),
+            balance: Default::default(),
         };
         let plan = engine.config.plan("");
         let steps = plan.service_steps();
@@ -1645,6 +1817,83 @@ mod delivery_tests {
             }
         }
     }
+
+    /// Two APs, one loaded and one idle, with three clients on the loaded one.
+    fn engine_with_load() -> Engine {
+        let engine = Engine {
+            config: Config::default(),
+            shared: Shared::default(),
+            peers: HashMap::new(),
+            identity: None,
+            templates: Default::default(),
+            balance: Default::default(),
+        };
+        {
+            let mut live = engine.shared.lock();
+            for mac in ["74:39:89:ff:b8:ca", "74:39:89:ff:c1:ac"] {
+                live.ap(mac).state = "running".to_string();
+            }
+            live.client_associated("aa:00:00:00:00:01", "74:39:89:ff:b8:ca", -60, Some(1), &[]);
+            live.client_associated("aa:00:00:00:00:02", "74:39:89:ff:b8:ca", -80, Some(1), &[]);
+            live.client_associated("aa:00:00:00:00:03", "74:39:89:ff:b8:ca", -55, Some(1), &[]);
+            live.client_associated("bb:00:00:00:00:01", "74:39:89:ff:c1:ac", -50, Some(1), &[]);
+        }
+        engine
+    }
+
+    #[test]
+    fn balancing_moves_the_weakest_client_of_the_busiest_access_point() {
+        let engine = engine_with_load();
+        let cooled = std::collections::HashSet::new();
+        let choice = engine.pick_move(2, -70, &cooled).expect("a move");
+        // The -80 client is below the signal floor (moving it would not help),
+        // so the weakest eligible one is the -60.
+        assert_eq!(choice.0, "aa:00:00:00:00:01");
+        assert_eq!(choice.1, "74:39:89:ff:b8:ca");
+        assert_eq!(choice.2, 1, "band code for 2.4 GHz");
+        assert_eq!(choice.3, 3, "its load");
+    }
+
+    #[test]
+    fn balancing_leaves_a_client_alone_inside_the_blacklist_and_below_the_floor() {
+        let engine = engine_with_load();
+        let mut cooled = std::collections::HashSet::new();
+        cooled.insert("aa:00:00:00:00:01".to_string());
+        let choice = engine.pick_move(2, -70, &cooled).expect("the next one");
+        assert_eq!(choice.0, "aa:00:00:00:00:03", "-55 is the only eligible one left");
+        // A stricter floor admits nobody: everything on the loaded AP is weaker.
+        assert!(engine.pick_move(2, -50, &cooled).is_none());
+    }
+
+    #[test]
+    fn balancing_does_nothing_when_every_access_point_is_equal() {
+        let engine = engine_with_load();
+        // Both APs under the threshold: no move. And when the busiest one has no
+        // quieter neighbour, the move is refused too.
+        assert!(engine.pick_move(10, -95, &std::collections::HashSet::new()).is_none());
+        let engine = Engine {
+            config: Config::default(),
+            shared: Shared::default(),
+            peers: HashMap::new(),
+            identity: None,
+            templates: Default::default(),
+            balance: Default::default(),
+        };
+        {
+            let mut live = engine.shared.lock();
+            live.ap("74:39:89:ff:b8:ca").state = "running".to_string();
+            for index in 1..=4 {
+                live.client_associated(
+                    &format!("aa:00:00:00:00:0{index}"),
+                    "74:39:89:ff:b8:ca",
+                    -60,
+                    Some(1),
+                    &[],
+                );
+            }
+        }
+        assert!(engine.pick_move(2, -70, &std::collections::HashSet::new()).is_none());
+    }
 }
 
 #[test]
@@ -1655,6 +1904,7 @@ fn idle_peer_expires_without_events() {
         peers: HashMap::new(),
         identity: None,
         templates: Default::default(),
+        balance: Default::default(),
     };
     let addr = "127.0.0.1:5246".parse().unwrap();
     let mut peer = Peer::new();
