@@ -331,6 +331,27 @@ impl Session {
         vec![self.record(CONTENT_APPLICATION, payload)]
     }
 
+    /// A `close_notify`, so the AP tears the session down now instead of
+    /// retransmitting into it until its own timer runs out. Encrypted once the
+    /// handshake is done, plaintext before it.
+    pub fn close_notify(&mut self) -> Option<Vec<u8>> {
+        if self.state == State::Established || self.write_cipher.is_some() {
+            return Some(self.record(CONTENT_ALERT, &[1, 0]));
+        }
+        None
+    }
+}
+
+/// A plaintext `close_notify` for a peer whose session this process no longer
+/// has: the AP is still sending inside a session nobody holds, and left alone
+/// it keeps doing that until its own retransmission timer expires — which is
+/// what made a restart cost minutes of downtime.
+pub fn unknown_session_alert() -> Vec<u8> {
+    // Warning level, close_notify: "this session is over, start again".
+    encode_record(CONTENT_ALERT, 0, 0, &[1, 0], &[0xFE, 0xFF])
+}
+
+impl Session {
     fn fail(&mut self, reason: &str) {
         self.state = State::Failed;
         self.error = Some(reason.to_string());

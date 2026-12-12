@@ -13,6 +13,9 @@ mod push;
 mod radio;
 mod wlan;
 
+/// The on-air code of a security mode, and whether the AP accepts it at all.
+pub use wlan::{accepts as security_accepted, signature as service_signature};
+
 use crate::config::Config;
 use crate::state::Shared;
 use crypto::Identity;
@@ -200,6 +203,7 @@ fn run_once(
     };
     *version.lock().unwrap() = Some(engine.config.version);
     let outcome = engine.pump(&socket, commands, version);
+    engine.farewell(&socket);
     *latest = engine.config;
     outcome
 }
@@ -232,6 +236,10 @@ struct Pending {
     expected: u32,
     sent: Instant,
     retries: u8,
+    /// A removal for a `wlan id` the AP does not hold is answered with a
+    /// non-zero result, and that is not a failure: the sweep only exists to
+    /// clear what another controller left behind.
+    tolerate_rejection: bool,
 }
 
 struct Peer {
@@ -266,6 +274,61 @@ enum Step {
     Extension { radio: u8, wlan: u8 },
     Remove { radio: u8, wlan: u8 },
     Checksum,
+}
+
+/// Put a removal in front of every add whose content the AP has not seen yet.
+///
+/// `previous` is what this AP was last confirmed to hold, `current` is what the
+/// plan is about to give it. A binding that is new, or whose signature is
+/// unchanged, needs nothing: only a *changed* signature is skipped by the AP.
+///
+/// The first push to an AP also clears every `wlan id` on every radio, because
+/// an AP that came from another controller still holds the ids it was given
+/// there, and an add for one of those is acknowledged without producing a BSS.
+/// A removal for an id the AP does not hold is answered with result 0, so the
+/// sweep costs nothing.
+fn insert_rekeys(
+    previous: &std::collections::BTreeMap<(u8, u8), u64>,
+    current: &[(u8, u8, u64)],
+    services: &[crate::config::Service],
+    radios: &[crate::config::Radio],
+    steps: VecDeque<Step>,
+) -> VecDeque<Step> {
+    let mut out = VecDeque::with_capacity(steps.len());
+    let mut queued: std::collections::HashSet<(u8, u8)> = std::collections::HashSet::new();
+    if previous.is_empty() {
+        for radio in radios.iter().filter(|radio| radio.enabled) {
+            for wlan in 0..=crate::config::MAX_WLAN_ID {
+                if queued.insert((radio.id, wlan)) {
+                    out.push_back(Step::Remove {
+                        radio: radio.id,
+                        wlan,
+                    });
+                }
+            }
+        }
+    }
+    for step in steps {
+        if let Step::Add { radio, service } = step {
+            if let Some(entry) = services.get(service) {
+                let key = (radio, entry.id as u8);
+                let changed = current
+                    .iter()
+                    .find(|(r, w, _)| (*r, *w) == key)
+                    .map(|(_, _, signature)| *signature)
+                    .zip(previous.get(&key))
+                    .is_some_and(|(fresh, old)| fresh != *old);
+                if changed && queued.insert(key) {
+                    out.push_back(Step::Remove {
+                        radio: key.0,
+                        wlan: key.1,
+                    });
+                }
+            }
+        }
+        out.push_back(step);
+    }
+    out
 }
 
 impl Peer {
@@ -304,8 +367,9 @@ impl Peer {
         if kind != p.expected || seq != p.message[12] || result.is_none() {
             return false;
         }
+        let tolerable = p.tolerate_rejection;
         self.pending = None;
-        self.failed = result != Some(0);
+        self.failed = result != Some(0) && !tolerable;
         true
     }
 
@@ -324,6 +388,27 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// An AP that already holds a service under some `wlan id` answers an add
+    /// for that id with success and keeps the old SSID and key, so edits that
+    /// only change a service never reach the air. Compare the plan with what
+    /// this AP was last given and drop the stale binding first.
+    fn with_rekey(&self, mac: &str, plan: &crate::profiles::Plan<'_>, steps: VecDeque<Step>) -> VecDeque<Step> {
+        let previous = {
+            let live = self.shared.lock();
+            live.aps
+                .get(mac)
+                .map(|ap| ap.pushed.clone())
+                .unwrap_or_default()
+        };
+        insert_rekeys(
+            &previous,
+            &plan.bindings(),
+            &self.config.services,
+            &plan.radios,
+            steps,
+        )
+    }
+
     fn pump(
         &mut self,
         socket: &UdpSocket,
@@ -380,10 +465,11 @@ impl Engine {
             .collect();
         let running = addresses.len();
         for address in addresses {
-            let plan = self.config.plan(&self.peers[&address].mac);
+            let mac = self.peers[&address].mac.clone();
+            let plan = self.config.plan(&mac);
             let blocks = plan.system_blocks();
             let radios = plan.radio_blocks();
-            let steps = plan.service_steps();
+            let steps = self.with_rekey(&mac, &plan, plan.service_steps());
             if let Some(peer) = self.peers.get_mut(&address) {
                 peer.queue = blocks.into();
                 peer.radios = radios.into();
@@ -630,7 +716,9 @@ impl Engine {
         }
         if let Some((state, reason)) = failure {
             // A failed session is thrown away so the AP's next attempt starts
-            // from a clean ClientHello instead of a dead transcript.
+            // from a clean ClientHello instead of a dead transcript. Tell the
+            // AP, too: otherwise it waits out its own retransmission timer and
+            // the bench APs took two to four minutes to come back.
             let Some(peer) = self.peers.get_mut(&peer_address) else {
                 return;
             };
@@ -646,6 +734,7 @@ impl Engine {
                 live.counters.errors += 1;
                 live.note("warn", format!("{peer_address}: DTLS {state}: {reason}"));
             }
+            let _ = socket.send_to(&dtls::unknown_session_alert(), peer_address);
         }
         if payloads.is_empty() {
             return;
@@ -722,6 +811,10 @@ impl Engine {
                     self.join_response(sequence)
                 }
                 capwap::MSG_CONFIG_STATUS_REQUEST => {
+                    // The AP's own service and radio list travels here, inside
+                    // the status request, not only in a WTP event: without
+                    // reading it the console showed no BSS at all.
+                    let _ = self.client_events(peer_address, &message);
                     self.touch_peer(peer_address, |peer| peer.state = "configuring");
                     self.status_response(sequence)
                 }
@@ -736,9 +829,14 @@ impl Engine {
                 }
                 capwap::MSG_CHANGE_STATE_REQUEST => {
                     let plan = self.config.plan(&self.peers[&peer_address].mac);
+                    let ap_mac = self.peers[&peer_address].mac.clone();
                     let blocks = plan.system_blocks();
                     let radios = plan.radio_blocks();
-                    let steps = plan.service_steps();
+                    let steps = self.with_rekey(&ap_mac, &plan, plan.service_steps());
+                    let rekey = steps
+                        .iter()
+                        .filter(|step| matches!(step, Step::Remove { .. }))
+                        .count();
                     let radio_count = radios.len();
                     let services = steps
                         .iter()
@@ -761,7 +859,7 @@ impl Engine {
                         live.note(
                             "info",
                             format!(
-                                "{peer_address}: reached Run, pushing the system burst, {radio_count} radio block(s) and {services} service add(s)"
+                                "{peer_address}: reached Run, pushing the system burst, {radio_count} radio block(s), {services} service add(s) and {rekey} removal(s)"
                             ),
                         );
                         if let Some(entry) = live.aps.get_mut(&mac) {
@@ -1041,6 +1139,7 @@ impl Engine {
             .get_mut(&peer_address)
             .map(|peer| peer.next_sequence())
             .unwrap_or(0);
+        let tolerate_rejection = matches!(&next, Next::Step(Step::Remove { .. }));
         let message = match next {
             Next::System(block) | Next::Radio(block) => capwap::encode_control(
                 capwap::MSG_CONFIG_UPDATE_REQUEST,
@@ -1048,8 +1147,7 @@ impl Engine {
                 &block,
                 capwap::VENDOR_HEADER,
                 true,
-            ),
-            Next::Step(Step::Add { radio, service }) => {
+            ),            Next::Step(Step::Add { radio, service }) => {
                 let Some(entry) = self.config.services.get(service) else {
                     return;
                 };
@@ -1119,13 +1217,28 @@ impl Engine {
             expected,
             sent: Instant::now(),
             retries: 0,
+            tolerate_rejection,
         });
         self.shared.lock().counters.configuration_updates += 1;
         self.progress(peer_address, "pushing");
     }
 
+    /// Tell every AP this session is over, so they start a fresh handshake
+    /// straight away instead of retransmitting into a session that is about to
+    /// disappear with this process.
+    fn farewell(&mut self, socket: &UdpSocket) {
+        for (address, peer) in self.peers.iter_mut() {
+            if let Some(session) = peer.session.as_mut() {
+                if let Some(alert) = session.close_notify() {
+                    let _ = socket.send_to(&alert, *address);
+                }
+            }
+        }
+    }
+
     fn progress(&self, addr: SocketAddr, state: &str) {
         let peer = &self.peers[&addr];
+        let plan = self.config.plan(&peer.mac);
         let mut live = self.shared.lock();
         if let Some(ap) = live.aps.get_mut(&peer.mac) {
             ap.target_version = Some(self.config.version);
@@ -1136,6 +1249,25 @@ impl Engine {
             ap.push_state = state.to_owned();
             if state == "confirmed" {
                 ap.confirmed_version = Some(self.config.version);
+                // Remember the content this AP now holds, which is what the
+                // next push compares against to spot a service that changed.
+                let bindings = plan.bindings();
+                ap.pushed = bindings
+                    .iter()
+                    .map(|(radio, wlan, signature)| ((*radio, *wlan), *signature))
+                    .collect();
+                // After a completed push the AP serves exactly this set, and
+                // its own list only arrives with the next status request, so
+                // show the plan until then.
+                for radio in ap.radios.iter_mut() {
+                    radio.bssids = bindings
+                        .iter()
+                        .filter(|(id, _, _)| *id == radio.id)
+                        .filter_map(|(_, wlan, _)| {
+                            self.config.service(u32::from(*wlan)).map(|service| service.ssid.clone())
+                        })
+                        .collect();
+                }
             }
             live.touch();
         }
@@ -1250,6 +1382,7 @@ mod delivery_tests {
             expected: 8,
             sent: Instant::now(),
             retries: 0,
+            tolerate_rejection: false,
         });
         assert!(!peer.acknowledge(8, 3, None));
         assert!(!peer.acknowledge(8, 2, Some(0)));
@@ -1262,9 +1395,27 @@ mod delivery_tests {
             expected: wlan::WLAN_ACK_TYPE,
             sent: Instant::now(),
             retries: 0,
+            tolerate_rejection: false,
         });
         assert!(peer.acknowledge(wlan::WLAN_ACK_TYPE, 4, Some(5)));
         assert!(peer.failed);
+    }
+
+    #[test]
+    fn a_removal_the_ap_refuses_does_not_stop_the_push() {
+        // Sweeping the ids another controller left behind is answered with a
+        // non-zero result for every id the AP does not hold; the rest of the
+        // configuration still has to be pushed.
+        let mut peer = Peer::new();
+        peer.pending = Some(Pending {
+            message: vec![5; 16],
+            expected: wlan::WLAN_ACK_TYPE,
+            sent: Instant::now(),
+            retries: 0,
+            tolerate_rejection: true,
+        });
+        assert!(peer.acknowledge(wlan::WLAN_ACK_TYPE, 5, Some(3)));
+        assert!(!peer.failed);
     }
 
     #[test]
@@ -1300,6 +1451,112 @@ mod delivery_tests {
         peer.radios = engine.config.plan("").radio_blocks().into();
         peer.start_push();
         assert_eq!(peer.total, 5);
+    }
+
+    #[test]
+    fn a_close_notify_is_a_plaintext_alert_before_the_handshake() {
+        let alert = dtls::unknown_session_alert();
+        assert_eq!(alert[0], 21, "content type: alert");
+        assert_eq!(&alert[1..3], &[0xFE, 0xFF], "DTLS 1.0");
+        assert_eq!(&alert[3..5], &[0, 0], "epoch 0, so the AP can read it");
+        assert_eq!(&alert[11..], &[0, 2, 1, 0], "warning, close_notify");    }
+
+    #[test]
+    fn a_service_whose_content_changed_is_removed_before_it_is_added() {
+        let mut config = Config::default();
+        config.services = vec![crate::config::Service {
+            id: 1,
+            ssid: "OpenAC-Guest".to_string(),
+            security: crate::config::SecurityMode::Open,
+            band_2g: true,
+            band_5g: true,
+            ..Default::default()
+        }];
+        let engine = Engine {
+            config,
+            shared: Shared::default(),
+            peers: HashMap::new(),
+            identity: None,
+            templates: Default::default(),
+        };
+        let plan = engine.config.plan("");
+        let steps = plan.service_steps();
+        assert_eq!(
+            steps
+                .iter()
+                .position(|step| matches!(step, Step::Add { .. }))
+                .expect("an add"),
+            0,
+            "the plan itself starts with an add; the removals are inserted"
+        );
+
+        // Nothing is known about this AP yet: the first push clears every id
+        // the previous controller may have left behind, then adds.
+        let fresh = insert_rekeys(
+            &Default::default(),
+            &plan.bindings(),
+            &engine.config.services,
+            &plan.radios,
+            steps.clone(),
+        );
+        assert_eq!(fresh.iter().filter(|step| matches!(step, Step::Remove { .. })).count(), 8);
+        assert!(matches!(fresh[0], Step::Remove { radio: 1, wlan: 0 }));
+        let first_add = fresh
+            .iter()
+            .position(|step| matches!(step, Step::Add { .. }))
+            .expect("an add");
+        assert!(fresh
+            .iter()
+            .take(first_add)
+            .all(|step| matches!(step, Step::Remove { .. })));
+
+        // Same content: no removal beyond the sweep that only runs on the first
+        // push of a session.
+        let pushed = plan
+            .bindings()
+            .into_iter()
+            .map(|(radio, wlan, signature)| ((radio, wlan), signature))
+            .collect();
+        let same = insert_rekeys(
+            &pushed,
+            &plan.bindings(),
+            &engine.config.services,
+            &plan.radios,
+            steps.clone(),
+        );
+        assert_eq!(same.iter().filter(|step| matches!(step, Step::Remove { .. })).count(), 0);
+
+        // The SSID changed under the same id: the old BSS has to go first.
+        let mut renamed = engine.config.clone();
+        renamed.services[0].ssid = "OpenAC-Inner".to_string();
+        let plan = renamed.plan("");
+        let rekeyed = insert_rekeys(
+            &pushed,
+            &plan.bindings(),
+            &renamed.services,
+            &plan.radios,
+            plan.service_steps(),
+        );
+        let removed = rekeyed
+            .iter()
+            .filter(|step| matches!(step, Step::Remove { .. }))
+            .count();
+        assert_eq!(removed, 2, "one removal per radio, not per add");
+        let first = rekeyed.iter().position(|step| matches!(step, Step::Remove { .. })).unwrap();
+        let add = rekeyed.iter().position(|step| matches!(step, Step::Add { .. })).unwrap();
+        assert!(first < add, "the removal has to precede the add");
+        assert!(matches!(rekeyed[first], Step::Remove { radio: 1, wlan: 1 }));
+        for (index, step) in rekeyed.iter().enumerate() {
+            if let Step::Add { radio, .. } = step {
+                assert!(
+                    rekeyed
+                        .iter()
+                        .take(index)
+                        .any(|step| matches!(step, Step::Remove { radio: r, wlan: 1 } if r == radio)),
+                    "the removal for radio {radio} has to precede its add"
+                );
+            }
+        }
     }
 }
 

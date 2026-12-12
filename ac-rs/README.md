@@ -60,13 +60,21 @@ AP 从相同 UDP 地址重新发起 DTLS 时，控制器保留旧连接，至新
 | Console: live APs, live log, counters, SSE push | working |
 | Console: radio, rates, roaming, defences, free-auth | editable and stored; radio settings are pushed, the rest are not built yet |
 
-Two things learned on the air while doing this. A service whose `wlan_id` the AP
-already holds from a previous controller can be acknowledged with result 0 and
-still not re-key: adding the same service under a fresh id brought it up, so a
-takeover should remove the ids it does not want rather than overwrite them. And
-the order matters exactly as the notes say: element 1024 alone is acknowledged
-and leaves no BSS; the bandwidth control must follow, and a secured service also
-needs its key extension.
+Four things learned on the air while doing this. A service whose `wlan id` the AP
+already holds is acknowledged with result 0 and **not** re-keyed, so the engine
+compares the content it last pushed with the plan and removes a binding before
+re-adding it when the SSID, key or VLAN changed. The first push of a session also
+sweeps `wlan id` 0–3 on every radio, because an AP that came from another
+controller still holds the ids it was given there — an add for one of those is
+acknowledged and never appears, which is what kept the bench 5G radio dark for
+half an hour. That sweep is answered with a non-zero result for every id the AP
+does not hold, so a refused removal is tolerated and the push continues. The
+order matters exactly as the notes say: element 1024 alone is acknowledged and
+leaves no BSS; the bandwidth control must follow, and a secured service also
+needs its key extension. Only `encryption` 0, 1 and 4 are accepted, so the modes
+the AP ignores are refused at validation instead of failing silently. Finally the
+AP's own service list arrives inside the Configuration Status Request, not only
+in a WTP event, which is why the console used to show no BSS at all.
 
 ## Build
 
@@ -75,7 +83,7 @@ Debian 13 / Proxmox, no toolchain needed beyond the distribution's:
 ```bash
 apt-get install -y --no-install-recommends rustc cargo pkg-config libssl-dev
 cargo build --release          # target/release/openac
-cargo test --release           # 49 unit tests: framing, PRF, records, templates, radio and client decoders
+cargo test --release           # 58 unit tests: framing, PRF, records, templates, radio and client decoders
 ```
 
 `openssl` (the system library) is used for RSA and AES only; the DTLS state
@@ -113,9 +121,15 @@ password before putting this anywhere but a lab.
 `deploy/restore.sh` puts the vendor AC back:
 
 ```bash
-bash deploy/takeover.sh        # cut enp3s0, wait out the APs' session, stand in on brac0
+bash deploy/takeover.sh        # build, install, cut enp3s0, wait out the APs' session, stand in on brac0
 bash deploy/restore.sh         # stop OpenAC, drop brac0, give the vendor AC its port back
 ```
+
+`deploy/build.sh` is what takeover calls first, and it is worth calling on its
+own after every change: it builds, stops the unit, `install`s the new binary to
+`/usr/local/bin/openac` and starts the unit again. Building without installing
+leaves the previous binary in place, so a restart silently keeps running the old
+code.
 
 The APs need 60-180 seconds after the cut before they re-discover, and the same
 again after OpenAC restarts — they hold their DTLS session until it times out.
@@ -159,7 +173,9 @@ Every call needs `Authorization: Basic base64(user:password)`.
    already decoded in this repository.
 2. Roaming (87), band navigation and rate sets; the bandwidth selector is
    pushed as `auto` and the rate windows are replayed from the capture.
-3. Verify removal of retired WLAN bindings across AP reboots on hardware.
-4. The per-client SSID. The AP reports a client's MAC, band and RSSI but not
+3. The per-client SSID. The AP reports a client's MAC, band and RSSI but not
    which BSS it joined, so the console shows a dash until someone works out the
    field (private 2's six trailing bytes are the only candidate).
+4. What an AP does with a removal for an id it does not hold: the console sends
+   the whole managed set on every push, so a stale id from another controller is
+   only cleaned when the configuration once contained it.

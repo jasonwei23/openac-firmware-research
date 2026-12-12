@@ -174,18 +174,26 @@ fn decode_statistics(payload: &[u8]) -> Option<Vec<Statistic>> {
 }
 
 fn decode_wlan_list(payload: &[u8]) -> Option<Vec<(u8, String)>> {
+    // `!II` then one `(id, 32-byte SSID)` record per service. Which of the two
+    // counters is the count is not fixed in the captures, so take the one that
+    // divides the body exactly; an empty list clears what the AP reported.
     if payload.len() < 8 {
         return None;
     }
-    let count = u32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]) as usize;
     let body = &payload[8..];
-    if count == 0 || body.len() < count * 33 {
+    let at_four = u32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]) as usize;
+    let at_zero = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
+    let count = if body.len() == at_four * 33 {
+        at_four
+    } else if body.len() == at_zero * 33 {
+        at_zero
+    } else {
         return None;
-    }
+    };
     let mut out = Vec::with_capacity(count);
     for index in 0..count {
         let entry = &body[index * 33..(index + 1) * 33];
-        let ssid = entry[1..33]
+        let ssid = entry[1..]
             .split(|byte| *byte == 0)
             .next()
             .unwrap_or(&[]);
@@ -306,6 +314,37 @@ mod tests {
         let event = decode(PRIVATE_WLAN_LIST, &payload).expect("services");
         match event {
             Event::Services(entries) => assert_eq!(entries, vec![(2, "Test".to_string())]),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_first_counter_may_be_the_service_count() {
+        // RoomWifi on the 5 GHz radio and IOTWifi on 2.4 GHz, as the vendor AC
+        // leaves them: the capture does not pin down which counter is which.
+        let mut payload = 2u32.to_be_bytes().to_vec();
+        payload.extend_from_slice(&0u32.to_be_bytes());
+        for (id, ssid) in [(2u8, "RoomWifi"), (1u8, "IOTWifi")] {
+            let mut entry = vec![0u8; 33];
+            entry[0] = id;
+            entry[1..1 + ssid.len()].copy_from_slice(ssid.as_bytes());
+            payload.extend_from_slice(&entry);
+        }
+        let event = decode(PRIVATE_WLAN_LIST, &payload).expect("services");
+        match event {
+            Event::Services(entries) => {
+                assert_eq!(entries, vec![(2, "RoomWifi".to_string()), (1, "IOTWifi".to_string())]);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_empty_service_list_clears_the_bss_list() {
+        let payload = [0u8; 8];
+        let event = decode(PRIVATE_WLAN_LIST, &payload).expect("services");
+        match event {
+            Event::Services(entries) => assert!(entries.is_empty()),
             other => panic!("unexpected {other:?}"),
         }
     }

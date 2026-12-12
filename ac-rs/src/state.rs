@@ -42,6 +42,11 @@ pub struct AccessPoint {
     pub push_total: usize,
     pub push_done: usize,
     pub firmware: String,
+    /// What this AP was last given, per (radio, wlan id). An AP that already
+    /// holds an id does not re-key it in place, so a changed signature has to
+    /// be turned into a removal before the next add. Runtime only.
+    #[serde(skip)]
+    pub pushed: BTreeMap<(u8, u8), u64>,
 }
 
 impl AccessPoint {
@@ -65,6 +70,7 @@ impl AccessPoint {
             push_total: 0,
             push_done: 0,
             firmware: String::new(),
+            pushed: BTreeMap::new(),
         }
     }
 }
@@ -313,8 +319,12 @@ impl Live {
         let mut changed = true;
         match entry.radios.iter_mut().find(|radio| radio.id == radio_id) {
             Some(radio) => {
+                // A radio with no BSS reports channel 0, which is a state, not
+                // a channel: keep the last real one so the card stays useful.
                 changed = radio.channel != channel || radio.power_dbm != power;
-                radio.channel = channel;
+                if channel != 0 {
+                    radio.channel = channel;
+                }
                 radio.power_dbm = power;
             }
             None => entry.radios.push(ApRadio {
@@ -508,6 +518,16 @@ mod tests {
         assert!(live.ap_radio("74:39:89:ff:b8:ca", 1, 1, 17));
         assert!(live.ap_services("74:39:89:ff:b8:ca", &[(1, "OpenAC-Guest".to_string())]));
         assert!(!live.ap_services("74:39:89:ff:b8:ca", &[(1, "OpenAC-Guest".to_string())]));
+    }
+
+    #[test]
+    fn a_radio_without_a_bss_keeps_the_channel_it_had() {
+        // A radio that serves nothing reports channel 0; the card should not
+        // lose the channel it was tuned to.
+        let mut live = live_with_two_aps();
+        live.ap_radio("74:39:89:ff:b8:ca", 2, 149, 20);
+        live.ap_radio("74:39:89:ff:b8:ca", 2, 0, 20);
+        assert_eq!(live.aps["74:39:89:ff:b8:ca"].radios[0].channel, 149);
     }
 }
 

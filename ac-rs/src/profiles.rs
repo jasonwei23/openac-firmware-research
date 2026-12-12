@@ -35,6 +35,34 @@ pub struct Device {
     pub policy: Policy,
 }
 
+impl Plan<'_> {
+    /// Every (radio, wlan id, content signature) this AP is being given. The
+    /// engine keeps the last set per AP so that a service whose settings have
+    /// changed is removed before it is added again: an AP that already holds an
+    /// id acknowledges the add and keeps the old SSID and key.
+    pub fn bindings(&self) -> Vec<(u8, u8, u64)> {
+        let mut out = Vec::new();
+        for service in self.config.services.iter().filter(|service| service.enabled) {
+            if self.services.is_some_and(|ids| !ids.contains(&service.id)) {
+                continue;
+            }
+            for radio in &self.radios {
+                let wanted =
+                    (radio.band == "5g" && service.band_5g) || (radio.band != "5g" && service.band_2g);
+                if !wanted || !radio.enabled {
+                    continue;
+                }
+                out.push((
+                    radio.id,
+                    service.id as u8,
+                    crate::wire::service_signature(service),
+                ));
+            }
+        }
+        out
+    }
+}
+
 pub struct Plan<'a> {
     pub config: &'a Config,
     pub radios: Vec<Radio>,

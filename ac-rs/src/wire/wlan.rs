@@ -37,6 +37,10 @@ const ENC_AES: u8 = 2;
 const KEY_UPDATE: u32 = 86400;
 
 /// The AC's `encryption` enum, which is what the AP checks first.
+///
+/// Only `0`, `1` and `4` are accepted by the AP firmware: probing `2`, `3` and
+/// `5` produced no `0x0033DD02` and no BSS, so a mode that lands on one of
+/// those cannot be pushed at all.
 pub fn encryption_of(mode: SecurityMode) -> u8 {
     match mode {
         SecurityMode::Open => 0,
@@ -44,6 +48,43 @@ pub fn encryption_of(mode: SecurityMode) -> u8 {
         SecurityMode::Wpa3 => 4,
         SecurityMode::Enterprise => 2,
     }
+}
+
+/// Whether the AP firmware accepts this mode at all; `encryption_of` on a mode
+/// the AP ignores is a message that is acknowledged by nobody.
+pub fn accepts(mode: SecurityMode) -> bool {
+    matches!(mode, SecurityMode::Open | SecurityMode::Wpa | SecurityMode::Wpa2 | SecurityMode::Wpa3)
+}
+
+/// FNV-1a over everything that changes the bytes a service puts on the air.
+///
+/// An AP that already holds a service under some `wlan id` acknowledges an add
+/// for the same id and keeps the old SSID and key, so the engine compares this
+/// signature with the one it last pushed and removes the binding first when
+/// they differ.
+pub fn signature(service: &Service) -> u64 {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    fn absorb(mut hash: u64, bytes: &[u8]) -> u64 {
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(PRIME);
+        }
+        hash
+    }
+    let mut hash = OFFSET;
+    hash = absorb(hash, service.ssid.as_bytes());
+    hash = absorb(hash, &[encryption_of(service.security), u8::from(service.hidden)]);
+    hash = absorb(hash, service.psk.as_bytes());
+    hash = absorb(hash, &service.radius.address.as_bytes());
+    hash = absorb(hash, &service.radius.port.to_be_bytes());
+    hash = absorb(hash, &service.radius.accounting_port.to_be_bytes());
+    hash = absorb(hash, service.radius.secret.as_bytes());
+    hash = absorb(hash, &service.vlan.unwrap_or(0).to_be_bytes());
+    hash = absorb(hash, &[u8::from(service.vlan.is_some())]);
+    hash = absorb(hash, &service.limit_up_kbps.to_be_bytes());
+    hash = absorb(hash, &service.limit_down_kbps.to_be_bytes());
+    absorb(hash, &service.client_limit.to_be_bytes())
 }
 
 /// One element 37 with the vendor's framing: field, type, private type, length.

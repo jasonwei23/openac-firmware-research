@@ -14,6 +14,9 @@ use std::path::PathBuf;
 
 pub const DEFAULT_AC_MAC: &str = "24:5a:5f:46:d4:df";
 pub const DEFAULT_ADMIN: &str = "admin";
+/// The highest `wlan id` an AP brings a BSS up for. Ids 0–3 are answered and
+/// broadcast; ids 5 and 6 were acknowledged by nobody and produced no BSS.
+pub const MAX_WLAN_ID: u8 = 3;
 
 fn default_ac_name() -> String {
     "TL-AC100".to_string()
@@ -496,8 +499,16 @@ impl Config {
                     out.push(format!("{at} 的 VLAN 需要 1 到 4094"));
                 }
             }
-            if !(1..=255).contains(&service.id) {
-                out.push(format!("{at} 的服务 ID 需要在 1 到 255 之间"));
+            if !(0..=MAX_WLAN_ID as u32).contains(&service.id) {
+                out.push(format!(
+                    "{at} 的服务 ID 需要在 0 到 {MAX_WLAN_ID} 之间：AP 每个射频只保留 {} 个 BSS，更大的 ID 没有应答",
+                    MAX_WLAN_ID + 1
+                ));
+            }
+            if !crate::wire::security_accepted(service.security) {
+                out.push(format!(
+                    "{at} 选择了企业级加密，AP 固件不接受这个模式（实测 encryption 2/3 无应答、无 BSS）"
+                ));
             }
             if ids.contains(&service.id) {
                 out.push(format!("{at} 的服务 id {} 重复", service.id));
@@ -746,6 +757,29 @@ mod tests {
         let mut config = Config::default();
         config.services[0].psk = "short".to_string();
         assert!(config.problems().iter().any(|problem| problem.contains("密钥")));
+    }
+
+    #[test]
+    fn a_wlan_id_the_ap_never_answers_is_refused() {
+        // 0–3 come up on the air; 5 and 6 were acknowledged by nobody.
+        let mut config = Config::default();
+        config.services[0].id = 5;
+        assert!(config.problems().iter().any(|problem| problem.contains("0 到 3")));
+        config.services[0].id = 3;
+        assert!(config.problems().iter().all(|problem| !problem.contains("服务 ID")));
+    }
+
+    #[test]
+    fn enterprise_is_refused_because_the_ap_ignores_it() {
+        let mut config = Config::default();
+        config.services[0].security = SecurityMode::Enterprise;
+        config.services[0].radius = Radius {
+            address: "192.168.99.1".to_string(),
+            port: 1812,
+            accounting_port: 1813,
+            secret: "radius-secret".to_string(),
+        };
+        assert!(config.problems().iter().any(|problem| problem.contains("企业级")));
     }
 
     #[test]

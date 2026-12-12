@@ -13,9 +13,11 @@ AC_PORT=${AC_PORT:-enp3s0}      # the switch port the vendor AC is plugged into
 LAN_BRIDGE=${LAN_BRIDGE:-vmbr0}
 MACVLAN=${MACVLAN:-brac0}
 GAP=${GAP:-60}                  # orphan window, seconds
-BINARY=${BINARY:-/root/ac-rs/target/release/openac}
 CONFIG=${CONFIG:-/etc/openac/config.json}
 CONSOLE=${CONSOLE:-0.0.0.0:8088}
+
+echo "== building and installing the controller"
+"$(dirname "$0")/build.sh"
 
 echo "== cutting the vendor AC on $AC_PORT"
 ip link set "$AC_PORT" down
