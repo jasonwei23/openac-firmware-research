@@ -9,6 +9,7 @@ mod capwap;
 mod crypto;
 mod dtls;
 mod push;
+mod wlan;
 
 use crate::config::Config;
 use crate::state::Shared;
@@ -201,9 +202,22 @@ struct Peer {
     /// System payloads still to send, one per incoming datagram, which is how
     /// the vendor paces them.
     queue: VecDeque<Vec<u8>>,
+    /// The service steps that follow the system burst.
+    steps: VecDeque<Step>,
     state: &'static str,
     /// The last DTLS complaint, so a retrying AP does not fill the log.
     last_error: String,
+}
+
+/// One message in the service push: the vendor sends a service, then its
+/// bandwidth control, then its key extension, radio by radio.
+#[derive(Clone, Debug)]
+enum Step {
+    Add { radio: u8, service: usize },
+    Bandwidth { radio: u8, wlan: u8, up: u32, down: u32 },
+    Extension { radio: u8, wlan: u8 },
+    Remove { radio: u8, wlan: u8 },
+    Checksum,
 }
 
 impl Peer {
@@ -213,6 +227,7 @@ impl Peer {
             mac: String::new(),
             sequence: 0,
             queue: VecDeque::new(),
+            steps: VecDeque::new(),
             state: "discovering",
             last_error: String::new(),
         }
@@ -270,8 +285,10 @@ impl Engine {
         let running = addresses.len();
         let blocks = self.system_blocks();
         for address in addresses {
+            let steps = self.service_steps();
             if let Some(peer) = self.peers.get_mut(&address) {
                 peer.queue = blocks.clone().into();
+                peer.steps = steps;
             }
         }
         let services = self.config.services.len();
@@ -283,12 +300,53 @@ impl Engine {
                 self.config.version, running
             ),
         );
-        if services > 0 {
+        if services > 0 && running == 0 {
             live.note(
-                "warn",
-                format!("{services} wireless service(s) configured, but service push is not implemented yet"),
+                "info",
+                format!("{services} service(s) are queued for the next AP that reaches Run"),
             );
         }
+    }
+
+    /// The service push, in the vendor's order: for each service and radio an
+    /// ADD_WLAN, its bandwidth control and (for a secured service) its key
+    /// extension; then the removals; then a checksum.
+    fn service_steps(&self) -> VecDeque<Step> {
+        let mut steps = VecDeque::new();
+        for (index, service) in self.config.services.iter().enumerate() {
+            if !service.enabled {
+                continue;
+            }
+            for radio in &self.config.radios {
+                let wanted = (radio.band == "5g" && service.band_5g)
+                    || (radio.band != "5g" && service.band_2g);
+                if !wanted || !radio.enabled {
+                    continue;
+                }
+                steps.push_back(Step::Add { radio: radio.id, service: index });
+                steps.push_back(Step::Bandwidth {
+                    radio: radio.id,
+                    wlan: service.id as u8,
+                    up: service.limit_up_kbps,
+                    down: service.limit_down_kbps,
+                });
+                if service.security != crate::config::SecurityMode::Open {
+                    steps.push_back(Step::Extension { radio: radio.id, wlan: service.id as u8 });
+                }
+            }
+            if !self.config.push.checksum.is_empty() {
+                steps.push_back(Step::Checksum);
+            }
+        }
+        for service in self.config.services.iter().filter(|service| !service.enabled) {
+            for radio in &self.config.radios {
+                steps.push_back(Step::Remove { radio: radio.id, wlan: service.id as u8 });
+            }
+        }
+        if !self.config.push.checksum.is_empty() {
+            steps.push_back(Step::Checksum);
+        }
+        steps
     }
 
     /// The address elements the vendor puts first, then the recorded burst.
@@ -441,6 +499,24 @@ impl Engine {
         };
         for message in messages {
             let sequence = message.sequence;
+            if message.msg_type == wlan::WLAN_ACK_TYPE {
+                // The AP's answer to a service: result code plus the id it acted on.
+                let result = message.result_code().unwrap_or(0);
+                let service = message
+                    .element(wlan::EL_ADD_WLAN)
+                    .or_else(|| message.element(wlan::EL_REMOVE_WLAN))
+                    .and_then(|value| value.get(1).copied());
+                let mut live = self.shared.lock();
+                live.note(
+                    if result == 0 { "info" } else { "warn" },
+                    format!(
+                        "{peer_address}: service{} {result} ({})",
+                        service.map(|id| format!(" wlan {id}")).unwrap_or_default(),
+                        if result == 0 { "accepted" } else { "refused" }
+                    ),
+                );
+                continue;
+            }
             let reply = match message.msg_type {
                 capwap::MSG_JOIN_REQUEST => {
                     let mac = join_request_mac(&message).unwrap_or_default();
@@ -463,9 +539,15 @@ impl Engine {
                 }
                 capwap::MSG_CHANGE_STATE_REQUEST => {
                     let blocks = self.system_blocks();
+                    let steps = self.service_steps();
+                    let services = steps
+                        .iter()
+                        .filter(|step| matches!(step, Step::Add { .. }))
+                        .count();
                     self.touch_peer(peer_address, |peer| {
                         peer.state = "run";
                         peer.queue = blocks.into();
+                        peer.steps = steps;
                     });
                     {
                         let mac = self
@@ -476,7 +558,9 @@ impl Engine {
                         let mut live = self.shared.lock();
                         live.note(
                             "info",
-                            format!("{peer_address}: reached Run, pushing the system burst"),
+                            format!(
+                                "{peer_address}: reached Run, pushing the system burst and {services} service add(s)"
+                            ),
                         );
                         if let Some(entry) = live.aps.get_mut(&mac) {
                             entry.state = "running".to_string();
@@ -596,36 +680,117 @@ impl Engine {
     }
 
     fn send_one_pending(&mut self, socket: &UdpSocket, peer_address: SocketAddr) {
-        let block = {
+        enum Next {
+            System(Vec<u8>),
+            Step(Step),
+            Done,
+        }
+        let next = {
             let Some(peer) = self.peers.get_mut(&peer_address) else {
                 return;
             };
             if peer.state != "run" {
                 return;
             }
-            peer.queue.pop_front()
+            match peer.queue.pop_front() {
+                Some(block) => Next::System(block),
+                None => match peer.steps.pop_front() {
+                    Some(step) => Next::Step(step),
+                    None => Next::Done,
+                },
+            }
         };
-        let Some(block) = block else {
-            return;
+        let sequence = self
+            .peers
+            .get_mut(&peer_address)
+            .map(|peer| peer.next_sequence())
+            .unwrap_or(0);
+        let message = match next {
+            Next::System(block) => capwap::encode_control(
+                capwap::MSG_CONFIG_UPDATE_REQUEST,
+                sequence,
+                &block,
+                capwap::VENDOR_HEADER,
+                true,
+            ),
+            Next::Step(Step::Add { radio, service }) => {
+                let Some(entry) = self.config.services.get(service) else {
+                    return;
+                };
+                match wlan::add_wlan_elements(entry, radio) {
+                    Ok(elements) => wlan::wlan_message(sequence, &elements),
+                    Err(reason) => {
+                        self.shared
+                            .lock()
+                            .note("error", format!("service {}: {reason}", entry.ssid));
+                        return;
+                    }
+                }
+            }
+            Next::Step(Step::Bandwidth { radio, wlan, up, down }) => {
+                let payload = wlan::bandwidth(radio, wlan, up, down);
+                let element =
+                    wlan::vendor_element(wlan::PRIVATE_BANDWIDTH, &payload, wlan::VENDOR_FIELD, wlan::PRIVATE_BANDWIDTH);
+                capwap::encode_control(
+                    capwap::MSG_CONFIG_UPDATE_REQUEST,
+                    sequence,
+                    &element,
+                    capwap::VENDOR_HEADER,
+                    true,
+                )
+            }
+            Next::Step(Step::Extension { radio, wlan }) => {
+                let payload = wlan::extension(radio, wlan);
+                let element = wlan::vendor_element(wlan::PRIVATE_EXTENSION, &payload, 0, 0);
+                capwap::encode_control(
+                    capwap::MSG_CONFIG_UPDATE_REQUEST,
+                    sequence,
+                    &element,
+                    capwap::VENDOR_HEADER,
+                    true,
+                )
+            }
+            Next::Step(Step::Remove { radio, wlan }) => {
+                wlan::wlan_message(sequence, &wlan::remove_wlan(radio, wlan))
+            }
+            Next::Step(Step::Checksum) => {
+                let value = match push::decode_hex(&self.config.push.checksum) {
+                    Ok(value) if value.len() == 16 => value,
+                    _ => return,
+                };
+                let element = wlan::vendor_element(wlan::PRIVATE_CHECKSUM, &value, 0, 0);
+                capwap::encode_control(
+                    capwap::MSG_CONFIG_UPDATE_REQUEST,
+                    sequence,
+                    &element,
+                    capwap::VENDOR_HEADER,
+                    true,
+                )
+            }
+            Next::Done => {
+                let mac = self
+                    .peers
+                    .get(&peer_address)
+                    .map(|peer| peer.mac.clone())
+                    .unwrap_or_default();
+                let mut live = self.shared.lock();
+                if let Some(entry) = live.aps.get_mut(&mac) {
+                    entry.push_state = "pushed".to_string();
+                }
+                return;
+            }
         };
-        let sequence = match self.peers.get_mut(&peer_address) {
-            Some(peer) => peer.next_sequence(),
-            None => return,
-        };
-        let message = capwap::encode_control(
-            capwap::MSG_CONFIG_UPDATE_REQUEST,
-            sequence,
-            &block,
-            capwap::VENDOR_HEADER,
-            true,
-        );
         self.send_message(socket, peer_address, &message);
-        let (finished, mac) = {
+        let (finished, mac, remaining) = {
             let mut live = self.shared.lock();
             live.counters.configuration_updates += 1;
             match self.peers.get(&peer_address) {
-                Some(peer) => (peer.queue.is_empty(), peer.mac.clone()),
-                None => (true, String::new()),
+                Some(peer) => (
+                    peer.queue.is_empty() && peer.steps.is_empty(),
+                    peer.mac.clone(),
+                    peer.steps.len(),
+                ),
+                None => (true, String::new(), 0),
             }
         };
         if finished {
@@ -633,7 +798,12 @@ impl Engine {
             if let Some(entry) = live.aps.get_mut(&mac) {
                 entry.push_state = "pushed".to_string();
             }
-            live.note("info", format!("{peer_address}: system burst complete"));
+            live.note("info", format!("{peer_address}: push complete"));
+        } else if remaining > 0 && remaining % 10 == 0 {
+            let mut live = self.shared.lock();
+            if let Some(entry) = live.aps.get_mut(&mac) {
+                entry.push_state = format!("pushing ({remaining})");
+            }
         }
     }
 

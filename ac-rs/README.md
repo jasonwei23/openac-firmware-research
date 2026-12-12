@@ -15,16 +15,20 @@ setting or reproduced from a capture, and nothing here is guessed.
 | --- | --- |
 | Discovery, DTLS 1.0 (RSA key exchange, AES-256-CBC-SHA), Join, Configuration Status, Change State, Echo, Reset | **working against both bench APs** |
 | The system configuration push | the captured vendor burst, 65 elements, paced one per AP datagram as the vendor does |
+| **WLAN services from the console** | built as element 1024 plus private 99, followed by the private-69 bandwidth control, the private-192 key extension and the per-service checksum, radio by radio; **a 2.4/5 GHz service set from the console replaced the vendor's on the air** |
 | Session recovery | a failed DTLS session is dropped so the AP's next ClientHello starts clean |
 | Engine supervision | the wire engine runs on its own thread and is rebuilt on demand; the console never blocks on it |
 | Console: configuration, validation, atomic persistence | working |
 | Console: live APs, live log, counters, SSE push | working |
-| Console: WLAN services | editable and stored, **not pushed to the APs yet** |
-| Console: radio, rates, roaming, defences, free-auth | editable and stored, **not pushed yet** |
+| Console: radio, rates, roaming, defences, free-auth | editable and stored, **their payloads are not built yet** |
 
-The APs keep broadcasting the services they already hold, so a takeover does not
-drop the SSIDs; what is missing is the code that turns the console's service and
-radio settings into the vendor's `ADD_WLAN` and radio blocks.
+Two things learned on the air while doing this. A service whose `wlan_id` the AP
+already holds from a previous controller can be acknowledged with result 0 and
+still not re-key: adding the same service under a fresh id brought it up, so a
+takeover should remove the ids it does not want rather than overwrite them. And
+the order matters exactly as the notes say: element 1024 alone is acknowledged
+and leaves no BSS; the bandwidth control must follow, and a secured service also
+needs its key extension.
 
 ## Build
 
@@ -110,10 +114,11 @@ Every call needs `Authorization: Basic base64(user:password)`.
 
 ## Next
 
-1. Build `ADD_WLAN` from the console's services (`wlan.py` in the Python side of
-   this repository has the byte layout, proven on the air).
-2. Build the radio block from `config.radios` (`radio.py` has every offset).
-3. Parse the AP's private reports into the client table (private 2, 30, 37).
-4. The defence payloads (71/72/97/98) and the two free-auth tables (42), both
+1. Build the radio block from `config.radios` (`radio.py` has every offset), so
+   channel, width and power come from the console instead of the captured burst.
+2. Parse the AP's private reports into the client table (private 2, 30, 37).
+3. The defence payloads (71/72/97/98) and the two free-auth tables (42), both
    already decoded in this repository.
-5. Roaming (87), band navigation and rate sets.
+4. Roaming (87), band navigation and rate sets.
+5. Remove the service ids a takeover does not own, which is what the id-0
+   finding above asks for.

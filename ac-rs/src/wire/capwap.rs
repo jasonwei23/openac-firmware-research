@@ -19,26 +19,26 @@ const CONTROL_LEN: usize = 8;
 /// The vendor's length convention: element bytes plus three.
 pub const VENDOR_LENGTH_SKEW: u16 = 3;
 
-pub const MSG_DISCOVERY_REQUEST: u8 = 1;
-pub const MSG_DISCOVERY_RESPONSE: u8 = 2;
-pub const MSG_JOIN_REQUEST: u8 = 3;
-pub const MSG_JOIN_RESPONSE: u8 = 4;
-pub const MSG_CONFIG_STATUS_REQUEST: u8 = 5;
-pub const MSG_CONFIG_STATUS_RESPONSE: u8 = 6;
-pub const MSG_CONFIG_UPDATE_REQUEST: u8 = 7;
-pub const MSG_CONFIG_UPDATE_RESPONSE: u8 = 8;
-pub const MSG_WTP_EVENT_REQUEST: u8 = 9;
-pub const MSG_WTP_EVENT_RESPONSE: u8 = 10;
-pub const MSG_CHANGE_STATE_REQUEST: u8 = 11;
-pub const MSG_CHANGE_STATE_RESPONSE: u8 = 12;
-pub const MSG_ECHO_REQUEST: u8 = 13;
-pub const MSG_ECHO_RESPONSE: u8 = 14;
-pub const MSG_IMAGE_DATA_REQUEST: u8 = 15;
-pub const MSG_IMAGE_DATA_RESPONSE: u8 = 16;
-pub const MSG_RESET_REQUEST: u8 = 17;
-pub const MSG_RESET_RESPONSE: u8 = 18;
+pub const MSG_DISCOVERY_REQUEST: u32 = 1;
+pub const MSG_DISCOVERY_RESPONSE: u32 = 2;
+pub const MSG_JOIN_REQUEST: u32 = 3;
+pub const MSG_JOIN_RESPONSE: u32 = 4;
+pub const MSG_CONFIG_STATUS_REQUEST: u32 = 5;
+pub const MSG_CONFIG_STATUS_RESPONSE: u32 = 6;
+pub const MSG_CONFIG_UPDATE_REQUEST: u32 = 7;
+pub const MSG_CONFIG_UPDATE_RESPONSE: u32 = 8;
+pub const MSG_WTP_EVENT_REQUEST: u32 = 9;
+pub const MSG_WTP_EVENT_RESPONSE: u32 = 10;
+pub const MSG_CHANGE_STATE_REQUEST: u32 = 11;
+pub const MSG_CHANGE_STATE_RESPONSE: u32 = 12;
+pub const MSG_ECHO_REQUEST: u32 = 13;
+pub const MSG_ECHO_RESPONSE: u32 = 14;
+pub const MSG_IMAGE_DATA_REQUEST: u32 = 15;
+pub const MSG_IMAGE_DATA_RESPONSE: u32 = 16;
+pub const MSG_RESET_REQUEST: u32 = 17;
+pub const MSG_RESET_RESPONSE: u32 = 18;
 
-pub fn message_name(msg_type: u8) -> &'static str {
+pub fn message_name(msg_type: u32) -> &'static str {
     match msg_type {
         MSG_DISCOVERY_REQUEST => "Discovery Request",
         MSG_DISCOVERY_RESPONSE => "Discovery Response",
@@ -151,7 +151,7 @@ pub fn decode_elements(block: &[u8]) -> Result<Vec<(u16, Vec<u8>)>, String> {
 
 /// One complete clear-text control message.
 pub fn encode_control(
-    msg_type: u8,
+    msg_type: u32,
     sequence: u8,
     elements: &[u8],
     header: HeaderFields,
@@ -166,7 +166,7 @@ pub fn encode_control(
     out.push(0);
     out.extend_from_slice(&0u16.to_be_bytes());
     out.extend_from_slice(&0u16.to_be_bytes());
-    out.extend_from_slice(&(msg_type as u32).to_be_bytes());
+    out.extend_from_slice(&msg_type.to_be_bytes());
     out.push(sequence);
     out.extend_from_slice(&declared.to_be_bytes());
     out.push(0);
@@ -176,7 +176,8 @@ pub fn encode_control(
 
 #[derive(Clone, Debug)]
 pub struct Message {
-    pub msg_type: u8,
+    /// The full 32-bit type: the vendor WLAN messages are 0x0033dd01.
+    pub msg_type: u32,
     pub sequence: u8,
     pub flags: u8,
     pub elements: Vec<(u16, Vec<u8>)>,
@@ -227,7 +228,7 @@ pub fn decode_control(payload: &[u8]) -> Result<Message, String> {
         block[start + 1],
         block[start + 2],
         block[start + 3],
-    ]) as u8;
+    ]);
     let sequence = block[start + 4];
     let declared = u16::from_be_bytes([block[start + 5], block[start + 6]]) as usize;
     let flags = block[start + 7];

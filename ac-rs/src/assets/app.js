@@ -399,18 +399,18 @@ function drawChart() {
     const y = height - 8 - (value / max) * (height - 24);
     if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
   });
-  context.strokeStyle = "#38bdf8";
+  context.strokeStyle = "#006fff";
   context.lineWidth = 2;
   context.stroke();
   context.lineTo(width - 2, height);
   context.lineTo(2, height);
   context.closePath();
   const gradient = context.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, "rgba(56,189,248,.35)");
-  gradient.addColorStop(1, "rgba(56,189,248,0)");
+  gradient.addColorStop(0, "rgba(0,111,255,.18)");
+  gradient.addColorStop(1, "rgba(0,111,255,0)");
   context.fillStyle = gradient;
   context.fill();
-  context.fillStyle = "#93a4b8";
+  context.fillStyle = "#98a1ad";
   context.font = "11px ui-monospace, monospace";
   context.fillText(`峰值 ${max}`, 8, 14);
 }

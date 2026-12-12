@@ -29,8 +29,8 @@ ip link set "$MACVLAN" address "$AC_MAC"
 ip link set "$MACVLAN" up
 ip addr add "$AC_IP/24" dev "$MACVLAN"
 
-systemctl stop openac 2>/dev/null
-systemd-run --unit=openac --collect "$BINARY" --config "$CONFIG" --listen "$CONSOLE"
+systemctl enable openac 2>/dev/null
+systemctl restart openac
 sleep 3
 ss -lunp | grep -E ":5246" || echo "warning: nothing is listening on the CAPWAP port"
 echo "== console on http://$AC_IP:${CONSOLE##*:}/"

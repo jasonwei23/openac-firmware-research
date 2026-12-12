@@ -80,7 +80,15 @@ pub fn serve(app: Arc<App>, address: SocketAddr) -> std::io::Result<()> {
                     .spawn(move || {
                         let peer = stream.peer_addr().ok();
                         if let Err(error) = handle(&app, stream) {
-                            if error.kind() != std::io::ErrorKind::UnexpectedEof {
+                            // A browser closing its tab is not a fault.
+                            let quiet = matches!(
+                                error.kind(),
+                                std::io::ErrorKind::UnexpectedEof
+                                    | std::io::ErrorKind::BrokenPipe
+                                    | std::io::ErrorKind::ConnectionReset
+                                    | std::io::ErrorKind::ConnectionAborted
+                            );
+                            if !quiet {
                                 eprintln!("http {peer:?}: {error}");
                             }
                         }
