@@ -11,7 +11,7 @@ setting or reproduced from a capture, and nothing here is guessed.
 
 ## v0.11 设置工作流与事件日志
 
-本版把日常配置收敛为「草稿 → 保存并应用 → 等待 AP 应答」一条路径，并按原厂 AC 的菜单重组界面。完整字段覆盖和证据分级见 [`docs/settings-coverage.md`](docs/settings-coverage.md)，操作步骤和回退见 [`docs/operator-guide.md`](docs/operator-guide.md)。
+本版把日常配置收敛为「草稿 → 保存并应用 → 等待 AP 应答」一条路径，并按原厂 AC 的菜单重组界面。完整字段覆盖和证据分级见 [`docs/settings-coverage.md`](docs/settings-coverage.md)，操作步骤和回退见 [`docs/operator-guide.md`](docs/operator-guide.md)，本轮实施与验证结果见 [`docs/release-report-0.11.0.md`](docs/release-report-0.11.0.md)。
 
 - 首页不再重复显示日志面板；完整事件查询统一在「系统工具 → 系统日志」。内存日志和 `/api/log` 保留为 SQLite 不可用时的临时回退。
 - 普通界面不显示配置修订号、AP 目标版本或重试编号。程序版本和构建 SHA 在「系统工具 → 系统信息」。
