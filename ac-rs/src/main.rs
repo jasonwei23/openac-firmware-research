@@ -6,7 +6,9 @@
 //! configuration is a single JSON file replaced atomically, so a crash never
 //! leaves a half-written one behind.
 
+mod history;
 mod api;
+mod batch;
 mod assets;
 mod config;
 mod profiles;
@@ -80,6 +82,12 @@ fn main() -> ExitCode {
             format!("0.0.0.0:{}", config.ac.http_port).parse().expect("默认端口可解析")
         });
     let live = state::Shared::default();
+    let mut history_path = options.config.as_os_str().to_owned();
+    history_path.push(".history.sqlite3");
+    match history::History::start(history_path.into()) {
+        Ok(history) => live.lock().history = Some(history),
+        Err(e) => live.lock().note("error", format!("无法启动历史记录线程 {e}")),
+    }
     live.lock().note("info", format!("OpenAC 启动，配置 {}", options.config.display()));
     let engine = wire::EngineHandle::spawn(live.clone(), config);
     let app = Arc::new(http::App::new(store, live, engine));

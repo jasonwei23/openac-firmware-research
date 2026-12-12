@@ -11,16 +11,21 @@ const state = {
 };
 
 const titles = {
-  overview: ["概览", "接入点、无线终端与配置进度"],
-  services: ["无线服务", "一个 SSID 是一条服务：加密方式、频段、限速都在这里"],
-  radios: ["射频", "信道、功率、带宽，以及弱信号剔除的门槛"],
-  profiles: ["分组与策略", "按位置或用途给 AP 分配无线服务、信道和功率"],
-  aps: ["接入点", "只有加入并完成配置的 AP 才会显示为在线"],
-  clients: ["客户端", "AP 上报的关联状态、信号与漫游"],
-  freeauth: ["免认证策略", "放行指定流量，不再需要认证；当前仅保存，v0.6 才下发"],
-  defences: ["安全防护", "DHCP 与 ARP 防护、广播抑制；当前仅保存，尚未下发"],
-  diagnostics: ["诊断", "AP 真的发了什么：报文种类、次数和内容"],
-  system: ["系统", "设备身份、接入控制、漫游与负载均衡"],
+  batch: ["批量配置", "为多台 AP 分配分组、别名和无线服务，核对后写入草稿"],
+  history: ["历史记录", "查询终端接入、漫游、离线和系统事件"],
+  reports: ["双频对照", "按 AP 核对信道、发射功率和无线服务"],
+  rates: ["速率设置", "配置 11a/b/g 速率代码与 11n/ac/ax 掩码"],
+  roam: ["智能漫游与负载均衡", "配置 802.11k/v/r 和双频触发阈值，负载均衡可单独启用"],
+  overview: ["运行状态", "接入点、无线终端与配置进度"],
+  services: ["无线服务", "一个 SSID 就是一条服务，可分别选择频段"],
+  radios: ["全局射频", "分组与单台 AP 可分别覆盖信道及功率，带宽自动选择"],
+  profiles: ["分组与策略", "按位置或用途分配无线服务、信道和功率"],
+  aps: ["AP 列表", "点击 AP 名称或 MAC 分配分组、无线服务和射频参数"],
+  clients: ["客户端状态", "来自 AP 的关联与客户端表上报"],
+  freeauth: ["免认证策略", "IPv4 / IPv6 各最多下发 7 条，未指定地址的规则占用两张表"],
+  defences: ["安全防护", "IPv4 白名单、广播风暴抑制与客户端保活"],
+  system: ["系统管理", "设备身份、接入控制与协议引擎"],
+  diagnostics: ["报文诊断", "查看 AP 上报的报文类型、次数与最近样本"],
 };
 
 /* ---------- tiny DOM helpers ---------- */
@@ -79,9 +84,11 @@ const api = {
   status: () => request("GET", "/api/status"),
   config: () => request("GET", "/api/config"),
   save: (config) => request("PUT", "/api/config", config),
-  apply: () => request("POST", "/api/apply"),
+  apply: () => request("POST", "/api/apply", {version:state.saved.version}),
+  previous: () => request("GET","/api/config/previous"),
+  retry: ap => request("POST","/api/aps/retry",{mac:ap.mac,version:ap.target_version,retry_id:ap.retry_id}),
   restart: () => request("POST", "/api/engine/restart"),
-  kick: (mac) => request("POST", `/api/clients/${encodeURIComponent(mac)}/kick`),
+  kick: (mac) => request("POST", `/api/clients/${mac}/kick`),
   wire: () => request("GET", "/api/wire"),
 };
 
@@ -125,6 +132,9 @@ async function boot() {
   try {
     state.live = null;
     state.config = await api.config();
+    resetBatch();
+    clear($("#batch-choices"));
+    $("#batch-filter").value = $("#batch-group").value = "*";
     state.saved = JSON.parse(JSON.stringify(state.config));
     state.dirty = false;
     $("#apply-btn").disabled = false;
@@ -170,12 +180,14 @@ async function subscribe() {
 }
 
 setInterval(() => {
-  if (!state.live) return;
-}, 1000);
+  if (!state.live || document.hidden) return;
+  if (state.view === "reports") renderReports();
+}, 10000);
 
 async function refresh() {
   try {
     const status = await api.status();
+    if (state.live?.revision > status.revision && state.live?.engine?.started === status.engine?.started) return;
     state.live = status;
     renderLive();
   } catch (error) {
@@ -185,17 +197,38 @@ async function refresh() {
 
 /* ---------- navigation ---------- */
 
-$$(".nav-item").forEach((button) => {
-  button.addEventListener("click", () => {
-    state.view = button.dataset.view;
-    $$(".nav-item").forEach((other) => other.classList.toggle("active", other === button));
-    $$(".view").forEach((view) => view.classList.toggle("active", view.dataset.view === state.view));
-    const [title, sub] = titles[state.view];
-    $("#page-title").textContent = title;
-    $("#page-sub").textContent = sub;
-    renderAll();
-  });
-});
+const menus = {
+  overview: ["overview", "clients", "history"],
+  aps: ["aps", "profiles", "batch", "roam"],
+  radios: ["radios", "reports", "rates"],
+  services: ["services"],
+  freeauth: ["freeauth"],
+  defences: ["defences"],
+  system: ["system","diagnostics"],
+};
+
+function navigate(view) {
+  state.view = view;
+  if (view === "history") loadHistory();
+  const root = Object.keys(menus).find(key => menus[key].includes(view));
+  for (const button of $$(".nav-item")) {
+    button.classList.toggle("active", button.dataset.view === root);
+    if (button.dataset.view === root) $("#page-title").textContent = button.textContent;
+  }
+  $$(".view").forEach(section => section.classList.toggle("active", section.dataset.view === view));
+  $("#page-sub").textContent = titles[view][1];
+  const tabs = $("#subnav");
+  clear(tabs);
+  if (menus[root].length > 1) {
+    for (const key of menus[root]) tabs.append(el("button", {
+      "data-view": key, "aria-pressed": String(view === key),
+      text: titles[key][0], onclick: () => navigate(key)
+    }));
+  }
+  if (state.config) renderAll();
+}
+$$(".nav-item").forEach(button => button.onclick = () => navigate(button.dataset.view));
+navigate("overview");
 
 /* ---------- config edits ---------- */
 
@@ -223,9 +256,14 @@ function updateStatusChip() {
     chip.className = "chip warn";
     return;
   }
-  const confirmed = (live.config && live.config.version) || state.config.version;
-  chip.textContent = `AP 已确认 v${confirmed}`;
-  chip.className = "chip muted";
+  const online = (live.aps || []).filter(ap => ap.state === "running");
+  const version = state.config.version;
+  const confirmed = online.filter(ap => ap.confirmed_version === version &&
+    ["confirmed", "verified", "mismatch"].includes(ap.push_state)).length;
+  const mismatch = online.filter(ap => ap.push_state === "mismatch").length;
+  chip.textContent = online.length ? `v${version} · ${confirmed}/${online.length} 已应答` +
+    (mismatch ? ` · ${mismatch} 台不一致` : "") : `v${version} · 等待 AP`;
+  chip.className = confirmed === online.length && !mismatch ? "chip muted" : "chip warn";
 }
 
 function field(label, input, wide = false) {
@@ -312,6 +350,8 @@ function renderLive() {
   }
   renderMap();
   renderAps();
+  if (state.view === "batch") renderBatch();
+  if (state.view === "reports") renderReports();
   renderClients();
   renderLog();
   renderEnginePanel();
@@ -416,13 +456,29 @@ function renderAps() {
         el("td", {}, [el("span", { class: `state ${ap.state}`, text: stateName(ap.state) })]),
         el("td", { class: "muted", text: (ap.radios || []).map((r) => `${r.band} ch${r.channel}`).join("，") || "—" }),
         el("td", { text: ap.clients ?? 0 }),
-        el("td", { class: "muted", text: pushName(ap) }),
+        el("td", {}, [
+          el("div",{text:pushName(ap)}),
+          ap.push_state === "pushing" && ap.push_operation ? el("small",{class:"muted", text:ap.push_operation}) : null,
+          ap.removal_warnings ? el("div",{class:"report-note",text:`${ap.removal_warnings} 次删除返回非零，请核对服务列表`}) : null,
+          ap.retry_id ? el("button",{class:"btn small",text:"重试此步骤",onclick:()=>retryStep(ap),
+            disabled: state.dirty || state.live.pending_apply || ap.target_version!==state.saved.version ? "disabled":null}) : null,
+        ]),
         el("td", { text: ap.joins }),
         el("td", { text: duration(elapsed(ap.last_seen)) + "前" }),
       ]));
     }
     $("#aps-hint").textContent = `${aps.length} 台`;
   }
+}
+
+async function retryStep(ap) {
+  if (state.dirty || state.live.pending_apply || ap.target_version !== state.saved.version) return;
+  if (!confirm(`仅重试 ${ap.mac} 的「${ap.push_operation}」，成功后将继续余下步骤。若上次应答丢失，AP 可能已执行该操作。继续吗？`)) return;
+  try {
+    await api.retry(ap);
+    toast("已重试，请查看 AP 应答","ok");
+    await refresh();
+  } catch (error) { toast(error.message,"error"); }
 }
 
 function stateName(state) {
@@ -442,7 +498,7 @@ function renderClients() {
   if (!table) return;
   const filter = $("#client-filter").value;
   const clients = (state.live?.clients || []).filter(c =>
-    filter === "weak" ? c.rssi < -75 : filter === "roamed" ? c.roams > 0 : true);
+    filter === "weak" ? c.rssi < -75 : filter === "roamed" ? c.roams > 0 : !filter || c.band === filter);
   clear(table);
   if (!clients.length) {
     table.append(el("tr", {}, [el("td", { colspan: 10 }, [el("div", { class: "empty", text: "暂无在线客户端" })])]));
@@ -453,7 +509,7 @@ function renderClients() {
     table.append(el("tr", {}, [
       el("td", { class: "mono", text: client.mac }),
       el("td", { text: client.ip || "—" }),
-      el("td", { text: client.ssid || "—", title: client.ssid ? "" : "该射频上有多个 SSID，无法从上报推断" }),
+      el("td", { text: client.ssid_inferred ? client.ssid + "（推断）" : client.ssid || "—", title: "仅当所属 AP 在该频段近期上报唯一 SSID 时推断" }),
       el("td", { class: "mono muted", text: client.ap_mac || "—" }),
       el("td", { text: client.band || "—" }),
       el("td", {}, [el("span", { class: "signal" }, [
@@ -463,7 +519,7 @@ function renderClients() {
       el("td", { class: "num" }, [
         client.rate_kbps
           ? el("span", { text: mbps(client.rate_kbps), title: "私有 82 上报的协商速率" })
-          : el("span", { class: "muted", text: "—", title: "AP 未上报（统计间隔 120 秒）" }),
+          : el("span", { class: "muted", text: "—", title: "暂无协商速率上报" }),
       ]),
       el("td", { text: client.roams }),
       el("td", { class: "muted", text: duration(elapsed(client.online_s)) }),
@@ -527,12 +583,27 @@ function renderEnginePanel() {
 
 function renderAll() {
   if (!state.config) return;
+  for (const [view, key, name] of [
+    ["rates", "manage_rates", "速率集"],
+    ["roam", "manage_roam", "漫游参数"],
+    ["defences", "manage_defences", "防护和保活"],
+    ["freeauth", "manage_free_auth", "免认证表"],
+  ]) {
+    const box = $("#delivery-" + view);
+    const active = state.config[key];
+    const control = toggle(active, value => mutate(c => { c[key] = value; }));
+    control.querySelector("input").setAttribute("aria-label", "下发自定义" + name);
+    box.replaceChildren(control,
+      el("strong", {text:"下发自定义" + name}),
+      el("span", {class:"hint", text:active ? "保存并下发后应用到所有 AP" : "当前沿用原厂模板，自定义参数仅保存"}));
+  }
   renderProfiles();
+  batchOptions();
   renderServices();
   renderRadios();
   renderFreeAuth();
   renderDefences();
-  renderDiagnostics();
+  if (state.view === "diagnostics") renderDiagnostics();
   renderSystem();
   renderLive();
 }
@@ -540,6 +611,7 @@ function renderAll() {
 /// The diagnostic table: what the APs actually sent, by kind. Filled from
 /// `/api/wire`, which only exists on the controller, so a failed call leaves
 /// the table saying so rather than showing an empty list.
+$("#refresh-wire").onclick = () => { state.wire = null; renderDiagnostics(); };
 async function renderDiagnostics() {
   const body = $("#wire-table")?.querySelector("tbody");
   if (!body) return;
@@ -607,7 +679,8 @@ function renderServices() {
       ]),
     ]));
   }
-  $("#service-hint").textContent = `${services.length} / 16`;
+  $("#add-service").disabled = services.length >= 4;
+  $("#service-hint").textContent = `${services.length} / 4`;
 }
 
 function securityName(mode) {
@@ -633,6 +706,64 @@ function channelList(id) {
 
 function deviceFor(mac) {
   return state.config.devices.find(d => d.mac === mac);
+}
+
+$("#report-band").onchange = renderReports;
+function renderReports() {
+  const body = $("#report-table tbody");
+  clear(body);
+  const filter = $("#report-band").value;
+  const {groups, services, radios} = state.config;
+  const cell = text => el("td", {text});
+  for (const ap of state.live?.aps || []) {
+    const device = deviceFor(ap.mac);
+    const group = groups.find(g => g.name === device?.group);
+    const ids = device?.policy.services ?? group?.policy.services;
+    for (const radio of radios) {
+      if (filter && Number(filter) !== radio.id) continue;
+      const local = device?.policy.radios.find(t => t.id === radio.id);
+      const base = group?.policy.radios.find(t => t.id === radio.id);
+      const channel = local?.channel ?? base?.channel ?? radio.channel;
+      const power = local?.tx_power_dbm ?? base?.tx_power_dbm ?? radio.tx_power_dbm;
+      const enabled = services.filter(s => s.enabled && (!ids || ids.includes(s.id))
+        && (radio.id === 1 ? s.band_2g : s.band_5g));
+      const actual = ap.radios.find(r => r.id === radio.id);
+      const status = ap.state === "running" ? "暂无上报" : stateName(ap.state);
+      const expected = radio.enabled ? enabled.map(s=>s.ssid) : [];
+      const reported = actual?.bssids || [];
+      const missing = expected.filter(name=>!reported.includes(name));
+      const extra = reported.filter(name=>!expected.includes(name));
+      const confirmed = ap.confirmed_version === state.config.version;
+      const checks = [];
+      if (ap.state !== "running") checks.push(status);
+      else if (state.dirty || !confirmed || state.live.pending_apply) checks.push("目标待确认");
+      else if (!ap.services_seen) checks.push("等待服务上报");
+      else if (elapsed(ap.services_seen) >= 300) checks.push("服务上报已过期");
+      else {
+        if (missing.length) checks.push("缺少 " + missing.join("、"));
+        if (extra.length) checks.push("多出 " + extra.join("、"));
+        if (!checks.length) checks.push(expected.length ? "SSID 一致" : "无服务");
+      }
+      if (radio.enabled && enabled.some(s=>s.hidden)) checks.push("含隐藏 SSID");
+      if (radio.enabled && !actual?.channel) checks.push("无信道上报");
+      if (radio.enabled && actual?.channel && actual.channel !== channel) checks.push("信道不同");
+      if (!radio.enabled) checks.push("目标关闭");
+      const format = (ch, dbm) => "CH " + ch + " / " + (dbm || "—") + " dBm";
+      body.append(el("tr", {}, [
+        el("td", {}, [el("button", {class:"link",text:device?.name || ap.mac,
+          onclick:()=>editProfile("devices",device,ap.mac)}), el("div",{class:"muted",text:device?.group || "全局"})]),
+        cell(radio.id === 1 ? "2.4 GHz" : "5 GHz"),
+        cell(radio.enabled ? format(channel,power) : "已关闭"),
+        cell(radio.enabled ? enabled.map(s => s.ssid + (s.hidden ? "（隐藏）" : "")).join("、") || "未分配" : "—"),
+        cell(actual?.channel ? format(actual.channel,actual.power_dbm) : status),
+        el("td", {}, [reported.join("、") || (ap.services_seen ? "空" : "—"),
+          el("div",{class:"muted",text:ap.services_seen ? duration(elapsed(ap.services_seen)) + "前" : ""})]),
+        el("td", {class:checks.length===1 && checks[0]==="SSID 一致" ? "report-ok":"report-check", text:checks.join(" · ")}),
+        cell(pushName(ap))
+      ]));
+    }
+  }
+  if (!body.children.length) body.append(el("tr",{},[el("td",{colspan:8,class:"empty",text:"暂无 AP 上报"})]));
 }
 
 function renderProfiles() {
@@ -744,12 +875,13 @@ function renderRadios() {
       el("div", { class: "value" }, [`${radio.channel}`, el("small", { text: `信道 · ${radio.tx_power_dbm} dBm` })]),
       el("div", { class: "form-grid", style: "margin-top:12px" }, [
         field("信道", selectInput(radio.channel, channels.map((c) => [c, String(c)]), (value) => mutate(() => { radio.channel = Number(value); }))),
-        field("带宽", selectInput(radio.width_mhz, [[20, "20 MHz"], [40, "40 MHz"], [80, "80 MHz"], [160, "160 MHz"]], (value) => mutate(() => { radio.width_mhz = Number(value); }))),
+        field("带宽偏好（仅保存，实际自动）", selectInput(radio.width_mhz, [[20, "20 MHz"], [40, "40 MHz"], [80, "80 MHz"], [160, "160 MHz"]], (value) => mutate(() => { radio.width_mhz = Number(value); }))),
         field("发射功率 (dBm)", numberInput(radio.tx_power_dbm, (value) => mutate(() => { radio.tx_power_dbm = value; }), { min: 1, max: 30 })),
+        field("接入信号阈值 (dBm，0 关闭)", numberInput(radio.rssi_kick_dbm, value => mutate(() => { radio.rssi_kick_dbm = value; }), { min:-95,max:0 })),
         field("射频启用", toggle(radio.enabled, (value) => mutate(() => { radio.enabled = value; }))),
       ]),
       el("div", { class: "section-title", text: "弱信号剔除" }),
-      el("div", { class: "hint", text: "低于门槛的终端会被要求重新关联；漫游触发值决定什么时候考虑让它换 AP。" }),
+      el("div", { class: "hint", text: "以下三项需在 AP 管理中开启自定义漫游参数下发。" }),
       el("div", { class: "form-grid" }, [
         field("启用剔除", toggle(kickOn, (value) => mutate(() => {
           if (two) roam.band2_low_rssi_kick = value; else roam.band5_low_rssi_kick = value;
@@ -779,9 +911,9 @@ function renderRadios() {
   grid.append(field("11a 组播速率", textInput(rates.rate_11a_mult, (value) => mutate(() => { rates.rate_11a_mult = value; }))));
   grid.append(field("11b 组播速率", textInput(rates.rate_11b_mult, (value) => mutate(() => { rates.rate_11b_mult = value; }))));
   grid.append(field("11g 组播速率", textInput(rates.rate_11g_mult, (value) => mutate(() => { rates.rate_11g_mult = value; }))));
-  grid.append(field("关闭 11n", toggle(rates.disable_11n, (value) => mutate(() => { rates.disable_11n = value; }))));
-  grid.append(field("关闭 11ac", toggle(rates.disable_11ac, (value) => mutate(() => { rates.disable_11ac = value; }))));
-  grid.append(field("关闭 11ax", toggle(rates.disable_11ax, (value) => mutate(() => { rates.disable_11ax = value; }))));
+  grid.append(field("清零 11n 掩码", toggle(rates.disable_11n, (value) => mutate(() => { rates.disable_11n = value; }))));
+  grid.append(field("清零 11ac 掩码", toggle(rates.disable_11ac, (value) => mutate(() => { rates.disable_11ac = value; }))));
+  grid.append(field("清零 11ax 掩码", toggle(rates.disable_11ax, (value) => mutate(() => { rates.disable_11ax = value; }))));
 }
 
 function renderFreeAuth() {
@@ -839,11 +971,10 @@ function renderDefences() {
   const arpToggle = $("#arp-enabled");
   arpToggle.onchange = () => mutate(() => { config.defences.arp_enabled = arpToggle.checked; });
   arpToggle.checked = config.defences.arp_enabled;
-  const radio = config.radios[0] || {};
   const storm = $("#storm-rate");
   if (storm) {
-    storm.value = config.defences.storm_rate_pps ?? 0;
-    storm.onchange = () => mutate(() => { config.defences.storm_rate_pps = Number(storm.value); });
+    storm.value = config.defences.storm_kbps ?? 0;
+    storm.onchange = () => mutate(() => { config.defences.storm_kbps = Number(storm.value); });
   }
   const keepalive = $("#keepalive");
   if (keepalive) {
@@ -875,10 +1006,8 @@ function renderSystem() {
   const roam = $("#roam-form");
   clear(roam);
   roam.append(
-    field("智能漫游", toggle(config.roam.enabled, (value) => mutate(() => { config.roam.enabled = value; }))),
-    field("频段引导", toggle(config.roam.band_navigation, (value) => mutate(() => { config.roam.band_navigation = value; }))),
-    field("2.4G 触发 (dBm)", numberInput(config.roam.band2_trigger_dbm, (value) => mutate(() => { config.roam.band2_trigger_dbm = value; }), { min: -95, max: 0 })),
-    field("5G 触发 (dBm)", numberInput(config.roam.band5_trigger_dbm, (value) => mutate(() => { config.roam.band5_trigger_dbm = value; }), { min: -95, max: 0 })),
+    field("启用所选 k/v/r 功能", toggle(config.roam.enabled, (value) => mutate(() => { config.roam.enabled = value; }))),
+    field("频段引导（仅保存）", toggle(config.roam.band_navigation, (value) => mutate(() => { config.roam.band_navigation = value; }))),
     field("802.11k", toggle(config.roam.feature_11k, (value) => mutate(() => { config.roam.feature_11k = value; }))),
     field("802.11v", toggle(config.roam.feature_11v, (value) => mutate(() => { config.roam.feature_11v = value; }))),
     field("802.11r", toggle(config.roam.feature_11r, (value) => mutate(() => { config.roam.feature_11r = value; }))),
@@ -908,6 +1037,8 @@ function renderSystem() {
 /* ---------- modals ---------- */
 
 function openModal(title, builder, onOk) {
+  $("#modal-ok").disabled = false;
+  $("#modal-ok").textContent = "确定";
   $("#modal-title").textContent = title;
   const body = $("#modal-body");
   clear(body);
@@ -922,24 +1053,45 @@ function openModal(title, builder, onOk) {
 function editService(service) {
   const draft = JSON.parse(JSON.stringify(service));
   openModal(service.ssid ? `编辑 ${service.ssid}` : "新增无线服务", (body) => {
-    body.append(
-      field("SSID", textInput(draft.ssid, (value) => { draft.ssid = value; }, { placeholder: "1-32 个字符" })),
-      field("加密方式", selectInput(draft.security, [
-        ["open", "开放"], ["wpa", "WPA/WPA2-PSK"], ["wpa2", "WPA2-PSK"],
-        ["wpa3", "WPA2/WPA3-SAE"], ["enterprise", "WPA/WPA2-企业"],
-      ], (value) => { draft.security = value; })),
-      field("密钥", textInput(draft.psk, (value) => { draft.psk = value; }, { secret: true, placeholder: "8-63 个字符，开放网络留空" })),
+    const auth = el("div", {class:"form-grid wide"});
+    function renderAuth() {
+      clear(auth);
+      if (draft.security !== "open") auth.append(
+      field("密钥", textInput(draft.psk, (value) => { draft.psk = value; }, { secret: true, placeholder: "8-63 个字符" })),
+      );
+      auth.hidden = !auth.children.length;
+    }
+    renderAuth();
+    const advanced = el("details", {class:"wide advanced"}, [
+      el("summary", {text:"高级设置 · VLAN、隐藏 SSID 与限速"}),
+      el("div", {class:"form-grid"}, [
       field("VLAN", numberInput(draft.vlan ?? 0, (value) => { draft.vlan = value ? value : null; }, { min: 0, max: 4094 })),
-      field("2.4 GHz", toggle(draft.band_2g, (value) => { draft.band_2g = value; })),
-      field("5 GHz", toggle(draft.band_5g, (value) => { draft.band_5g = value; })),
       field("隐藏 SSID", toggle(draft.hidden, (value) => { draft.hidden = value; })),
       field("客户端上限", numberInput(draft.client_limit, (value) => { draft.client_limit = value; }, { min: 0, max: 500 })),
       field("上行限速 (kbps)", numberInput(draft.limit_up_kbps, (value) => { draft.limit_up_kbps = value; }, { min: 0, max: 10000000, step: 100 })),
       field("下行限速 (kbps)", numberInput(draft.limit_down_kbps, (value) => { draft.limit_down_kbps = value; }, { min: 0, max: 10000000, step: 100 })),
-      field("认证服务器地址", textInput(draft.radius.address, (value) => { draft.radius.address = value; }, { placeholder: "企业级认证时填写" })),
-      field("共享密钥", textInput(draft.radius.secret, (value) => { draft.radius.secret = value; }, {secret: true})),
+      ])
+    ]);
+    body.append(
+      field("SSID", textInput(draft.ssid, (value) => { draft.ssid = value; }, { placeholder: "1-32 个字符" })),
+      field("加密方式", selectInput(draft.security, [
+        ["open", "开放"], ["wpa", "WPA/WPA2-PSK"], ["wpa2", "WPA2-PSK"],
+        ["wpa3", "WPA2/WPA3-SAE"],
+      ], (value) => { draft.security = value; renderAuth(); })),
+      auth,
+      field("工作频段", selectInput(draft.band_2g && draft.band_5g ? "both" : draft.band_5g ? "5" : draft.band_2g ? "2" : "",
+        [["","请选择频段"],["both","双频 · 2.4 GHz + 5 GHz"],["2","仅 2.4 GHz"],["5","仅 5 GHz"]], v => {
+          draft.band_2g = v === "both" || v === "2";
+          draft.band_5g = v === "both" || v === "5";
+        })),
+      field("启用服务", toggle(draft.enabled, v => draft.enabled = v)),
+      advanced
     );
   }, () => {
+    if (!draft.ssid.trim() || (!draft.band_2g && !draft.band_5g)) {
+      toast("请填写 SSID 并选择工作频段", "error");
+      return false;
+    }
     mutate(() => {
       const index = state.config.services.findIndex((item) => item.id === draft.id);
       if (index >= 0) state.config.services[index] = draft;
@@ -984,13 +1136,41 @@ function editFreeAuth(row) {
 
 /* ---------- actions ---------- */
 
+$("#load-previous").onclick = async () => {
+  try {
+    const {previous, current_version} = await api.previous();
+    if (state.saved.version !== current_version) throw new Error("配置已更新，请先还原");
+    openModal(`恢复无线配置 v${previous.version}`, body => {
+      const summary = c => [
+        "无线服务：" + (c.services.map(s=>s.ssid + (s.enabled ? "" : "（停用）")).join("、") || "无"),
+        "射频：" + c.radios.map(r=>r.band + (r.enabled ? " CH " + r.channel : " 关闭")).join("、"),
+        `${c.groups.length} 个分组 · ${c.devices.length} 台指定 AP`
+      ];
+      for (const [label,c] of [["当前草稿",state.config],["上一版",previous]]) {
+        body.append(el("div",{},[el("strong",{text:label}),...summary(c).map(text=>el("p",{text}))]));
+      }
+      body.append(el("p",{class:"wide",text:"确定后将替换未保存的草稿，包括无线密钥、漫游、防护和免认证设置。不会立即写入或下发。"}));
+    }, () => {
+      if (state.saved.version !== current_version || state.live?.stored_version !== current_version) {
+        toast("配置已更新，请先还原","error"); return false;
+      }
+      previous.version = current_version;
+      mutate(()=>{ state.config=previous; });
+      toast("已载入上一版，请核对后保存");
+    });
+  } catch(error) { toast(error.message,"error"); }
+};
+
 $("#save-btn").onclick = async () => {
   try {
     const snapshot = structuredClone(state.config);
     $("#save-btn").disabled = true;
     const result = await api.save(snapshot);
     snapshot.version = result.version;
-    if (state.live) state.live.stored_version = result.version;
+    if (state.live) {
+      state.live.stored_version = result.version;
+      state.live.pending_apply = state.live.applied_version !== result.version;
+    }
     if (snapshot.ac.admin_user !== state.saved.ac.admin_user || snapshot.ac.admin_password !== state.saved.ac.admin_password) {
       setCredentials(encodeLogin(snapshot.ac.admin_user, snapshot.ac.admin_password));
       subscribe();
@@ -1024,7 +1204,7 @@ $("#reload-btn").onclick = async () => {
 
 $("#add-service").onclick = () => {
   const draft = {
-    id: Array.from({length:255}, (_,i)=>i+1).find(id=>!state.config.services.some(s=>s.id===id) && !state.saved.services.some(s=>s.id===id)),
+    id: [1,2,3,0].find(id=>!state.config.services.some(s=>s.id===id)),
     ssid: "", enabled: true, hidden: false, band_2g: true, band_5g: true,
     security: "wpa2", psk: "", radius: { address: "", port: 1812, accounting_port: 0, secret: "" },
     vlan: null, client_limit: 0, limit_up_kbps: 0, limit_down_kbps: 0,
@@ -1086,3 +1266,187 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 if (credentials()) boot(); else showLogin();
+
+/* History is fetched on demand, independently of the live status stream. */
+const eventFilter = $("#history-filter");
+const eventLabels = {join:"接入",leave:"离线",roam:"漫游",info:"信息",warn:"警告",error:"错误"};
+let historyRequest = 0;
+async function loadHistory(cursors = [0], filter = null) {
+  const serial = ++historyRequest;
+  const prev = $("#history-prev"), next = $("#history-next");
+  const status = $("#history-status"), body = $("#history-table tbody");
+  const query = filter || {
+    hours: Number(eventFilter.elements.hours.value),
+    kind: eventFilter.elements.kind.value,
+    search: eventFilter.elements.search.value.trim()
+  };
+  clear(body);
+  prev.disabled = next.disabled = true;
+  status.textContent = "正在查询…";
+  try {
+    const {rows, more, dropped} = await request("POST", "/api/history/query", {...query, before:cursors.at(-1)});
+    if (serial !== historyRequest) return;
+    for (const row of rows) {
+      const time = new Date(row.at * 1000).toLocaleString("zh-CN", {hour12:false});
+      const label = el("span", {class:"badge event-" + row.kind, text:eventLabels[row.kind] || row.kind});
+      body.append(el("tr", {}, [time,label,row.client || "—",row.ap || "—",row.detail].map(v=>el("td",{},[v]))));
+    }
+    status.textContent = (rows.length ? "第 " + cursors.length + " 页 · " + rows.length + " 条" : "没有符合条件的记录")
+      + (dropped ? " · 本次运行有 " + dropped + " 条记录未写入" : "");
+    prev.disabled = cursors.length === 1;
+    next.disabled = !more;
+    prev.onclick = () => loadHistory(cursors.slice(0,-1),query);
+    next.onclick = () => loadHistory([...cursors,rows.at(-1).id],query);
+  } catch (e) {
+    if (serial === historyRequest) status.textContent = e.message;
+  }
+}
+eventFilter.onsubmit = e => {e.preventDefault(); loadHistory();};
+eventFilter.onreset = () => setTimeout(() => loadHistory(), 0);
+
+/* Selection is scoped to visible rows. Live updates never expand a selection. */
+const batchSelected = new Set();
+let batchKey = "";
+let batchPending = false;
+function resetBatch() {
+  batchSelected.clear();
+  $("#batch-prefix").value = $("#batch-search").value = "";
+  $("#batch-radio").value = $("#batch-services").value = "keep";
+  $("#batch-choices").hidden = true;
+  batchKey = "";
+}
+
+function batchOptions() {
+  const options = [["*", "全部分组"], ["", "未分组"], ...state.config.groups.map(g=>["g"+g.name,g.name])];
+  for (const id of ["batch-filter","batch-group"]) {
+    const select = $("#"+id), old = select.value;
+    select.replaceChildren(...options.map(([value,text])=>el("option",{value,text:
+      id === "batch-group" && value === "*" ? "保留原分组" :
+      id === "batch-group" && !value ? "移出分组" : text})));
+    if (select.dataset.ready && options.some(([value])=>value===old)) select.value = old;
+    select.dataset.ready = "yes";
+  }
+  const box = $("#batch-choices");
+  const checked = new Set([...box.querySelectorAll(":checked")].map(input=>input.value));
+  box.replaceChildren(...state.config.services.map(s=>{
+    const input = el("input",{type:"checkbox",value:s.id});
+    input.checked = checked.has(String(s.id));
+    return el("label",{},[input,s.ssid + (s.enabled ? "" : "（停用）")]);
+  }));
+}
+
+function renderBatch() {
+  if (batchPending) return;
+  const devices = new Map(state.config.devices.map(d=>[d.mac,d]));
+  const live = new Map((state.live?.aps || []).map(a=>[a.mac,a]));
+  const filter = $("#batch-filter").value;
+  const search = $("#batch-search").value.trim().toLowerCase();
+  const rows = [];
+  for (const mac of [...new Set([...devices.keys(),...live.keys()])].sort()) {
+    const d = devices.get(mac), a = live.get(mac);
+    const name = d?.name || a?.name || "";
+    if (filter !== "*" && filter !== (d?.group ? "g"+d.group : "")) continue;
+    if (![mac,name,a?.ip || ""].some(s=>s.toLowerCase().includes(search))) continue;
+    const overrides = [];
+    if (d?.policy.services != null) overrides.push("服务");
+    if (d?.policy.radios.some(r=>r.channel != null)) overrides.push("信道");
+    if (d?.policy.radios.some(r=>r.tx_power_dbm != null)) overrides.push("功率");
+    rows.push([mac,name,a?.ip || "—",stateName(a?.state || "offline"),d?.group || "未分组",overrides.join("、") || "无"]);
+  }
+  const visible = new Set(rows.map(row=>row[0]));
+  for (const mac of batchSelected) if (!visible.has(mac)) batchSelected.delete(mac);
+  const count = batchSelected.size, all = $("#batch-all");
+  all.disabled = !rows.length || rows.length > 256;
+  all.checked = !!count && count === rows.length;
+  all.indeterminate = !!count && count < rows.length;
+  $("#batch-count").textContent = "已选 " + count + " / " + rows.length + " 台" + (rows.length>256 ? " · 请缩小筛选范围后全选" : "");
+  $("#batch-preview").disabled = !count || count > 256;
+  const key = JSON.stringify([rows,[...batchSelected]]);
+  if (key === batchKey) return;
+  batchKey = key;
+  all.onchange = () => {
+    batchSelected.clear();
+    if (all.checked) for (const mac of visible) batchSelected.add(mac);
+    renderBatch();
+  };
+  const body = $("#batch-table tbody");
+  clear(body);
+  if (!rows.length) body.append(el("tr",{},[el("td",{colspan:6,class:"empty",text:"没有匹配的 AP，可在「分组与策略」添加离线 AP"})]));
+  for (const [mac,name,...values] of rows) {
+    const input = el("input",{type:"checkbox","aria-label":"选择 "+mac});
+    input.checked = batchSelected.has(mac);
+    input.onchange = () => {
+      if (input.checked) batchSelected.add(mac); else batchSelected.delete(mac);
+      renderBatch();
+    };
+    body.append(el("tr",{class:input.checked?"selected":""},[
+      el("td",{},[input]),el("td",{},[name,el("div",{class:"muted",text:mac})]),
+      ...values.map(text=>el("td",{text}))
+    ]));
+  }
+}
+$("#batch-clear").onclick = () => {batchSelected.clear();renderBatch();};
+$("#batch-search").oninput = $("#batch-filter").onchange = renderBatch;
+$("#batch-services").onchange = () => {$("#batch-choices").hidden = $("#batch-services").value !== "set";};
+
+function batchSummary(device, plan) {
+  const lines = [el("strong",{text:(device?.name || "未命名")+" · "+(device?.group || "未分组")})];
+  const parent = state.config.groups.find(g=>g.name===device?.group)?.policy;
+  const source = (local,group) => local != null ? "单台" : group != null ? "分组" : "全局";
+  const serviceSource = source(device?.policy.services,parent?.services);
+  for (const r of plan.radios) {
+    const band = r.band === "5g" ? "5 GHz" : "2.4 GHz";
+    const local = device?.policy.radios.find(t=>t.id===r.id);
+    const base = parent?.radios.find(t=>t.id===r.id);
+    const channel = "信道 "+r.channel+"（"+source(local?.channel,base?.channel)+"）";
+    const power = r.power+" dBm（"+source(local?.tx_power_dbm,base?.tx_power_dbm)+"）";
+    lines.push(el("div",{class:"batch-band",text:band+" · "+(r.enabled ? channel+" · "+power : "停用")}));
+    if (r.enabled) lines.push(el("div",{class:"muted",text:serviceSource+"服务 · "+(r.ssids.join("、") || "无服务")}));
+  }
+  return el("div",{},lines);
+}
+
+$("#batch-preview").onclick = async () => {
+  const group = $("#batch-group").value, services = $("#batch-services").value;
+  const ids = $$("#batch-choices input:checked").map(i=>Number(i.value));
+  if (services === "set" && !ids.length) return toast("请至少选择一项无线服务","error");
+  const snapshot = JSON.stringify(state.config);
+  const payload = {config:state.config,macs:[...batchSelected],group:group==="*" ? null : group.slice(1),
+    prefix:$("#batch-prefix").value.trim() || null,inherit_radios:$("#batch-radio").value==="inherit",
+    services:services==="set" ? {set:ids} : services};
+  const active = $$(".view[data-view=batch] :is(button,input,select):enabled");
+  active.forEach(control=>control.disabled=true);
+  batchPending = true;
+  try {
+    const {rows,devices} = await request("POST","/api/aps/preview",payload);
+    if (state.view !== "batch" || snapshot !== JSON.stringify(state.config)) return;
+    const empty = rows.filter(row=>row.after.empty).length;
+    const accept = el("input",{type:"checkbox",id:"batch-accept"});
+    openModal("核对变更 · "+rows.length+" 台 AP", body=>{
+      body.append(el("p",{class:"wide hint",text:"仅列出配置变化的设备。括号内标明配置来源，离线 AP 再次加入时同步。"}));
+      for (const row of rows) body.append(el("div",{class:"wide batch-diff"},[
+        el("strong",{text:row.device.mac+(row.after.empty?" · 无可用 SSID":"")}),
+        el("div",{class:"batch-pair"},[batchSummary(row.original,row.before),batchSummary(row.device,row.after)])
+      ]));
+      if (empty) body.append(el("label",{class:"wide batch-warning"},[accept,"确认 "+empty+" 台 AP 将没有受管无线服务"]));
+    },()=>{
+      if (snapshot !== JSON.stringify(state.config) || (state.live?.stored_version && state.live.stored_version!==state.config.version)) {
+        toast("配置已变化，请重新核对","error");return false;
+      }
+      if (empty && !accept.checked) {toast("请先确认无服务的 AP","error");return false;}
+      resetBatch();
+      $("#batch-filter").value = $("#batch-group").value = "*";
+      clear($("#batch-choices"));
+      mutate(c=>{c.devices=devices;});
+      toast("已修改 "+rows.length+" 台 AP 的草稿，请保存并下发","ok");
+    });
+    $("#modal-ok").textContent = "写入草稿";
+    $("#modal-ok").disabled = !!empty;
+    accept.onchange = () => {$("#modal-ok").disabled = !accept.checked;};
+  } catch(e) {toast(e.message,"error");}
+  finally {
+    batchPending = false;
+    active.forEach(control=>control.disabled=false);
+    renderBatch();
+  }
+};

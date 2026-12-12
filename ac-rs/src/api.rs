@@ -58,7 +58,32 @@ pub fn handle(app: &Arc<App>, request: &Request) -> Response {
         ("GET", "/api/status") => status(app),
         ("GET", "/api/config") => config(app),
         ("PUT", "/api/config") => replace_config(app, request),
-        ("POST", "/api/apply") => apply(app),
+        ("GET", "/api/config/previous") => {
+            let store = app.store.lock().unwrap();
+            match store.previous() {
+                Ok(previous) => Response::json(
+                    200,
+                    json!({
+                        "current_version":store.config().version, "previous":previous
+                    }),
+                ),
+                Err(e) => Response::error(409, e.to_string()),
+            }
+        }
+        ("POST", "/api/apply") => apply(app, request),
+        ("POST", "/api/aps/preview") => {
+            let Ok(batch) = serde_json::from_slice::<crate::batch::Batch>(&request.body) else {
+                return Response::error(400, "批量配置格式无效");
+            };
+            if batch.config.version != app.store.lock().unwrap().config().version {
+                return Response::error(409, "已保存配置已变化，请先还原再预览");
+            }
+            match batch.preview() {
+                Ok(data) => Response::json(200, data),
+                Err(e) => Response::error(400, e),
+            }
+        }
+        ("POST", "/api/aps/retry") => retry(app, request),
         ("POST", "/api/engine/restart") => restart_engine(app),
         ("GET", "/api/aps") => {
             let live = app.live.snapshot();
@@ -67,6 +92,19 @@ pub fn handle(app: &Arc<App>, request: &Request) -> Response {
         ("GET", "/api/clients") => {
             let live = app.live.snapshot();
             Response::json(200, json!({ "clients": live.clients }))
+        }
+        ("POST", "/api/history/query") => {
+            let Ok(filter) = serde_json::from_slice(&request.body) else {
+                return Response::error(400, "无效的查询条件");
+            };
+            let history = app.live.lock().history.clone();
+            let Some(history) = history else {
+                return Response::error(503, "历史服务不可用");
+            };
+            match history.read(filter) {
+                Ok(data) => Response::json(200, data),
+                Err(e) => Response::error(503, format!("历史查询失败 · {e}")),
+            }
         }
         ("GET", "/api/log") => {
             let live = app.live.snapshot();
@@ -148,10 +186,7 @@ fn status(app: &Arc<App>) -> Response {
             config.version,
         )
     };
-    let pending = {
-        let engine = app.engine.lock().unwrap();
-        engine.applied_version() != Some(stored_version_value)
-    };
+    let applied = app.engine.lock().unwrap().applied_version();
     Response::json(
         200,
         json!({
@@ -162,7 +197,10 @@ fn status(app: &Arc<App>) -> Response {
             "clients": live.clients,
             "counters": live.counters,
             "log": live.log.iter().rev().take(80).collect::<Vec<_>>(),
-            "pending_apply": pending,
+            "pending_apply": applied != Some(stored_version_value),
+            "applied_version":applied,
+            "stored_version":stored_version_value,
+            "revision":live.revision,
         }),
     )
 }
@@ -196,9 +234,42 @@ fn replace_config(app: &Arc<App>, request: &Request) -> Response {
     Response::json(200, json!({ "version": saved.version }))
 }
 
-fn apply(app: &Arc<App>) -> Response {
+fn retry(app: &Arc<App>, request: &Request) -> Response {
+    #[derive(serde::Deserialize)]
+    struct Retry {
+        mac: String,
+        version: u64,
+        retry_id: u64,
+    }
+    let Ok(task) = serde_json::from_slice::<Retry>(&request.body) else {
+        return Response::error(400, "需要 mac、version 和 retry_id");
+    };
+    let store = app.store.lock().unwrap();
+    if task.version != store.config().version {
+        return Response::error(409, "已保存配置已变化，请重新下发");
+    }
+    let result = app
+        .engine
+        .lock()
+        .unwrap()
+        .retry(task.mac, task.version, task.retry_id);
+    match result {
+        Ok(()) => Response::json(200, json!({"status":"retrying"})),
+        Err(e) => Response::error(409, e),
+    }
+}
+
+fn apply(app: &Arc<App>, request: &Request) -> Response {
     let config = {
         let store = app.store.lock().unwrap();
+        if !request.body.is_empty() {
+            let Ok(body) = serde_json::from_slice::<Value>(&request.body) else {
+                return Response::error(400, "下发请求格式无效");
+            };
+            if body["version"].as_u64() != Some(store.config().version) {
+                return Response::error(409, "当前配置已变化，请还原后再下发");
+            }
+        }
         store.config().clone()
     };
     let result = {
@@ -216,11 +287,9 @@ fn apply(app: &Arc<App>) -> Response {
 
 fn restart_engine(app: &Arc<App>) -> Response {
     let result = {
-        let mut live = app.live.lock();
-        let engine = app.engine.lock().unwrap();
-        let result = engine.restart();
+        let result = app.engine.lock().unwrap().restart();
         if result.is_ok() {
-            live.note("info", "协议引擎重新启动");
+            app.live.lock().note("info", "协议引擎重新启动");
         }
         result
     };

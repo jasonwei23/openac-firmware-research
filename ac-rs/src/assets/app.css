@@ -340,3 +340,59 @@ nav { gap:5px; }
 .policy-choices label { display:flex; align-items:center; gap:8px; padding:6px 0; }
 .policy-choices input[type=checkbox] { width:16px; height:16px; }
 @media(max-width:760px){.profile-row { grid-template-columns:1fr; gap:8px; }}
+.sidebar { overflow-y:auto; }
+#subnav:not(:empty) { display:flex; gap:20px; overflow-x:auto; margin:0 0 18px; border-bottom:1px solid var(--line); }
+#subnav button { background:none; border:none; border-bottom:3px solid transparent; padding:9px 3px; white-space:nowrap; color:var(--text-dim); cursor:pointer; font:inherit; }
+#subnav button[aria-pressed=true] { color:var(--blue); border-color:var(--blue); font-weight:600; }
+#modal-body>.wide { grid-column:1/-1; }
+#modal-body [hidden] { display:none; }
+.advanced { border-top:1px solid var(--line); padding-top:12px; }
+.advanced summary { color:var(--blue); cursor:pointer; }
+.advanced[open] summary { margin-bottom:14px; }
+#radio-cards { grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); }
+#report-table td { max-width:240px; white-space:normal; overflow-wrap:anywhere; }
+#report-table { min-width:800px; }
+.view[data-view=reports] .panel { overflow-x:auto; }
+.panel-head select { width:auto; max-width:100%; min-width:112px; }
+
+.delivery { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.delivery .switch { flex-shrink:0; }
+#report-table { min-width:940px; }
+#report-table .report-ok { color:#087456; }
+#report-table .report-check { color:#91540c; }
+#aps-table .report-note { color:#8b5209; font-size:12px; margin-top:4px; }
+#aps-table td:nth-child(7) { white-space:normal; min-width:175px; max-width:340px; }
+#aps-table td:nth-child(7) button { margin-top:6px; }
+
+#history-filter,.history-footer {display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:14px}
+#history-filter input {flex:1 1 260px;min-width:0}
+#history-filter select {width:auto}
+.history-scroll {overflow:auto}
+#history-table td {white-space:nowrap}
+#history-table td:last-child {white-space:normal;min-width:220px;overflow-wrap:anywhere}
+.history-footer span {margin-right:auto}
+.badge.event-join {background:#e3f6ec;color:#186346}
+.badge.event-warn,.badge.event-leave {background:#fff3da;color:#8a5500}
+.badge.event-error {background:#fee7e7;color:#a62222}
+.badge.event-roam {background:#e4efff;color:#1857a4}
+
+.batch-tools {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 4px}
+.batch-tools input[type=text] {flex:1 1 210px;max-width:340px}
+.batch-tools select {width:auto;max-width:100%}
+.batch-tools .hint {margin-right:auto}
+.batch-scroll {overflow:auto;max-height:42vh;margin-top:14px}
+#batch-table th {position:sticky;top:0;background:#f5f8fc}
+#batch-table td {white-space:nowrap}
+#batch-table tr.selected td {background:#eef6ff}
+#batch-table input,.batch-warning input {accent-color:var(--blue);width:16px;height:16px;cursor:pointer}
+#batch-choices[hidden] {display:none}
+#batch-choices {margin-top:14px}
+.batch-diff {border-top:1px solid var(--line);padding-top:10px;overflow-wrap:anywhere;min-width:0}
+.batch-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:6px;font-size:12px;line-height:1.8}
+.batch-pair>div {background:#f5f7fa;padding:10px;border-radius:6px}
+.batch-pair>div:last-child {background:#edf6ff;color:#124e92}
+.batch-pair>div:before {content:"当前草稿";display:block;font-size:11px}
+.batch-pair>div:last-child:before {content:"修改后"}
+#modal-body label.batch-warning {flex-direction:row;align-items:center;background:#fff3dc;color:#834500;padding:10px}
+@media(max-width:600px){.batch-pair {grid-template-columns:1fr}.batch-tools .btn {flex:1}}
+.batch-band {margin-top:6px}

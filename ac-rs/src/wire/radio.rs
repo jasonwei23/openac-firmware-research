@@ -60,7 +60,12 @@ fn rate_set_payload(radio_id: u8) -> Vec<u8> {
 }
 
 /// One radio's whole block, in the vendor's element order.
-pub fn radio_block(radio: &Radio) -> Vec<u8> {
+#[cfg(test)]
+fn radio_block(radio: &Radio) -> Vec<u8> {
+    configured_block(radio, None)
+}
+
+pub fn configured_block(radio: &Radio, rates: Option<&crate::config::Rates>) -> Vec<u8> {
     let radio_id = radio.id;
     let band_5g = radio.band == "5g";
     let mode = if band_5g { MODE_5G } else { MODE_2G };
@@ -106,18 +111,26 @@ pub fn radio_block(radio: &Radio) -> Vec<u8> {
     custom.extend_from_slice(&CUSTOM_SUFFIX);
     block.extend(vendor_element(PRIVATE_CUSTOM_RADIO_PARAM, &custom, 0, 0));
     // Private 10: the rate sets.
-    block.extend(vendor_element(PRIVATE_RATE, &rate_set_payload(radio_id), 0, 0));
+    let rate_payload = match rates {
+        Some(r) => {
+            let mut payload = super::settings::rate_bytes(r).expect("validated rate settings");
+            payload[0] = radio_id;
+            payload.to_vec()
+        }
+        None => rate_set_payload(radio_id),
+    };
+    block.extend(vendor_element(PRIVATE_RATE, &rate_payload, 0, 0));
     if band_5g {
         block.extend(vendor_element(
             PRIVATE_11AC_RATE,
-            &[radio_id, 0, RATE_11AC_CONSTANT, 0],
+            &[radio_id, 0, if rates.is_some_and(|r| r.disable_11ac) {0} else {RATE_11AC_CONSTANT}, 0],
             0,
             0,
         ));
     }
     block.extend(vendor_element(
         PRIVATE_11AX_RATE,
-        &[radio_id, 0, RATE_11AX_CONSTANT, 0],
+        &[radio_id, 0, if rates.is_some_and(|r| r.disable_11ax) {0} else {RATE_11AX_CONSTANT}, 0],
         0,
         0,
     ));

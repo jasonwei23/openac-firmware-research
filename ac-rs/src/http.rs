@@ -142,7 +142,7 @@ fn route(app: &Arc<App>, request: &Request) -> Response {
         ));
         return response;
     }
-    api::handle(app, request)
+    api::handle(app, request).caching("no-store")
 }
 
 fn authorised(app: &Arc<App>, request: &Request) -> bool {
@@ -224,14 +224,18 @@ fn events(app: &Arc<App>, mut stream: TcpStream, request: &Request) -> std::io::
                 Cache-Control: no-store\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\n\r\n";
     stream.write_all(head.as_bytes())?;
     stream.flush()?;
-    let mut last = u64::MAX;
+    let mut last = None;
     loop {
         let snapshot = app.live.snapshot();
-        if snapshot.revision != last {
-            last = snapshot.revision;
-            let stored_version=app.store.lock().unwrap().config().version;
+        let stored_version=app.store.lock().unwrap().config().version;
+        let applied=app.engine.lock().unwrap().applied_version();
+        let key = (snapshot.revision,stored_version,applied);
+        if last != Some(key) {
+            last = Some(key);
             let payload = serde_json::json!({
                 "stored_version":stored_version,
+                "applied_version":applied,
+                "pending_apply":applied!=Some(stored_version),
                 "revision": snapshot.revision,
                 "uptime": now().saturating_sub(app.started),
                 "engine": snapshot.engine,

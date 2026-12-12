@@ -35,10 +35,14 @@ pub struct AccessPoint {
     pub joins: u64,
     pub running_since: Option<u64>,
     pub radios: Vec<ApRadio>,
+    pub services_seen: Option<u64>,
     pub clients: u32,
     pub push_state: String,
     pub target_version: Option<u64>,
     pub confirmed_version: Option<u64>,
+    pub retry_id: Option<u64>,
+    pub push_operation: String,
+    pub removal_warnings: u32,
     pub push_total: usize,
     pub push_done: usize,
     pub firmware: String,
@@ -63,10 +67,14 @@ impl AccessPoint {
             joins: 0,
             running_since: None,
             radios: Vec::new(),
+            services_seen: None,
             clients: 0,
             push_state: String::new(),
             target_version: None,
             confirmed_version: None,
+            retry_id: None,
+            push_operation: String::new(),
+            removal_warnings: 0,
             push_total: 0,
             push_done: 0,
             firmware: String::new(),
@@ -80,10 +88,10 @@ pub struct Client {
     pub mac: String,
     pub ip: String,
     pub ssid: String,
+    pub ssid_inferred: bool,
     pub ap_mac: String,
     pub band: String,
     pub rssi: i32,
-    /// The rate the AP negotiated with this client, kbit/s.
     /// The rate the AP negotiated with this client, kbit/s.
     pub rate_kbps: u32,
     pub rx_kbps: u32,
@@ -104,6 +112,7 @@ pub struct Client {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Counters {
+    pub unmatched_dtls: u64,
     pub discovery_requests: u64,
     pub join_requests: u64,
     pub configuration_updates: u64,
@@ -155,6 +164,7 @@ pub struct Tap {
 
 #[derive(Default)]
 pub struct Live {
+    pub history: Option<crate::history::History>,
     pub revision: u64,
     pub engine: EngineState,
     pub aps: BTreeMap<String, AccessPoint>,
@@ -169,6 +179,29 @@ pub struct Live {
 impl Live {
     pub fn touch(&mut self) {
         self.revision += 1;
+    }
+
+    fn record_change(&self, mac: &str, previous: Option<&str>, source: &str) {
+        let (Some(h), Some(c)) = (&self.history, self.clients.get(mac)) else {
+            return;
+        };
+        match previous {
+            None => h.station("join", c, source),
+            Some(old) if old != c.ap_mac => h.station("roam", c, &format!("从 {old} 切换")),
+            _ => {}
+        }
+    }
+
+    fn drop_ap_clients(&mut self, mac: &str, reason: &str) {
+        self.clients.retain(|_, c| {
+            if c.ap_mac != mac {
+                return true;
+            }
+            if let Some(h) = &self.history {
+                h.station("leave", c, reason);
+            }
+            false
+        });
     }
 
     /// Record one message an AP sent. Kept cheap: a counter, a size, and the
@@ -194,6 +227,7 @@ impl Live {
         report: &[u8],
     ) {
         let now = now();
+        let previous = self.clients.get(mac).map(|c| c.ap_mac.clone());
         let band_name = match band {
             Some(1) => "2.4G".to_string(),
             Some(2) => "5G".to_string(),
@@ -206,6 +240,7 @@ impl Live {
                 mac: mac.to_string(),
                 ip: String::new(),
                 ssid: String::new(),
+                ssid_inferred: false,
                 ap_mac: ap_mac.to_string(),
                 band: band_name.clone(),
                 rssi,
@@ -221,6 +256,7 @@ impl Live {
         if entry.ap_mac != ap_mac {
             entry.roams += 1;
             entry.band.clear();
+            entry.rate_kbps = 0;
             entry.ip.clear();
             entry.ap_mac = ap_mac.to_string();
         }
@@ -230,6 +266,7 @@ impl Live {
         }
         entry.report = report.iter().map(|byte| format!("{byte:02x}")).collect();
         entry.last_seen = now;
+        self.record_change(mac, previous.as_deref(), "关联上报");
         self.refresh_client_counts();
         self.touch();
     }
@@ -245,18 +282,26 @@ impl Live {
             ap.state = "offline".into();
             ap.running_since = None;
             ap.radios.clear();
+            ap.services_seen = None;
+            ap.pushed.clear();
             ap.confirmed_version = None;
             ap.push_done = 0;
+            ap.retry_id = None;
+            ap.push_operation.clear();
+            ap.removal_warnings = 0;
             ap.push_total = 0;
             ap.push_state = "offline".into();
-            self.clients.retain(|_, c| c.ap_mac != mac);
+            self.drop_ap_clients(mac, "AP 离线");
             self.refresh_client_counts();
             self.touch();
         }
     }
 
     pub fn client_removed(&mut self, mac: &str) {
-        if self.clients.remove(mac).is_some() {
+        if let Some(c) = self.clients.remove(mac) {
+            if let Some(h) = &self.history {
+                h.station("leave", &c, "终端离开");
+            }
             self.refresh_client_counts();
             self.touch();
         }
@@ -270,34 +315,21 @@ impl Live {
         }
     }
 
-    /// The SSID a client is on: the AP reports the band but not the service, so
-    /// the engine works it out from the plan (one service on that radio means no
-    /// ambiguity) and fills it in here.
-    pub fn client_ssid(&mut self, mac: &str, ssid: Option<&str>) {
-        let Some(ssid) = ssid else {
-            return;
-        };
-        if let Some(entry) = self.clients.get_mut(mac) {
-            if entry.ssid != ssid {
-                entry.ssid = ssid.to_string();
-                self.touch();
-            }
-        }
-    }
-
     /// A batch of records from the AP's own client table: refreshed RSSI, even
     /// for a client that is not re-associating.
     pub fn client_statistics(&mut self, records: &[(String, u8, i32, u32, String)], ap_mac: &str) {
         let mut changed = false;
         let now = now();
         for (mac, band, rssi, rate, record) in records {
-            if !self.clients.contains_key(mac) {
+            let previous = self.clients.get(mac).map(|c| c.ap_mac.clone());
+            if previous.is_none() {
                 self.clients.insert(
                     mac.clone(),
                     Client {
                         mac: mac.clone(),
                         ip: String::new(),
                         ssid: String::new(),
+                        ssid_inferred: false,
                         ap_mac: ap_mac.to_string(),
                         band: String::new(),
                         rssi: *rssi,
@@ -331,6 +363,7 @@ impl Live {
                 } else if *band == 2 {
                     entry.band = "5G".to_string();
                 }
+                self.record_change(mac, previous.as_deref(), "终端表首次发现");
                 changed = true;
             }
         }
@@ -354,7 +387,11 @@ impl Live {
             return stale;
         }
         for mac in &stale {
-            self.clients.remove(mac);
+            if let Some(c) = self.clients.remove(mac) {
+                if let Some(h) = &self.history {
+                    h.station("leave", &c, "上报超时");
+                }
+            }
         }
         self.refresh_client_counts();
         self.touch();
@@ -419,7 +456,7 @@ impl Live {
     /// Returns true when the BSS list differs from the last report.
     pub fn ap_services(&mut self, ap_mac: &str, services: &[(u8, String)]) -> bool {
         let entry = self.ap(ap_mac);
-        let mut changed = false;
+        let mut changed = entry.services_seen.replace(now()).is_none();
         for radio in entry.radios.iter_mut() {
             let bssids: Vec<String> = services
                 .iter()
@@ -452,15 +489,20 @@ impl Live {
                 changed = true;
             }
         }
+        self.refresh_client_counts();
         self.touch();
         changed
     }
 
     pub fn note(&mut self, level: &str, text: impl Into<String>) {
+        let text = text.into();
+        if let Some(h) = &self.history {
+            h.record(level, "", "", text.clone());
+        }
         self.log.push(LogLine {
             at: now(),
             level: level.to_string(),
-            text: text.into(),
+            text,
         });
         if self.log.len() > LOG_LINES {
             let drop = self.log.len() - LOG_LINES;
@@ -480,7 +522,7 @@ impl Live {
 
     pub fn forget_ap(&mut self, mac: &str) {
         self.aps.remove(mac);
-        self.clients.retain(|_, client| client.ap_mac != mac);
+        self.drop_ap_clients(mac, "AP 已移除");
         self.touch();
     }
 }
@@ -509,11 +551,43 @@ impl Shared {
 
     pub fn snapshot(&self) -> LiveSnapshot {
         let live = self.lock();
+        // Infer only from a fresh post-confirmation report on the same AP
+        // and band. Never persist guesses across roaming or policy changes.
+        let timestamp = now();
+        let clients = live
+            .clients
+            .values()
+            .cloned()
+            .map(|mut client| {
+                if let Some(ap) = live.aps.get(&client.ap_mac) {
+                    if ap.state == "running"
+                        && matches!(ap.push_state.as_str(), "verified" | "mismatch")
+                        && ap
+                            .services_seen
+                            .is_some_and(|t| timestamp.saturating_sub(t) < 300)
+                    {
+                        if let Some(r) = ap
+                            .radios
+                            .iter()
+                            .find(|r| r.band == client.band && matches!(r.id, 1 | 2))
+                        {
+                            if let [ssid] = r.bssids.as_slice() {
+                                if !ssid.is_empty() {
+                                    client.ssid = ssid.clone();
+                                    client.ssid_inferred = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                client
+            })
+            .collect();
         LiveSnapshot {
             revision: live.revision,
             engine: live.engine.clone(),
             aps: live.aps.values().cloned().collect(),
-            clients: live.clients.values().cloned().collect(),
+            clients,
             counters: live.counters.clone(),
             log: live.log.clone(),
             wire: live.wire.clone(),
@@ -623,4 +697,31 @@ fn stats_restore_and_late_departures_do_not_break_roaming() {
     live.ap("b");
     live.offline("b");
     assert!(live.clients.is_empty());
+}
+
+#[test]
+fn ssid_inference_needs_one_recent_report_on_the_same_band() {
+    let shared = Shared::default();
+    {
+        let mut live = shared.lock();
+        let ap = live.ap("a");
+        ap.state = "running".into();
+        ap.push_state = "verified".into();
+        live.client_associated("sta", "a", -52, Some(2), &[]);
+        live.ap_services("a", &[(1, "Other".into()), (2, "Office".into())]);
+    }
+    let client = &shared.snapshot().clients[0];
+    assert_eq!(client.ssid, "Office");
+    assert!(client.ssid_inferred);
+    shared
+        .lock()
+        .ap_services("a", &[(2, "Office".into()), (2, "Guest".into())]);
+    assert!(shared.snapshot().clients[0].ssid.is_empty());
+    shared.lock().ap_services("a", &[(2, "Office".into())]);
+    shared.lock().ap("a").services_seen = Some(now() - 301);
+    assert!(shared.snapshot().clients[0].ssid.is_empty());
+    shared
+        .lock()
+        .client_associated("sta", "b", -55, Some(2), &[]);
+    assert!(shared.snapshot().clients[0].ssid.is_empty());
 }

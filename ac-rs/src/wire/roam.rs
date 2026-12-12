@@ -45,9 +45,9 @@ fn band_block(trigger: i8, kick: bool, low_rssi: i8, rate_trigger: u8, low_rate:
 /// The 36-byte payload private 87 carries.
 pub fn roaming_payload(roam: &Roam) -> Vec<u8> {
     let mut payload = Vec::with_capacity(36);
-    payload.push(u8::from(roam.feature_11k));
-    payload.push(u8::from(roam.feature_11v));
-    payload.push(u8::from(roam.feature_11r));
+    payload.push(u8::from(roam.enabled && roam.feature_11k));
+    payload.push(u8::from(roam.enabled && roam.feature_11v));
+    payload.push(u8::from(roam.enabled && roam.feature_11r));
     payload.extend_from_slice(&band_block(
         roam.band2_trigger_dbm,
         roam.band2_low_rssi_kick,

@@ -11,6 +11,7 @@ mod crypto;
 mod dtls;
 mod push;
 mod radio;
+pub(crate) mod settings;
 mod roam;
 mod telemetry;
 mod wlan;
@@ -37,6 +38,7 @@ const CLIENT_IDLE_SECONDS: u64 = 300;
 
 pub enum Command {
     Apply(Box<Config>),
+    Retry { mac: String, version: u64, id: u64, reply: SyncSender<Result<(), String>> },
     /// Drop one client so it re-associates, which is how band steering and load
     /// balancing act on a station: a controller cannot move it, only let it go.
     Kick { mac: String, ap: String, band: u8 },
@@ -72,6 +74,15 @@ impl EngineHandle {
         commands
             .try_send(Command::Apply(Box::new(config)))
             .map_err(|_| "协议引擎忙，请稍后重试".to_string())
+    }
+
+    pub fn retry(&self, mac: String, version: u64, id: u64) -> Result<(), String> {
+        let (reply, rx) = sync_channel(1);
+        self.commands.as_ref().ok_or("协议引擎不可用")?
+            .try_send(Command::Retry { mac, version, id, reply })
+            .map_err(|_| "协议引擎忙，请稍后重试")?;
+        rx.recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "未收到引擎回复，请刷新确认任务状态")?
     }
 
     pub fn restart(&self) -> Result<(), String> {
@@ -265,6 +276,8 @@ struct Pending {
 
 struct Peer {
     pending: Option<Pending>,
+    paused: Option<(u64, Pending)>,
+    removal_warnings: u32,
     failed: bool,
     last_rx: Instant,
     total: usize,
@@ -284,6 +297,7 @@ struct Peer {
     state: &'static str,
     /// The last DTLS complaint, so a retrying AP does not fill the log.
     last_error: String,
+    operation: String,
 }
 
 /// One message in the service push: the vendor sends a service, then its
@@ -337,6 +351,9 @@ fn insert_rekeys(
         }
     }
     for step in steps {
+        if let Step::Remove {radio,wlan} = step {
+            if !queued.insert((radio,wlan)) { continue; }
+        }
         if let Step::Add { radio, service } = step {
             if let Some(entry) = services.get(service) {
                 let key = (radio, entry.id as u8);
@@ -363,6 +380,8 @@ impl Peer {
     fn new() -> Peer {
         Peer {
             pending: None,
+            paused: None,
+            removal_warnings: 0,
             failed: false,
             last_rx: Instant::now(),
             total: 0,
@@ -375,10 +394,36 @@ impl Peer {
             steps: VecDeque::new(),
             state: "discovering",
             last_error: String::new(),
+            operation: String::new(),
         }
     }
 
+    // A failed command is kept only for this peer and this push. A fresh
+    // sequence on explicit resume prevents a late ACK completing a retry.
+    fn pause(&mut self) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        self.paused = self.pending.take().map(|p| (NEXT.fetch_add(1, Ordering::Relaxed), p));
+        self.failed = true;
+    }
+
+    fn resume(&mut self, id: u64) -> Result<Vec<u8>, String> {
+        if !self.failed || self.paused.as_ref().map(|(token,_)| *token) != Some(id) {
+            return Err("失败步骤已变化，请刷新后重试".into());
+        }
+        let (_, mut pending) = self.paused.take().unwrap();
+        pending.message[12] = self.next_sequence();
+        pending.retries = 0;
+        pending.sent = Instant::now();
+        let message = pending.message.clone();
+        self.pending = Some(pending);
+        self.failed = false;
+        Ok(message)
+    }
+
     fn start_push(&mut self) {
+        self.paused = None;
+        self.removal_warnings = 0;
         self.pending = None;
         self.failed = false;
         self.total = self.remaining();
@@ -395,9 +440,12 @@ impl Peer {
         if kind != p.expected || seq != p.message[12] || result.is_none() {
             return false;
         }
-        let tolerable = p.tolerate_rejection;
-        self.pending = None;
-        self.failed = result != Some(0) && !tolerable;
+        if result != Some(0) && !p.tolerate_rejection {
+            self.pause();
+        } else {
+            if result != Some(0) { self.removal_warnings += 1; }
+            self.pending = None;
+        }
         true
     }
 
@@ -472,6 +520,10 @@ impl Engine {
                         *version.lock().unwrap() = Some(self.config.version);
                         self.requeue_all();
                     }
+                    Command::Retry {mac,version,id,reply} => {
+                        let result = self.retry_step(socket, &mac, version, id);
+                        let _ = reply.send(result);
+                    }
                     Command::Kick { mac, ap, band } => self.kick(socket, &mac, &ap, band),
                     Command::Restart => return Outcome::Restart,
                     Command::Stop => return Outcome::Stop,
@@ -534,6 +586,22 @@ impl Engine {
     }
 
     /// Start the system burst again for every AP that is running.
+    fn retry_step(&mut self, socket: &UdpSocket, mac: &str, version: u64, id: u64) -> Result<(), String> {
+        if self.config.version != version {
+            return Err("引擎版本已变化，请重新下发".into());
+        }
+        let (&address, peer) = self.peers.iter_mut()
+            .find(|(_,p)|p.mac == mac && p.state == "run" && p.session.as_ref().is_some_and(dtls::Session::established))
+            .ok_or("AP 已离线或正在重新连接")?;
+        let message = peer.resume(id)?;
+        self.send_message(socket, address, &message);
+        self.progress(address,"pushing");
+        let mut live = self.shared.lock();
+        live.counters.configuration_updates += 1;
+        live.note("info",format!("{mac} · 已重试 v{version} 的失败步骤"));
+        Ok(())
+    }
+
     fn requeue_all(&mut self) {
         let addresses: Vec<SocketAddr> = self
             .peers
@@ -635,7 +703,7 @@ impl crate::profiles::Plan<'_> {
             }
         }
         steps.push_back(Step::Statistics);
-        steps.push_back(Step::Roam);
+        if self.config.manage_roam { steps.push_back(Step::Roam); }
         steps.push_back(Step::Led);
         if !self.config.push.checksum.is_empty() {
             steps.push_back(Step::Checksum);
@@ -652,8 +720,16 @@ impl crate::profiles::Plan<'_> {
             block.extend_from_slice(&push::local_ipv6());
             blocks.push(block);
         }
+        let overrides = settings::Settings::new(self.config).expect("validated settings");
         for block in push::recorded_system() {
+            // Custom roaming and LED commands follow WLAN setup. Do not send
+            // conflicting captured values first.
+            if block.starts_with(&[0,37]) && block.len()>=14 &&
+                (block[10..12]==[0,57] || block[10..12]==[0,85] || (self.config.manage_roam && block[10..12]==[0,87])) {
+                continue;
+            }
             let mut block = block.clone();
+            overrides.patch(&mut block,self.config);
             if block.starts_with(&[0, capwap::EL_LOCAL_IPV4 as u8, 0, 4]) && block.len() >= 8 {
                 if let Ok(ip) = self.config.ac.ipv4.parse::<std::net::Ipv4Addr>() {
                     block[4..8].copy_from_slice(&ip.octets());
@@ -666,7 +742,8 @@ impl crate::profiles::Plan<'_> {
 
     /// One Configuration Update per radio, built from the console's settings.
     fn radio_blocks(&self) -> Vec<Vec<u8>> {
-        self.radios.iter().map(radio::radio_block).collect()
+        let rates = self.config.manage_rates.then_some(&self.config.rates);
+        self.radios.iter().map(|r| radio::configured_block(r, rates)).collect()
     }
 
 
@@ -747,6 +824,16 @@ impl Engine {
                 return;
             }
         };
+        if !dtls::starts_handshake(payload)
+            && self.peers.get(&peer_address).is_none_or(|p| p.session.is_none())
+        {
+            let mut live = self.shared.lock();
+            live.counters.unmatched_dtls += 1;
+            if live.counters.unmatched_dtls.is_power_of_two() {
+                live.note("warn",format!("{peer_address}: 无对应 DTLS 会话，已丢弃记录，等待 AP 重新握手"));
+            }
+            return;
+        }
         let peer = self.peers.entry(peer_address).or_insert_with(Peer::new);
         // A reboot can reuse the UDP tuple. Keep serving the old session
         // until the replacement has completed its Finished exchange.
@@ -887,6 +974,7 @@ impl Engine {
                     };
                     self.touch_peer(peer_address, |peer| {
                         peer.pending = None;
+                        peer.paused = None;
                         peer.queue.clear();
                         peer.radios.clear();
                         peer.steps.clear();
@@ -1066,10 +1154,6 @@ impl Engine {
                         ));
                     }
                     self.shared.lock().client_associated(&mac, &ap_mac, rssi, band, &trailing);
-                    if let Some(band) = band {
-                        let ssid = self.ssid_for(&ap_mac, band);
-                        self.shared.lock().client_ssid(&mac, ssid.as_deref());
-                    }
                     lines.push(format!("{mac} associated at {rssi} dBm"));
                 }
                 Some(clients::Event::Disassociated { mac }) => {
@@ -1092,18 +1176,7 @@ impl Engine {
                             )
                         })
                         .collect();
-                    let bands: Vec<(String, u8)> = records
-                        .iter()
-                        .map(|record| (record.mac.clone(), record.band))
-                        .collect();
-                    {
-                        let mut live = self.shared.lock();
-                        live.client_statistics(&batch, &ap_mac);
-                    }
-                    for (mac, band) in bands {
-                        let ssid = self.ssid_for(&ap_mac, band);
-                        self.shared.lock().client_ssid(&mac, ssid.as_deref());
-                    }
+                    self.shared.lock().client_statistics(&batch, &ap_mac);
                 }
                 Some(clients::Event::Services(services)) => {
                     let names: Vec<String> = services
@@ -1115,7 +1188,7 @@ impl Engine {
                         if peer.state == "run" && peer.remaining() == 0 && !peer.failed && peer.total > 0 {
                             let mut expected = Vec::new();
                             for step in self.config.plan(&ap_mac).service_steps() {
-                                if let Step::Add { radio, service } = step {
+        if let Step::Add { radio, service } = step {
                                     expected.push((radio, self.config.services[service].ssid.clone()));
                                 }
                             }
@@ -1176,34 +1249,6 @@ impl Engine {
             }
         }
         (replies, before_result)
-    }
-
-    /// Which SSID an AP serves on one band, when that is unambiguous. The AP
-    /// reports a client's band and RSSI but not the service it joined, so this
-    /// is worked out from the plan: one service on the radio means one answer.
-    fn ssid_for(&self, ap_mac: &str, band: u8) -> Option<String> {
-        let plan = self.config.plan(ap_mac);
-        let radio = plan
-            .radios
-            .iter()
-            .find(|radio| radio.enabled && ((band == 2) == (radio.band == "5g")))?;
-        let mut names: Vec<String> = plan
-            .bindings()
-            .into_iter()
-            .filter(|(id, _, _)| *id == radio.id)
-            .filter_map(|(_, wlan, _)| {
-                self.config
-                    .service(u32::from(wlan))
-                    .map(|service| service.ssid.clone())
-            })
-            .collect();
-        names.sort();
-        names.dedup();
-        if names.len() == 1 {
-            names.pop()
-        } else {
-            None
-        }
     }
 
     fn join_response(&self, sequence: u8) -> Vec<u8> {
@@ -1293,6 +1338,21 @@ impl Engine {
             .get_mut(&peer_address)
             .map(|peer| peer.next_sequence())
             .unwrap_or(0);
+        let band = |id:u8| if id == 2 { "5 GHz" } else { "2.4 GHz" };
+        self.peers.get_mut(&peer_address).unwrap().operation = match &next {
+            Next::Radio(block) => format!("{} 射频", band(block[4])),
+            Next::System(block) if block.starts_with(&[0,37]) && block.len()>=12 =>
+                format!("系统参数 #{}",u16::from_be_bytes([block[10],block[11]])),
+            Next::System(_) => "控制器地址".into(),
+            Next::Step(Step::Add{radio,service}) => format!("{} 创建 WLAN {}",band(*radio),self.config.services[*service].id),
+            Next::Step(Step::Bandwidth{radio,wlan,..}) => format!("{} 限速 WLAN {wlan}",band(*radio)),
+            Next::Step(Step::Extension{radio,wlan}) => format!("{} 安全参数 WLAN {wlan}",band(*radio)),
+            Next::Step(Step::Remove{radio,wlan}) => format!("{} 移除 WLAN {wlan}",band(*radio)),
+            Next::Step(Step::Statistics) => "终端统计上报".into(),
+            Next::Step(Step::Roam) => "漫游参数".into(),
+            Next::Step(Step::Led) => "状态指示灯".into(),
+            Next::Step(Step::Checksum) => "配置校验".into(),
+        };
         let tolerate_rejection = matches!(&next, Next::Step(Step::Remove { .. }));
         let message = match next {
             Next::System(block) | Next::Radio(block) => capwap::encode_control(
@@ -1301,7 +1361,8 @@ impl Engine {
                 &block,
                 capwap::VENDOR_HEADER,
                 true,
-            ),            Next::Step(Step::Add { radio, service }) => {
+            ),
+            Next::Step(Step::Add { radio, service }) => {
                 let Some(entry) = self.config.services.get(service) else {
                     return;
                 };
@@ -1413,36 +1474,39 @@ impl Engine {
 
     fn progress(&self, addr: SocketAddr, state: &str) {
         let peer = &self.peers[&addr];
-        let plan = self.config.plan(&peer.mac);
+        let detail;
+        let state = if peer.failed || state.starts_with("重试") {
+            detail = format!("{state} · {}",peer.operation);
+            &detail
+        } else {state};
         let mut live = self.shared.lock();
         if let Some(ap) = live.aps.get_mut(&peer.mac) {
+            if state=="pushing" && peer.remaining()==peer.total {
+                ap.confirmed_version=None;
+            }
             ap.target_version = Some(self.config.version);
             ap.push_total = peer.total;
             ap.push_done = peer
                 .total
                 .saturating_sub(peer.remaining() + usize::from(peer.failed));
+            ap.retry_id = peer.paused.as_ref().map(|(id,_)| *id);
+            ap.removal_warnings = peer.removal_warnings;
+            ap.push_operation = if peer.pending.is_some() || peer.failed {
+                peer.operation.clone()
+            } else { String::new() };
             ap.push_state = state.to_owned();
             if state == "confirmed" {
                 ap.confirmed_version = Some(self.config.version);
                 // Remember the content this AP now holds, which is what the
                 // next push compares against to spot a service that changed.
-                let bindings = plan.bindings();
+                let bindings = self.config.plan(&peer.mac).bindings();
                 ap.pushed = bindings
                     .iter()
                     .map(|(radio, wlan, signature)| ((*radio, *wlan), *signature))
                     .collect();
-                // After a completed push the AP serves exactly this set, and
-                // its own list only arrives with the next status request, so
-                // show the plan until then.
-                for radio in ap.radios.iter_mut() {
-                    radio.bssids = bindings
-                        .iter()
-                        .filter(|(id, _, _)| *id == radio.id)
-                        .filter_map(|(_, wlan, _)| {
-                            self.config.service(u32::from(*wlan)).map(|service| service.ssid.clone())
-                        })
-                        .collect();
-                }
+                // Acknowledgements are not a new WLAN report.
+                ap.services_seen = None;
+                for radio in &mut ap.radios { radio.bssids.clear(); }
             }
             live.touch();
         }
@@ -1570,8 +1634,7 @@ impl Engine {
             }
             if task.retries >= 3 {
                 let seq = task.message[12];
-                peer.pending = None;
-                peer.failed = true;
+                peer.pause();
                 self.progress(addr, &format!("应答超时 · 序号 {seq}"));
                 continue;
             }
@@ -1631,6 +1694,23 @@ fn join_request_mac(message: &capwap::Message) -> Option<String> {
 #[cfg(test)]
 mod delivery_tests {
     use super::*;
+
+    #[test]
+    fn resume_is_single_use_and_rejects_old_ack() {
+        let mut peer = Peer::new();
+        peer.sequence=7;
+        peer.pending = Some(Pending{message:vec![7;16],expected:8,sent:Instant::now(),retries:3,tolerate_rejection:false});
+        peer.steps.push_back(Step::Checksum);
+        assert!(peer.acknowledge(8,7,Some(5)));
+        let token=peer.paused.as_ref().unwrap().0;
+        assert!(peer.resume(token+1).is_err());
+        assert_eq!(peer.resume(token).unwrap()[12],8);
+        assert!(peer.resume(token).is_err());
+        assert!(!peer.acknowledge(8,7,Some(0)));
+        assert_eq!(peer.remaining(),2);
+        assert!(peer.acknowledge(8,8,Some(0)));
+        assert_eq!(peer.remaining(),1);
+    }
 
     #[test]
     fn only_a_matching_result_completes_the_step() {
@@ -1709,7 +1789,7 @@ mod delivery_tests {
         ));
         peer.radios = engine.config.plan("").radio_blocks().into();
         peer.start_push();
-        assert_eq!(peer.total, 8, "two removals, two radio blocks, statistics, roam, LED and a checksum");
+        assert_eq!(peer.total, 7, "two removals, two radio blocks, statistics, LED and a checksum");
     }
 
     #[test]
@@ -1927,6 +2007,8 @@ fn scoped_wlans_and_radio_blocks_follow_group_changes() {
     let mac = "02:00:00:00:00:01";
     let plan = cfg.plan(mac);
     let steps = plan.service_steps();
+    assert_eq!(steps.iter().filter(|s| matches!(s, Step::Statistics)).count(), 1);
+    assert!(!plan.system_blocks().iter().any(|b| b.starts_with(&[0,37]) && b.get(10..12)==Some(&[0,85])));
     assert_eq!(steps.iter().filter(|s| matches!(s, Step::Remove { .. })).count(), 2);
     assert!(!steps.iter().any(|s| matches!(s, Step::Add { .. })));
     assert_ne!(plan.radio_blocks(), cfg.plan("").radio_blocks());

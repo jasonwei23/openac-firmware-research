@@ -62,7 +62,10 @@ impl SecurityMode {
     }
 
     pub fn needs_psk(self) -> bool {
-        matches!(self, SecurityMode::Wpa | SecurityMode::Wpa2 | SecurityMode::Wpa3)
+        matches!(
+            self,
+            SecurityMode::Wpa | SecurityMode::Wpa2 | SecurityMode::Wpa3
+        )
     }
 
     pub fn needs_radius(self) -> bool {
@@ -244,7 +247,7 @@ impl Default for Roam {
             band5_trigger_dbm: -80,
             feature_11k: true,
             feature_11v: true,
-            /// The vendor's own block carries `01`, so its 11r is on.
+            // The vendor's own block carries `01`, so its 11r is on.
             feature_11r: true,
             band2_low_rssi_dbm: -80,
             band5_low_rssi_dbm: -85,
@@ -337,7 +340,8 @@ pub struct Defences {
     pub dhcp_servers: Vec<DhcpServer>,
     pub arp_entries: Vec<ArpEntry>,
     /// Broadcast storm suppression, packets per second; 0 leaves it off.
-    pub storm_rate_pps: u32,
+    pub storm_rate_pps: u32, // legacy draft, never transmitted
+    pub storm_kbps: u32,
     /// Client keep-alive interval in seconds, private 5 in the push.
     pub keepalive_seconds: u32,
 }
@@ -468,6 +472,14 @@ pub struct Config {
     pub rates: Rates,
     pub roam: Roam,
     pub balance: Balance,
+    #[serde(default)]
+    pub manage_defences: bool,
+    #[serde(default)]
+    pub manage_rates: bool,
+    #[serde(default)]
+    pub manage_roam: bool,
+    #[serde(default)]
+    pub manage_free_auth: bool,
     pub statistics: Statistics,
     pub led: Led,
     pub defences: Defences,
@@ -505,6 +517,10 @@ impl Default for Config {
             rates: Rates::default(),
             roam: Roam::default(),
             balance: Balance::default(),
+            manage_rates: false,
+            manage_roam: false,
+            manage_defences: false,
+            manage_free_auth: false,
             statistics: Statistics::default(),
             led: Led::default(),
             defences: Defences::default(),
@@ -530,11 +546,12 @@ impl Config {
         if self.ac.admin_password.len() < 5 {
             out.push("管理密码至少 5 个字符".to_string());
         }
-        if self.services.len() > 16 {
-            out.push("最多 16 个无线服务".to_string());
+        if self.services.len() > usize::from(MAX_WLAN_ID) + 1 {
+            out.push("最多 4 个无线服务".to_string());
         }
         if !self.push.checksum.is_empty()
-            && (self.push.checksum.len() != 32 || !self.push.checksum.bytes().all(|b| b.is_ascii_hexdigit()))
+            && (self.push.checksum.len() != 32
+                || !self.push.checksum.bytes().all(|b| b.is_ascii_hexdigit()))
         {
             out.push("配置校验值需要 32 个十六进制字符".into());
         }
@@ -598,6 +615,9 @@ impl Config {
                     radio.band, radio.channel
                 ));
             }
+            if !(-95..=0).contains(&radio.rssi_kick_dbm) {
+                out.push(format!("{} 弱信号阈值应为 -95 至 0 dBm", radio.band));
+            }
             if !(1..=30).contains(&radio.tx_power_dbm) {
                 out.push(format!("{} 的发射功率需要在 1 到 30 dBm 之间", radio.band));
             }
@@ -608,6 +628,9 @@ impl Config {
             }
         }
         self.validate_profiles(&mut out);
+        if let Err(reason) = crate::wire::settings::validate(self) {
+            out.push(reason);
+        }
         out
     }
 
@@ -644,10 +667,9 @@ impl Config {
 
     /// The next free service id, which is the smallest unused one so a deleted
     /// service's slot is reused instead of the numbering drifting.
-    pub fn next_service_id(&self) -> u32 {
-        (1..=16)
+    pub fn next_service_id(&self) -> Option<u32> {
+        (0..=u32::from(MAX_WLAN_ID))
             .find(|id| self.services.iter().all(|service| service.id != *id))
-            .unwrap_or(16)
     }
 }
 
@@ -696,7 +718,8 @@ pub fn parse_mac(text: &str) -> Result<[u8; 6], String> {
     }
     let mut out = [0u8; 6];
     for (index, part) in parts.iter().enumerate() {
-        out[index] = u8::from_str_radix(part, 16).map_err(|_| format!("{text} 不是合法的 MAC 地址"))?;
+        out[index] =
+            u8::from_str_radix(part, 16).map_err(|_| format!("{text} 不是合法的 MAC 地址"))?;
     }
     Ok(out)
 }
@@ -776,35 +799,87 @@ impl Store {
             .version
             .checked_add(1)
             .ok_or_else(|| ConfigError("版本号溢出".into()))?;
+        // Alternate slots so an interrupted save cannot overwrite the
+        // previous revision belonging to the current main file.
+        let mut backup = serde_json::to_value(&self.config).expect("config serialises");
+        if let Some(fields) = backup.as_object_mut() {
+            fields.remove("ac");
+            fields.remove("push");
+        }
+        Self::write_file(&self.slot(self.config.version), &backup)?;
         self.write(&incoming)?;
         self.config = incoming.clone();
         Ok(incoming)
     }
 
+    fn slot(&self, version: u64) -> PathBuf {
+        let mut path = self.path.as_os_str().to_owned();
+        path.push(format!(".previous.{}", version % 2));
+        path.into()
+    }
+
+    pub fn previous(&self) -> Result<Config, ConfigError> {
+        let expected = self
+            .config
+            .version
+            .checked_sub(1)
+            .ok_or_else(|| ConfigError("没有上一版".into()))?;
+        let bytes = std::fs::read(self.slot(expected))
+            .map_err(|_| ConfigError("没有可读取的上一版配置".into()))?;
+        let mut previous: Config =
+            serde_json::from_slice(&bytes).map_err(|_| ConfigError("上一版配置损坏".into()))?;
+        if previous.version != expected {
+            return Err(ConfigError("历史版本不匹配".into()));
+        }
+        previous.ac = self.config.ac.clone();
+        previous.push = self.config.push.clone();
+        previous.reconcile(&self.config);
+        let errors = previous.problems();
+        if !errors.is_empty() {
+            return Err(ConfigError(errors.join("；")));
+        }
+        Ok(previous)
+    }
+
     fn write(&self, config: &Config) -> Result<(), ConfigError> {
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| ConfigError(format!("创建 {} 失败: {error}", parent.display())))?;
+        Self::write_file(&self.path, config)
+    }
+
+    fn write_file(path: &std::path::Path, config: &impl Serialize) -> Result<(), ConfigError> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(std::path::Path::new("."));
+        std::fs::create_dir_all(parent)
+            .map_err(|e| ConfigError(format!("创建配置目录失败：{e}")))?;
+        let temporary = parent.join(format!(
+            ".openac-{}-{}.tmp",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&temporary)
+            .map_err(|e| ConfigError(format!("创建临时文件失败：{e}")))?;
+        let result = (|| -> std::io::Result<()> {
+            serde_json::to_writer_pretty(&mut file, config)?;
+            file.write_all(b"\n")?;
+            file.sync_all()?;
+            std::fs::rename(&temporary, path)
+        })();
+        if let Err(e) = result {
+            let _ = std::fs::remove_file(&temporary);
+            return Err(ConfigError(format!("保存配置失败：{e}")));
         }
-        let text = serde_json::to_string_pretty(config).expect("config serialises");
-        let temporary = self.path.with_extension("json.new");
-        {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(true)
-                .write(true)
-                .mode(0o600)
-                .open(&temporary)
-                .map_err(|error| ConfigError(format!("写入 {} 失败: {error}", temporary.display())))?;
-            file.write_all(text.as_bytes())
-                .and_then(|_| file.write_all(b"\n"))
-                .and_then(|_| file.sync_all())
-                .map_err(|error| ConfigError(format!("写入配置失败: {error}")))?;
+        if let Err(e) = std::fs::File::open(parent).and_then(|dir| dir.sync_all()) {
+            eprintln!("配置目录同步失败：{e}");
         }
-        std::fs::rename(&temporary, &self.path)
-            .map_err(|error| ConfigError(format!("替换配置失败: {error}")))?;
         Ok(())
     }
 }
@@ -812,6 +887,42 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rollback_is_versioned_and_preserves_controller_settings() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!(
+            "openac-history-{}-{}",
+            std::process::id(),
+            crate::state::now()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("config.json");
+        let mut store = Store::open(path.clone()).unwrap();
+        assert!(store.previous().is_err());
+        let mut next = store.config().clone();
+        let old = next.services[0].ssid.clone();
+        next.services[0].ssid = "new".into();
+        next.ac.admin_password = "updated".into();
+        store.replace(next).unwrap();
+        let mut store = Store::open(path).unwrap();
+        let mut previous = store.previous().unwrap();
+        assert_eq!(previous.services[0].ssid, old);
+        assert_eq!(previous.ac.admin_password, "updated");
+        let slot = store.slot(previous.version);
+        assert_eq!(
+            std::fs::metadata(&slot).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(!std::fs::read_to_string(slot)
+            .unwrap()
+            .contains("admin_password"));
+        assert!(store.replace(previous.clone()).is_err());
+        previous.version = store.config().version;
+        store.replace(previous).unwrap();
+        assert_eq!(store.previous().unwrap().services[0].ssid, "new");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn defaults_are_valid() {
@@ -822,7 +933,10 @@ mod tests {
     fn a_short_key_is_refused() {
         let mut config = Config::default();
         config.services[0].psk = "short".to_string();
-        assert!(config.problems().iter().any(|problem| problem.contains("密钥")));
+        assert!(config
+            .problems()
+            .iter()
+            .any(|problem| problem.contains("密钥")));
     }
 
     #[test]
@@ -830,9 +944,15 @@ mod tests {
         // 0–3 come up on the air; 5 and 6 were acknowledged by nobody.
         let mut config = Config::default();
         config.services[0].id = 5;
-        assert!(config.problems().iter().any(|problem| problem.contains("0 到 3")));
+        assert!(config
+            .problems()
+            .iter()
+            .any(|problem| problem.contains("0 到 3")));
         config.services[0].id = 3;
-        assert!(config.problems().iter().all(|problem| !problem.contains("服务 ID")));
+        assert!(config
+            .problems()
+            .iter()
+            .all(|problem| !problem.contains("服务 ID")));
     }
 
     #[test]
@@ -845,7 +965,10 @@ mod tests {
             accounting_port: 1813,
             secret: "radius-secret".to_string(),
         };
-        assert!(config.problems().iter().any(|problem| problem.contains("企业级")));
+        assert!(config
+            .problems()
+            .iter()
+            .any(|problem| problem.contains("企业级")));
     }
 
     #[test]
@@ -878,7 +1001,8 @@ mod changes {
         let mut deleted = single.clone();
         deleted.services.clear();
         deleted.reconcile(&single);
-        let stored: Config = serde_json::from_slice(&serde_json::to_vec(&deleted).unwrap()).unwrap();
+        let stored: Config =
+            serde_json::from_slice(&serde_json::to_vec(&deleted).unwrap()).unwrap();
         assert_eq!(stored.retired, vec![(1, 1), (2, 1)]);
         let mut restored = initial.clone();
         restored.reconcile(&stored);

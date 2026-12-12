@@ -243,9 +243,9 @@ fn decode_wlan_list(payload: &[u8]) -> Option<Vec<(u8, String)>> {
     let body = &payload[8..];
     let at_four = u32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]) as usize;
     let at_zero = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
-    let count = if body.len() == at_four * 33 {
+    let count = if at_four.checked_mul(33) == Some(body.len()) {
         at_four
-    } else if body.len() == at_zero * 33 {
+    } else if at_zero.checked_mul(33) == Some(body.len()) {
         at_zero
     } else {
         return None;

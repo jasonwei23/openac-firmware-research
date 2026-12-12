@@ -403,12 +403,15 @@ impl Session {
             self.fail("DTLS 记录体被截断");
             return Vec::new();
         };
-        self.version = version;
-
+        // A delayed datagram from a previous association must not replace
+        // the negotiated version or reset the handshake on this UDP tuple.
+        if epoch == 0 && (self.established() || content_type == CONTENT_APPLICATION) {
+            return Vec::new();
+        }
         let plain;
         let fragment = if epoch > 0 {
             let Some(cipher) = self.read_cipher.as_ref() else {
-                self.fail("握手完成前收到加密记录");
+                // No keys for this epoch yet. Wait for the handshake retry.
                 return Vec::new();
             };
             match cipher.open(content_type, epoch, sequence, body, &version) {
@@ -416,15 +419,13 @@ impl Session {
                     plain = value;
                     plain.as_slice()
                 }
-                Err(reason) => {
-                    self.fail(&reason);
-                    return Vec::new();
-                }
+                Err(_) => return Vec::new(),
             }
         } else {
             body
         };
 
+        self.version = version;
         match content_type {
             CONTENT_ALERT => {
                 self.state = State::Failed;
@@ -440,7 +441,6 @@ impl Session {
             }
             CONTENT_APPLICATION => {
                 if self.state != State::Established {
-                    self.fail("握手完成前收到应用数据");
                     return Vec::new();
                 }
                 self.application_data.push(fragment.to_vec());
