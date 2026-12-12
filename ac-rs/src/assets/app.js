@@ -761,8 +761,11 @@ function effectiveServices(mac) {
       && ((radio.band === "5g" && service.band_5g) || (radio.band !== "5g" && service.band_2g))));
 }
 
-function apName(ap) {
-  return deviceFor(ap.mac)?.name || ap.name || ap.model || ap.mac;
+function apLabel(ap) {
+  return deviceFor(ap.mac)?.name || ap.name || ap.mac;
+}
+function apCardName(ap) {
+  return deviceFor(ap.mac)?.name || ap.name || ap.model || "接入点";
 }
 function deviceFor(mac) { return state.config.devices.find((item) => item.mac === mac); }
 
@@ -860,7 +863,7 @@ function renderMap() {
       orbit.append(dot);
     }
     orbit.append(el("div", { class: "hub" }, [el("strong", { text: String(members.length) }), "终端"]));
-    return el("div", { class: "cluster" }, [orbit, el("strong", { text: apName(ap) })]);
+    return el("div", { class: "cluster" }, [orbit, el("strong", { text: apLabel(ap) })]);
   });
   map.replaceChildren(...nodes);
 }
@@ -883,7 +886,7 @@ function renderApCards() {
     grid.append(el("div", { class: "ap-card" }, [
       el("header", {}, [
         el("div", {}, [
-          el("div", { text: apName(ap) }),
+          el("div", { text: apCardName(ap) }),
           el("div", { class: "mac", text: ap.mac }),
         ]),
         el("span", { class: `state ${ap.state}`, text: stateName(ap.state) }),
@@ -992,12 +995,16 @@ function apsTableRows(body, editable) {
   }
   for (const ap of aps) {
     const plan = planFor(ap.mac);
+    const services = effectiveServices(ap.mac);
     const radios = plan.radios.filter((radio) => radio.enabled)
-      .map((radio) => `${radio.band === "5g" ? "5G" : "2.4G"} CH ${radio.channel} / ${radio.tx_power_dbm} dBm`).join(" · ") || "射频关闭";
-    const ssids = effectiveServices(ap.mac).map((service) => service.ssid).join("、") || "无受管 SSID";
+      .map((radio) => {
+        const names = services.filter((service) => radio.band === "5g" ? service.band_5g : service.band_2g)
+          .map((service) => service.ssid);
+        return `${radio.band === "5g" ? "5G" : "2.4G"} CH ${radio.channel} / ${radio.tx_power_dbm} dBm（${names.join("、") || "无服务"}）`;
+      }).join(" · ") || "射频关闭";
     const nameCell = editable
-      ? el("button", { class: "btn small", text: apName(ap), title: `${ap.mac} · 编辑策略`, onclick: () => editProfile("devices", deviceFor(ap.mac), ap.mac) })
-      : el("div", {}, [el("strong", { text: apName(ap) }), el("div", { class: "muted mono", text: ap.mac })]);
+      ? el("button", { class: "btn small", text: apLabel(ap), title: `${ap.mac} · 编辑策略`, onclick: () => editProfile("devices", deviceFor(ap.mac), ap.mac) })
+      : el("div", {}, [el("strong", { text: apCardName(ap) }), el("div", { class: "muted mono", text: ap.mac })]);
     const progress = el("div", {}, [
       el("div", { text: pushLabel(ap) }),
       ap.push_state === "pushing" && ap.push_operation ? el("small", { class: "muted", text: ap.push_operation }) : null,
@@ -1010,7 +1017,7 @@ function apsTableRows(body, editable) {
       el("td", { text: ap.model || "—" }),
       el("td", {}, [el("span", { class: `state ${ap.state}`, text: stateName(ap.state) })]),
       el("td", { class: "muted", text: deviceFor(ap.mac)?.group || "未分组" }),
-      el("td", { class: "muted", text: `${radios} · ${ssids}` }),
+      el("td", { class: "muted", text: radios }),
       el("td", { text: ap.clients ?? 0 }),
       el("td", {}, [progress]),
       el("td", { text: ap.joins ?? 0 }),
@@ -1224,7 +1231,7 @@ function renderReports() {
       const format = (channel, dbm) => `CH ${channel} / ${dbm || "—"} dBm`;
       body.append(el("tr", {}, [
         el("td", {}, [
-          el("button", { class: "link", text: apName(ap), onclick: () => editProfile("devices", deviceFor(ap.mac), ap.mac) }),
+          el("button", { class: "link", text: apLabel(ap), onclick: () => editProfile("devices", deviceFor(ap.mac), ap.mac) }),
           el("div", { class: "muted", text: `${deviceFor(ap.mac)?.group || "全局"} · ${radioSource(ap.mac, radio.id, "channel")}信道 / ${radioSource(ap.mac, radio.id, "tx_power_dbm")}功率` }),
         ]),
         el("td", { text: radio.id === 1 ? "2.4 GHz" : "5 GHz" }),
