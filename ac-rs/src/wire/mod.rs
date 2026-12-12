@@ -114,6 +114,35 @@ impl EngineHandle {
     }
 }
 
+/// The vendor elements in one outbound message, labelled for the diagnostics
+/// page. Every private the vendor pushes travels inside element 37; other
+/// element types (1024 is the WLAN service itself) are reported by type only.
+fn sent_elements(message: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let Ok(sent) = capwap::decode_control(message) else {
+        return Vec::new();
+    };
+    sent.elements
+        .iter()
+        .map(|(kind, body)| {
+            let vendor = (*kind == clients::EL_VENDOR)
+                .then(|| clients::parse_vendor(body))
+                .flatten();
+            match vendor {
+                Some(vendor) => (
+                    format!(
+                        "下发 private {} {} · {}B",
+                        vendor.private_type,
+                        clients::private_name(vendor.private_type),
+                        vendor.payload.len()
+                    ),
+                    vendor.payload.to_vec(),
+                ),
+                None => (format!("下发 element {kind}"), body.clone()),
+            }
+        })
+        .collect()
+}
+
 fn supervise(
     shared: Shared,
     mut config: Config,
@@ -1447,6 +1476,7 @@ impl Engine {
             }
         };
         let expected = u32::from_be_bytes(message[8..12].try_into().unwrap()) + 1;
+        self.tap_sent(peer_address, &message);
         self.send_message(socket, peer_address, &message);
         self.peers.get_mut(&peer_address).unwrap().pending = Some(Pending {
             message,
@@ -1459,6 +1489,21 @@ impl Engine {
         self.progress(peer_address, "pushing");
     }
 
+    /// Record the vendor privates this controller sends, so the diagnostics page
+    /// shows both directions of the conversation.
+    fn tap_sent(&self, peer_address: SocketAddr, message: &[u8]) {
+        let taps = sent_elements(message);
+        if taps.is_empty() {
+            return;
+        }
+        let Some(mac) = self.peers.get(&peer_address).map(|peer| peer.mac.clone()) else {
+            return;
+        };
+        let mut live = self.shared.lock();
+        for (label, payload) in taps {
+            live.tap(label, payload.len(), &payload, &mac);
+        }
+    }
     /// Tell every AP this session is over, so they start a fresh handshake
     /// straight away instead of retransmitting into a session that is about to
     /// disappear with this process.
@@ -1732,6 +1777,41 @@ fn join_request_mac(message: &capwap::Message) -> Option<String> {
 #[cfg(test)]
 mod delivery_tests {
     use super::*;
+
+    #[test]
+    fn the_recorded_system_blocks_decode_into_outbound_taps() {
+        let mut named = 0;
+        for block in push::recorded_system() {
+            let message = capwap::encode_control(
+                capwap::MSG_CONFIG_UPDATE_REQUEST,
+                3,
+                block,
+                capwap::VENDOR_HEADER,
+                true,
+            );
+            let taps = sent_elements(&message);
+            assert!(!taps.is_empty());
+            named += taps.iter().filter(|(l, _)| l.starts_with("下发 private")).count();
+        }
+        assert!(named >= 10, "only {named} named privates");
+    }
+
+    #[test]
+    fn every_outbound_element_is_tapped_with_its_private_name() {
+        let mut block = wlan::vendor_element(65, &[7; 16], 0, 0);
+        block.extend_from_slice(&capwap::encode_element(38, &[0, 4, 0, 6]));
+        let message =
+            capwap::encode_control(capwap::MSG_CONFIG_UPDATE_REQUEST, 4, &block, capwap::VENDOR_HEADER, true);
+        let taps = sent_elements(&message);
+        assert_eq!(taps.len(), 2);
+        assert_eq!(taps[0].0, "下发 private 65 config_checksum · 16B");
+        assert_eq!(taps[0].1, vec![7; 16]);
+        assert_eq!(taps[1].0, "下发 element 38");
+        assert_eq!(taps[1].1, vec![0, 4, 0, 6]);
+        let quiet =
+            capwap::encode_control(capwap::MSG_ECHO_RESPONSE, 4, &[], capwap::VENDOR_HEADER, true);
+        assert!(sent_elements(&quiet).is_empty());
+    }
 
     #[test]
     fn resume_is_single_use_and_rejects_old_ack() {

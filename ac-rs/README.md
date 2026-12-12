@@ -245,3 +245,18 @@ Every call needs `Authorization: Basic base64(user:password)`.
 7. The LED message (private 57) is pushed as `01 00 00 00` for off and the
    captured `00 00 00 00` for on; whether the AP honours the first byte has not
    been confirmed against a real LED.
+8. `manage_rates` is not proven to do anything. With the switch on and the 11g
+   basic set changed to 12/24/48, a push the AP acknowledged left the beacon's
+   supported rates untouched (`1.0* 2.0* 5.5* 11.0* 6.0 9.0 12.0 18.0` plus
+   `24 36 48 54`), and a fresh Join changed nothing either. Either private 10
+   means something other than the advertised rate set, or this AP expects a
+   different encoding. The switch stays off until that is settled.
+9. `manage_defences` and `manage_free_auth` reach the AP: with keepalive 90 s,
+   512 KB/s storm suppression, one DHCP server and one ARP binding, both APs
+   confirmed the push (80 steps, no rejection) and the diagnostics page showed
+   private 5 `0000005a`, private 70 `01 00000200`, private 71/72 carrying the
+   configured addresses. Free auth is only partial: element 42 arrives in three
+   shapes and only the two rule tables are rebuilt (962 → 338 bytes for IPv4,
+   1034 → 194 for IPv6). The thirty single-client tables in the burst (26-byte
+   header plus one 44-byte record, family byte 0 or 1) are still whatever the
+   vendor AC last sent, so their contents should not be trusted as "empty".

@@ -432,3 +432,49 @@ fn arp_and_mac_records_match_vendor_layout() {
     assert_eq!(&v6[58..64], &[2, 3, 4, 5, 6, 7]);
     assert!(tables(&vec![rule; 8]).is_err());
 }
+
+#[test]
+fn free_auth_rebuilds_the_two_rule_tables_and_leaves_the_rest() {
+    // Element 42 in the recording has three shapes: a TCP table, a UDP table,
+    // and thirty single-client tables (26-byte header, one 44-byte record,
+    // family byte 0 or 1). Only the two rule tables are ours to rewrite.
+    let sizes = |c: &Config| -> Vec<usize> {
+        c.plan("")
+            .system_blocks()
+            .iter()
+            .filter(|b| b.len() > 14 && b.get(10..12) == Some(42u16.to_be_bytes().as_slice()))
+            .map(|b| b.len() - 14)
+            .collect()
+    };
+    let before = sizes(&Config::default());
+    let mut c = Config::default();
+    c.manage_free_auth = true;
+    c.free_auth = vec![
+        FreeAuth {
+            name: "web".into(),
+            match_type: "quintuple".into(),
+            src_ip_set: "192.168.99.0/24".into(),
+            dst_ip_set: "10.0.0.9".into(),
+            dst_port: "80-443".into(),
+            protocol: "tcp".into(),
+            enable: true,
+            ..Default::default()
+        },
+        FreeAuth {
+            name: "printer".into(),
+            match_type: "mac".into(),
+            src_mac: "11:22:33:44:55:66".into(),
+            enable: true,
+            ..Default::default()
+        },
+    ];
+    let after = sizes(&c);
+    assert_eq!(before.len(), after.len());
+    let changed: Vec<(usize, usize)> = before
+        .iter()
+        .zip(&after)
+        .filter(|(a, b)| a != b)
+        .map(|(a, b)| (*a, *b))
+        .collect();
+    assert_eq!(changed, vec![(962, 338), (1034, 194)]);
+}

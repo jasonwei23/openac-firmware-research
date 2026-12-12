@@ -238,10 +238,11 @@
 
   <section class="view" data-view="diagnostics">
     <div class="panel">
-      <div class="panel-head"><h2>AP 上报的报文</h2><span class="hint" id="wire-hint"></span><button class="btn ghost" id="refresh-wire">刷新</button></div>
+      <div class="panel-head"><h2>上下行报文</h2><span class="hint" id="wire-hint"></span><button class="btn ghost" id="refresh-wire">刷新</button></div>
       <div class="hint block">
-        这台控制器收到的每一种 CAPWAP 消息和私有元素，按次数排序。AP 与控制器之间的流量在 DTLS 里，
-        抓包看不到内容，所以这张表就是判断「某个元素到底会不会来」的依据。
+        这台控制器收发的每一种 CAPWAP 消息和私有元素，按次数排序。AP 与控制器之间的流量在 DTLS 里，
+        抓包看不到内容，所以这张表就是判断「某个元素到底会不会来」的依据。以「下发」开头的是控制器发出去的元素，
+        其余是 AP 上报的。
         「private 82 sta_statistics」是客户端的统计表（可用于估算协商速率）；它不出现，客户端页的速率就只能显示为横线。
       </div>
       <table class="table" id="wire-table">
