@@ -34,7 +34,7 @@ decoded elsewhere (`clients.py`, `roam.py`).
 """
 import struct
 
-from . import capwap, radio
+from . import capwap, portal, radio
 
 # (vendor_type, private, length, name, payload as captured)
 PUSH = (
@@ -82,6 +82,10 @@ PUSH = tuple(entry for entry in PUSH if entry[1] not in (87, 89, 90))
 # deliberately absent: ac_info travels in the Join Response (see
 # `patch_join_response`) and usr_password in a WTP Event Response.
 _PARAMETERISED = {5, 70, 71, 72, 97, 98, 157, 159}
+
+# Anything longer than this is one of the two free-auth tables rather than the
+# 26-, 27- or 70-byte portal records.
+_LARGE_TABLE = 300
 
 
 def _captured(private):
@@ -357,7 +361,8 @@ def phases(**overrides):
     only the first entry of a parameterised type is rebuilt from a setting.
     """
     if overrides.get("recorded"):
-        return recorded_sequence(overrides.get("drop") or ()), [], []
+        return recorded_sequence(overrides.get("drop") or (),
+                                 overrides.get("free_auth")), [], []
     built = set()
     buckets = ([], [], [])
     for vendor_type, private, _length, _name, payload in PUSH:
@@ -523,18 +528,36 @@ RECORDED_SEQUENCE = (
 )
 
 
-def recorded_sequence(drop=()):
+def recorded_sequence(drop=(), free_auth=None):
     """The captured Configuration Update element blocks, in order.
 
     `drop` removes blocks by private type, which is how a replay is turned into
     a test: take the sequence that works and leave one payload class out.
+
+    `free_auth` replaces the two large private-42 tables with ones built from a
+    `free_auth_list` (see `portal.encode_tables`). Left out, the captured bytes
+    are replayed, and for the six built-in policies those are exactly what the
+    builder produces.
     """
     dropped = {int(value) for value in drop or ()}
+    replacements = iter(free_auth_tables(free_auth)) if free_auth is not None else None
     kept = []
     for block in RECORDED_SEQUENCE:
         raw = bytes.fromhex(block)
-        if dropped and int.from_bytes(raw[0:2], "big") == 37:
-            if int.from_bytes(raw[10:12], "big") in dropped:
+        if int.from_bytes(raw[0:2], "big") == 37:
+            private = int.from_bytes(raw[10:12], "big")
+            if dropped and private in dropped:
+                continue
+            if replacements is not None and private == 42 and len(raw) > _LARGE_TABLE:
+                kept.append(next(replacements))
                 continue
         kept.append(raw)
     return kept
+
+
+def free_auth_tables(policies):
+    """The two private-42 free-auth tables, as element blocks, in AC order."""
+    v4, v6 = portal.encode_tables(policies)
+    return [radio.vendor_element(portal.PORTAL_SYNC, v4),
+            radio.vendor_element(portal.PORTAL_SYNC, v6)]
+

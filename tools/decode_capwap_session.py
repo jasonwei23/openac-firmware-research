@@ -148,19 +148,38 @@ class Session:
 
         A CAPWAP message may span DTLS records, so the plaintexts are joined per
         direction before the declared element length is used to cut them apart.
+        A record the capture lost or delivered twice breaks the cut: the scan
+        then steps one byte and looks for the next plausible header, so the
+        messages after the break still come out.
         """
         for side, plain in self._streams():
             at = 0
             while at + INNER_HEADER + CONTROL_HEADER <= len(plain):
-                start = at + INNER_HEADER
-                msg_type, message_id, declared, _flags = struct.unpack_from(
-                    '!IBHB', plain, start)
-                size = CAPWAP_HEADER + CONTROL_HEADER + max(declared - capwap.VENDOR_LENGTH_SKEW, 0)
-                if size < CAPWAP_HEADER + CONTROL_HEADER or at + size > len(plain):
-                    break
+                cut = self._cut(plain, at)
+                if cut is None:
+                    at += 1
+                    continue
+                msg_type, message_id, size = cut
                 yield ('AP->AC' if side == 'client' else 'AC->AP',
                        msg_type, message_id, plain[at:at + size])
                 at += size
+
+    @staticmethod
+    def _cut(plain, at):
+        """The message at `at`, or None when there is no header there."""
+        start = at + INNER_HEADER
+        if plain[at] >> 4 != capwap.VERSION:
+            return None
+        if (plain[at + 1] >> 3) * 4 != INNER_HEADER:
+            return None
+        msg_type, message_id, declared, _flags = struct.unpack_from(
+            '!IBHB', plain, start)
+        if msg_type not in capwap.MESSAGE_NAMES:
+            return None
+        size = CAPWAP_HEADER + CONTROL_HEADER + max(declared - capwap.VENDOR_LENGTH_SKEW, 0)
+        if size < CAPWAP_HEADER + CONTROL_HEADER or at + size > len(plain):
+            return None
+        return msg_type, message_id, size
 
     def _streams(self):
         joined = {'client': b'', 'server': b''}
@@ -199,7 +218,12 @@ def main(argv=None):
         messages = list(session.messages())
         print('=== %s: %d control messages' % (ap, len(messages)))
         for direction, msg_type, message_id, raw in messages:
-            print('%-6s %s' % (direction, describe(raw, msg_type)))
+            try:
+                text = describe(raw, msg_type)
+            except ValueError as error:
+                text = 'type %d id=%d %d bytes, undecodable: %s' % (
+                    msg_type, message_id, len(raw), error)
+            print('%-6s %s' % (direction, text))
             if direction == 'AC->AP':
                 templates.setdefault(ap, []).append(
                     dict(type=msg_type, id=message_id, hex=raw.hex()))

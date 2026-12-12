@@ -546,15 +546,15 @@ Two prerequisites, both learned the hard way:
   ClientKeyExchange in it and cannot be decrypted. Rebooting the AC is what puts
   one there.
 
-The type arrives in five shapes, each with a two-byte length in front:
+The type arrives in four shapes, each with a two-byte length in front:
 
 | bytes | what it is | evidence |
 | --- | --- | --- |
 | 26 | one portal endpoint: a record id and the portal's HTTP port | `portal_port` 8080 -> 8081 moved the two bytes at offset 8 of all three records from `1f90` to `1f91` |
 | 27 | one flag in the last byte | turning HTTPS, SSO and escape on moved that byte from 0 to 1 |
 | 70 | one client: a state byte and the client's MAC | 24 records, one per client in the AC's own table, MAC at offset 30 |
-| 962 | six fixed records of four numbers each, 156 bytes apart | identical in all nineteen captures |
-| 1034 | the same six records, 168 bytes apart | identical in all nineteen captures |
+| 962+ | a free-auth table: a 26-byte header, then one record per policy | three captures, each after adding a policy whose every field was unique: the policy id, address, mask, MAC, ports and protocol each moved one slot |
+| 1034+ | the same policies in the IPv6 width | the same captures |
 
 The 26-byte record is, all big-endian:
 
@@ -579,15 +579,91 @@ then 0 again, so it is a transient state and not an identity. 4095 at offset 40
 is constant across every client seen.
 
 The two large payloads are the ones that did not move. HTTPS, SSO, escape and the
-idle timer changed nothing in them, so they carry something else. What they do
-carry is visible structurally: both hold the same six records with the same four
-numbers - 68/68/67/67, 67/67/68/68, 547/547/546/546, 546/546/547/547, 53/53 and
-53/53 - and only the stride differs, 156 against 168. Six is also the count the
-AC puts in the same place in both, and the six record ids are 1 to 6.
+idle timer changed nothing in them, so they carry something else - the section
+below is the three captures that settled what.
 
-`openac_research/portal.py` decodes all five shapes and builds the endpoint
-records; the same payloads can be read from the command line with
+`openac_research/portal.py` decodes all four shapes and builds every one of them;
+the same payloads can be read from the command line with
 `python3 -m openac_research --element 37 --private-type 42 --hex HEX`.
+
+## The two private-42 tables are the free-auth policy list
+
+The earlier reading of the two large payloads saw "the same six records with the
+same four numbers, only the stride differs". Those six numbers are the port
+ranges of the six 免认证策略 policies this AC ships - `dhcp client`, `dhcp server`,
+`dns client`, `dns server`, `dhcpv6 client`, `dhcpv6 server` - and the payload is
+the whole `free_auth_list`, in the width of one address family per table. Three
+captures, each with `save_cfg` and a reboot, settled every slot:
+
+1. a five-tuple policy whose every field was unique - `10.11.12.13/24` to
+   `172.17.18.19/28`, ports `1234-1235` to `8080-8081`, UDP, named
+   `openacprobe`. The table grew from 962 to 1118 bytes, exactly one 156-byte
+   record, and the AC's API reported the new policy as `id 10256` - the first
+   word of the new record, `00 00 28 10`.
+2. an IPv6 one (`2001:db8:1::5/64` to `2001:db8:2::9/96`, ports `4321-4322` to
+   `8765-8766`, TCP) and a MAC one (`24-5A-5F-46-D4-DF`). Both tables then held
+   eight records: the six built-ins and the MAC rule, plus the IPv6 rule in the
+   168-byte table only and the IPv4 rule in the 156-byte table only. A policy
+   with no address of its own - the six built-ins, and a MAC rule - travels in
+   both tables.
+3. a **disabled** policy. Both tables came out byte-identical to capture 2: a
+   disabled policy has no record at all.
+
+What the records hold, all big-endian, one four-byte slot per field:
+
+| offset (156-byte record) | offset (168-byte record) | field |
+| --- | --- | --- |
+| +0 | +0 | the policy id the AC's API reports |
+| +4, one byte | +4, one byte | match type: 0 five-tuple, 1 MAC |
+| +8 | +8, 16 bytes | source address, already masked |
+| +12 | +24 | source mask (`255.255.255.0`) or IPv6 prefix length (`64`) |
+| +16 | - | a four-byte slot no capture has moved |
+| +20, 6 bytes | +32, 6 bytes | source MAC, for a MAC rule |
+| +28 | +38, 16 bytes | destination address, already masked |
+| +32 | +56 | destination mask or prefix length |
+| +36 / +40 | +60 / +64 | source port range, low then high |
+| +44 / +48 | +68 / +72 | destination port range |
+| +52 | +76 | IP protocol number (`11` hex = 17 UDP, `06` TCP); zero for a MAC rule |
+
+The header is 26 bytes: a two-byte length (`total - 2`), four bytes whose last
+one is the table kind (6 for the 156-byte records, 17 for the 168-byte ones),
+nineteen zeros, and the record count in the last byte. Records then follow in
+**name order** - `dhcp client`, `dhcp server`, `dhcpv6 client`, `dhcpv6 server`,
+`dns client`, `dns server` - not in id order, which is why the port ranges appear
+in that order in the table.
+
+`portal.encode_tables()` reproduces all of this, and the proof is a round trip in
+both directions: the six policies this AC ships rebuild the captured 962- and
+1034-byte payloads byte for byte, and the nine-policy capture rebuilds its
+1274- and 1370-byte ones byte for byte except for eight bytes the vendor leaks.
+
+Those eight bytes are worth knowing about, because they are a bug and not a
+field. In a table that contains a MAC rule, the AC writes `00 10 43 c0` followed
+by four more bytes at absolute offset 1266 of **both** payloads - the last eight
+bytes of the 1274-byte table, and inside the MAC record of the 1370-byte one -
+which decode as the start of a CAPWAP control header. The two APs receive
+identical values, so it is deterministic leftover memory in the AC's own buffer,
+not configuration. `encode_tables()` writes zeros there, and the tables this
+project actually sends - the six shipped policies, which carry no MAC rule -
+contain no such bytes at all: they are exactly what the vendor sends.
+
+Two write bodies came out of this as well, both now in `ac_api`:
+
+    add     {"method":"add","authentication":{"table":"free_auth_list",
+             "para":{"name":..., "match_type":"quintuple"|"mac", "src_ip_set":"10.11.12.13/24",
+                     "dst_ip_set":..., "src_mac":..., "src_port":"1234-1235",
+                     "dst_port":"8080-8081", "protocol":"udp", "note":"...",
+                     "enable":"on"|"off"}}}
+    delete  {"method":"delete","authentication":{"table":"free_auth_list",
+             "filter":[{"name":"<policy name>"}]}}
+
+A delete filtered on `id` - as a dict or as a list - answers `error_code 0` and
+removes nothing; only the name works. New rows are given ids in steps of 256
+(10256, 10512, 10768, 11280), which is what made the id slot easy to spot.
+
+`ac_wlan.py free` prints the list (readable lines on stderr, JSON on stdout) and
+`--free-auth FILE` takes that JSON to build the two tables instead of replaying
+the captured ones. For the six built-in policies the two are identical.
 
 ## Rates: read, written, and now on the wire
 

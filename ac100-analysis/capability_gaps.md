@@ -111,7 +111,7 @@ symbol table, `ap5100-analysis/ap_protocol_map.csv`):
 | 87 | `roaming_control` | 36 | **reproduced** | 智能漫游 |
 | 89 | `roaming_result` | 55 | decoded | 漫游结果 |
 | 90 | `sta_deauth_implicitly_res_info` | 8 | decoded | 隐式去认证 |
-| 42 | `portal_syn_info` | 26 / 27 / 70 / 962 / **1034** | endpoint, flag and per-client shapes decoded and replayed; the two tables are copied | 服务与 Portal 同步（最大的一块） |
+| 42 | `portal_syn_info` | 26 / 27 / 70 / 962 / **1034** | all four shapes decoded; the two tables **reproduced**, from the AC's `free_auth_list` | 免认证策略同步 |
 | 4 | `sta_asso_res_info` | 18 | decoded | 关联应答 |
 | 5 | `client_keep_alive` | 8 | **reproduced**, from a setting | 客户端保活 |
 | 27 | `ac_info` | 6 | **reproduced**, from a setting | AC 信息 |
@@ -152,11 +152,16 @@ on every session. Private 87 is rebuilt from the AC's own roaming configuration
 by `roam.py`, and private 4 is sent as the association response by `clients.py`.
 Everything else is captured bytes, because no AC field has been matched to them.
 
-Private 42 is excluded on evidence, not for want of a decoder: dropping every 42
-from the recorded sequence still brings a service up, while a generated push that
-carried its own 42 records did not. `portal.py` decodes all five shapes and
-rebuilds three of them, and nothing in the running path sends the type. Private
-89 and 90 are per-client actions that carry a client MAC and must not be
+Private 42 is excluded from that push on evidence, not for want of a decoder:
+dropping every 42 from the recorded sequence still brings a service up, while a
+generated push that carried its own 42 records did not. `portal.py` decodes all
+four shapes and rebuilds every one of them, and `--free-auth` builds the two
+large tables from the AC's own policy list; nothing in the default running path
+sends the type, and the recorded sequence - which `--system-push` replays and
+which does bring a service up - still carries the captured 42 blocks unless
+`--free-auth` is given. For the six policies this AC ships, the built tables are
+byte-identical to the captured ones, so replacing them changes nothing.
+Private 89 and 90 are per-client actions that carry a client MAC and must not be
 replayed, and 29, 56, 61, 73 and 143 are not sent by this project at all.
 
 Verified on hardware: with `--system-push`, both APs answered **30 of 30**
@@ -182,13 +187,14 @@ remains in scope is the wireless feature set plus the AC's routing side.
 ## 6. The gaps, in the order they matter
 
 1. **Portal, beyond its parameters.** The global object is writable, and private
-   42 is now split open as far as a differential could take it: the three
-   26-byte endpoint records carry the portal's HTTP port, the 27-byte one carries
-   a single flag, and the 70-byte one carries a per-client state byte and MAC.
-   What is left is the two large tables - 962 and 1034 bytes, six fixed records
-   each, unmoved by the HTTPS, SSO, escape and idle-timer switches - and the five
-   templates, the free-access policy and the built-in, local, remote and CMCC
-   variants behind them.
+   42 is now split open: the three 26-byte endpoint records carry the portal's
+   HTTP port, the 27-byte one carries a single flag, the 70-byte one carries a
+   per-client state byte and MAC, and the two large tables are the AC's
+   `free_auth_list` - one table per address family, one fixed-width record per
+   enabled policy (see "The two private-42 tables are the free-auth policy list"
+   in the hardware notes). What is left is the five portal templates, the
+   built-in, local, remote and CMCC variants, and the jump pages - none of which
+   has been tied to a payload yet.
 
    The AC side is now readable even though the AP side is not. Clicking the ten
    pages under 认证管理 turned up one object per page (see "The authentication
@@ -199,15 +205,19 @@ remains in scope is the wireless feature set plus the AC's routing side.
    | 跳转页面 | `authentication` table `jump_page_list` | yes |
    | 组合认证 | `authentication` table `portal_auth_list`, twelve-way filter | yes |
    | 云认证 / 远程Portal / CMCC Portal | the same table, one `*_enable` filter each | yes |
-   | 免认证策略 | `authentication` table `free_auth_list` | yes |
+   | 免认证策略 | `authentication` table `free_auth_list` | yes, add and delete too |
    | 认证状态 | `authentication` table `auth_session_list` | yes |
    | 无感知认证用户 | `authentication` table `nonsense_list` | yes |
    | MAC认证 / MAC黑白名单 | `authentication` name `macauth` (mode) + table `mac_auth_list` | yes, mode writable |
    | 认证服务器 | `authentication` table `server_group_list` | yes |
 
-   The write bodies for adding a jump page (it needs a template upload) and a
-   free-access policy are not recorded, so neither is implemented; the MAC
-   authentication mode round-trips and is.
+   The write body for adding a jump page is not recorded - it needs a template
+   upload - so that one is not implemented. The free-access policy writes are:
+   `{"method":"add","authentication":{"table":"free_auth_list","para":{...}}}`
+   with the page's own field names, and a delete that filters on the policy
+   **name** (a filter on the id answers success and removes nothing). Both are
+   in `ac_api` as `add_free_auth_policy()` and `delete_free_auth_policies()`, and
+   the MAC authentication mode round-trips as well.
 2. **易展 / Mesh.** Air: 117, 118, 150, 170-179. Four pages. Our APs run as
    ordinary standalone APs only.
 3. **Radio resource measurement.** The measurement itself is decoded: 立即调优
@@ -242,8 +252,10 @@ remains in scope is the wireless feature set plus the AC's routing side.
    **AP upgrade** (CAPWAP image data, standard and unimplemented); **AP capture**
    (remote capture); LED (56/57/111/164); Telnet (159).
 8. **VLAN pool and VLAN binding.** The WLAN `vlan` field is writable, but the
-   pool semantics are unknown; the 962- and 1034-byte private 42 payloads are
-   the most likely carrier.
+   pool semantics are unknown. The private-42 tables carry one unused four-byte
+   slot before the MAC in each record (`+16` in the IPv4 shape), which is the
+   obvious candidate for a VLAN or a bind type, and `bind_vlan_type` is the one
+   `free_auth_list` field no capture has moved yet.
 9. **Client detail.** Private 82 is parsed for band and RSSI; 27 of its 38 bytes
    are still unexplained, including whatever carries rates and traffic. The
    brand and OS columns come from the AC and their AP source is unknown; on this
@@ -255,12 +267,13 @@ remains in scope is the wireless feature set plus the AC's routing side.
 
 ## 7. Where to dig next
 
-1. **Private 42 `portal_syn_info`.** One instance is 1034 bytes. It is the
-   largest payload in an adoption and the most likely carrier of the portal
-   bindings, the VLAN pool and the authentication template the AP has to run —
-   decoding it opens several pages at once, and it is the only thing standing
-   between this project and a portal that a client can actually be redirected
-   by.
+1. **The portal templates.** The two large private-42 tables are settled, which
+   removes the biggest payload in an adoption: what is left of the type is the
+   five 认证模板, the built-in, local, remote and CMCC Portal variants and the
+   jump pages. Those are what a client is actually redirected *to*, and the AC
+   holds them in `portal_auth_list` and `jump_page_list`, so the differential is
+   available: change one template field, save, reboot, diff the private 42
+   payloads the same way the free-auth tables were cracked.
 2. **Ask an AP for its service list.** Private 30 is how an AP says what it is
    serving, and it is the only closed loop the protocol offers on a push. A
    vendor capture carries it once per AP, 74 bytes, and the controller already

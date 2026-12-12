@@ -299,6 +299,11 @@ def main(argv=None):
                         help='JSON from `ac_wlan.py defences`; the four per-AP '
                              'defence payloads are built from each AP\'s bindings '
                              'instead of replayed (needs --system-push)')
+    parser.add_argument('--free-auth', metavar='FILE',
+                        help='JSON from `ac_wlan.py free`; the two private-42 '
+                             'free-auth rule tables are built from these policies '
+                             'instead of replayed (needs --system-push '
+                             '--exact-sequence, the only push that carries 42)')
     parser.add_argument('--radio', action='append', default=[], metavar='RADIO:CH:POWER',
                         help='per-radio configuration pushed once the AP is in Run, '
                              'as radio_id:channel:tx_power_dbm (repeatable, e.g. '
@@ -485,6 +490,21 @@ def main(argv=None):
         system_config['defences'] = defences
         print('The four defence payloads will follow the AP\'s own bindings, for %d APs'
               % len(defences), file=sys.stderr)
+    if args.free_auth:
+        if system_config is None or not system_config.get('recorded'):
+            print('--free-auth needs --system-push --exact-sequence', file=sys.stderr)
+            return 2
+        try:
+            policies = json.loads(pathlib.Path(args.free_auth).read_text(encoding='utf-8'))
+        except (OSError, ValueError) as exc:
+            print('Cannot read %s: %s' % (args.free_auth, exc), file=sys.stderr)
+            return 2
+        if not isinstance(policies, list) or not policies:
+            print('--free-auth needs the JSON `ac_wlan.py free` prints', file=sys.stderr)
+            return 2
+        system_config['free_auth'] = policies
+        print('The two private-42 rule tables will follow the AC\'s %d free-auth policies'
+              % len(policies), file=sys.stderr)
 
     print('OpenAC: answering Discovery on %s:%d as %r' % (args.bind, args.port, args.ac_name),
           file=sys.stderr)

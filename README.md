@@ -117,17 +117,21 @@ python3 tools/ac_wlan.py defences --add arp:OpenAC-GW=192.168.99.2/24-5A-5F-46-D
 python3 tools/ac_wlan.py defences --bind dhcp:0:0
 python3 tools/ac_wlan.py auth
 python3 tools/ac_wlan.py auth --set auth_mode=vlan
+python3 tools/ac_wlan.py free
 python3 tools/ac_wlan.py save
 ```
 
-`rates` and `defences` print exactly the JSON the stand-in AC takes through
-`--rates FILE` and `--defences FILE`, so a table read from the vendor AC can be
-handed to the replacement unchanged. `defences` is per AP: each row is what that
-AP is told about the four DHCP/ARP defence payloads. `auth` prints the MAC
-authentication mode and the seven tables behind the 认证管理 pages - jump pages,
-portal rules, free-access policies, MAC lists, server groups, live sessions and
-the client cache - which are readable even though the AP side of a portal is not
-generated yet.
+`rates`, `defences` and `free` print exactly the JSON the stand-in AC takes
+through `--rates FILE`, `--defences FILE` and `--free-auth FILE`, so a table read
+from the vendor AC can be handed to the replacement unchanged. `defences` is per
+AP: each row is what that AP is told about the four DHCP/ARP defence payloads.
+`free` is the 免认证策略 list, and it is enough to build the two private-42 tables
+the AP is sent: for the six policies the AC ships, what `--free-auth` builds is
+byte-identical to the captured payloads. `auth` prints the MAC authentication
+mode and the seven tables behind the 认证管理 pages - jump pages, portal rules,
+free-access policies, MAC lists, server groups, live sessions and the client
+cache - which are readable even though the AP side of a portal is not generated
+yet.
 
 `save` matters: the AC keeps changes in its running configuration only, and a
 reboot discards anything that was not saved. The same module,
@@ -145,6 +149,7 @@ reboot discards anything that was not saved. The same module,
 | Rate sets | every 11a/11b/11g/11n/11ac/11ax window and the three multicast rates in the rate elements are mapped and built from the AC's own rate object |
 | Roaming block | 36 bytes, every value confirmed by a differential capture |
 | DHCP and ARP/ND defences | the servers and entries bound to each AP, built as private 71/72/97 byte for byte and confirmed in a live session; private 98 only ever carries the flag |
+| Free-access policies | the two private-42 tables are the AC's `free_auth_list`, one table per address family, and are built record by record (`--free-auth`); byte-identical to the captured payloads for the policies this AC ships |
 | Client table | associations, departures, addresses, roams and the AP's whole client table with band and RSSI |
 
 What is decoded but not generated, what is only readable through the AC's API,

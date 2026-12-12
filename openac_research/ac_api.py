@@ -825,6 +825,31 @@ class AcApi:
         """
         return _table_rows(self, FREE_AUTH_TABLE)
 
+    def add_free_auth_policy(self, name, match_type='quintuple', **fields):
+        """Add one 免认证策略 row.
+
+        The page's own add carries the form's fields and nothing else, and the
+        AC allocates the id (10256 for the first row a user adds, then 10512,
+        10768 - steps of 256). `match_type` is `quintuple` or `mac`; a five-tuple
+        row takes `src_ip_set` / `dst_ip_set` (address/prefix), `src_port` /
+        `dst_port` (`low-high`) and `protocol`, a MAC row takes `src_mac`.
+        `enable` is `on` or `off`.
+        """
+        para = {'name': name, 'match_type': match_type}
+        para.update({key: value for key, value in fields.items() if value is not None})
+        answer = self.call({'method': 'add', 'authentication': {
+            'table': FREE_AUTH_TABLE, 'para': para}})
+        return _added_id(answer, 'authentication', FREE_AUTH_TABLE)
+
+    def delete_free_auth_policies(self, names):
+        """Delete rows by their `name`; the id does not work as a filter."""
+        names = [str(value) for value in names]
+        if not names:
+            return
+        self.call({'method': 'delete', 'authentication': {
+            'table': FREE_AUTH_TABLE,
+            'filter': [{'name': value} for value in names]}})
+
     def jump_pages(self):
         """The 跳转页面 list, `authentication` table `jump_page_list`."""
         return _table_rows(self, JUMP_PAGE_TABLE)

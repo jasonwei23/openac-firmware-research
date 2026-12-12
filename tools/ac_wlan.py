@@ -9,6 +9,7 @@
     python tools/ac_wlan.py --host 192.168.99.253 --password ... roam
     python tools/ac_wlan.py --host 192.168.99.253 --password ... roam --set 11k_switch=off
     python tools/ac_wlan.py --host 192.168.99.253 --password ... balance
+    python tools/ac_wlan.py --host 192.168.99.253 --password ... free
 
 The password is taken from --password, then $AC_PASSWORD, then a prompt, so it
 never has to sit in a shell history.
@@ -47,7 +48,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('action', choices=('list', 'add', 'delete', 'aps', 'clients', 'roam',
                                            'balance', 'rrm', 'igmp', 'band', 'radius',
-                                           'users', 'rates', 'defences', 'auth', 'save'))
+                                           'users', 'rates', 'defences', 'auth', 'free',
+                                           'save'))
     parser.add_argument('values', nargs='*', help='SSID for add, serv_ids for delete')
     parser.add_argument('--host', default=os.environ.get('AC_HOST', '192.168.99.253'))
     parser.add_argument('--user', default='admin')
@@ -304,6 +306,19 @@ def main(argv=None):
                         'enable', 'match_type', 'protocol', 'flag')
                 print('  %s' % ', '.join('%s=%s' % (key, row[key]) for key in keys
                                          if row.get(key) not in (None, '')))
+        return 0
+
+    if args.action == 'free':
+        rows = api.free_auth_policies()
+        for row in rows:
+            ports = '%s -> %s' % (row.get('src_port') or '-', row.get('dst_port') or '-')
+            sets = '%s -> %s' % (row.get('src_ip_set') or '-', row.get('dst_ip_set') or '-')
+            print('%-6s %-16s %-9s %-6s %s %s %s'
+                  % (row.get('id'), row.get('name'), row.get('match_type'),
+                     row.get('protocol'), ports, sets,
+                     'on' if row.get('enable') == 'on' else 'off'), file=sys.stderr)
+        # The JSON is what `--free-auth FILE` takes, so it goes to stdout alone.
+        print(json.dumps(rows, indent=1, sort_keys=True))
         return 0
 
     if args.action == 'save':
