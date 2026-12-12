@@ -115,7 +115,7 @@ mod tests {
         assert_eq!(result["devices"][1]["group"], "");
         assert_eq!(result["rows"][0]["after"]["radios"][0]["channel"], 6);
         assert_eq!(result["rows"][0]["after"]["empty"], false);
-        assert!(!result.to_string().contains("openac1234"));
+        assert!(!result.to_string().contains("Change-Me-WLAN-Key-0001"));
     }
     #[test]
     fn inherit_and_stable_names() {

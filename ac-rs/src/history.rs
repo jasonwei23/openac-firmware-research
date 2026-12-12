@@ -88,11 +88,19 @@ impl History {
         let (tx, rx) = mpsc::sync_channel(2048);
         let dropped = Arc::new(AtomicU64::new(0));
         let lost = dropped.clone();
+        // Open once before returning: an immediate read must not race the
+        // thread's first open, which is what made the station test flaky on a
+        // loaded machine. A failure still leaves the controller usable and the
+        // thread keeps retrying.
+        let (initial, initial_error) = match open(&path) {
+            Ok(db) => (Some(db), String::new()),
+            Err(error) => (None, error),
+        };
         std::thread::Builder::new()
             .name("history".into())
             .spawn(move || {
-                let mut db = None;
-                let mut last_error = String::new();
+                let mut db = initial;
+                let mut last_error = initial_error;
                 let mut retry = std::time::Instant::now();
                 let mut writes = 0;
                 while let Ok(msg) = rx.recv() {
@@ -186,7 +194,7 @@ impl History {
             .try_send(Message::Read(f, tx))
             .map_err(|_| "历史队列繁忙")?;
         let mut value = rx
-            .recv_timeout(Duration::from_secs(3))
+            .recv_timeout(Duration::from_secs(8))
             .map_err(|_| "读取历史超时")??;
         value["dropped"] = json!(self.dropped.load(Ordering::Relaxed));
         Ok(value)

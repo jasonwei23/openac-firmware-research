@@ -8,9 +8,13 @@
 //! cannot turn into bytes.
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::fmt;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+
+/// What a redacted export shows where a secret would otherwise be.
+pub const REDACTED: &str = "***已隐去***";
 
 pub const DEFAULT_AC_MAC: &str = "24:5a:5f:46:d4:df";
 pub const DEFAULT_ADMIN: &str = "admin";
@@ -448,7 +452,8 @@ impl Default for AcSettings {
             http_port: default_http_port(),
             bind_device: None,
             admin_user: DEFAULT_ADMIN.to_string(),
-            admin_password: "openac".to_string(),
+            // A deliberate placeholder, not a usable production secret.
+            admin_password: "Change-Me-Admin-Passphrase".to_string(),
         }
     }
 }
@@ -511,7 +516,8 @@ impl Default for Config {
                 id: 1,
                 ssid: "OpenAC".to_string(),
                 security: SecurityMode::Wpa2,
-                psk: "openac1234".to_string(),
+                // Deliberately synthetic; replace it before a real deployment.
+                psk: "Change-Me-WLAN-Key-0001".to_string(),
                 ..Service::default()
             }],
             rates: Rates::default(),
@@ -634,6 +640,53 @@ impl Config {
         out
     }
 
+    /// Compare every setting except the stored revision.
+    pub fn same_settings(&self, other: &Config) -> bool {
+        let mut a = self.clone();
+        let mut b = other.clone();
+        a.version = 0;
+        b.version = 0;
+        a == b
+    }
+
+    /// True when the only differences are console-side: the administrator
+    /// account, its password and the HTTP port. Those must not reprovision APs.
+    pub fn local_only_change(&self, other: &Config) -> bool {
+        let mut a = self.clone();
+        let mut b = other.clone();
+        for config in [&mut a, &mut b] {
+            config.version = 0;
+            config.ac.admin_user.clear();
+            config.ac.admin_password.clear();
+            config.ac.http_port = 0;
+        }
+        a == b
+    }
+
+    /// The saved configuration with every secret replaced, for diagnostics and
+    /// ordinary exports. This is not a restorable backup.
+    pub fn redacted_value(&self) -> Value {
+        let mut value = serde_json::to_value(self).expect("config serialises");
+        if let Some(services) = value.get_mut("services").and_then(Value::as_array_mut) {
+            for service in services {
+                if let Some(psk) = service.get_mut("psk") {
+                    *psk = json!(REDACTED);
+                }
+                if let Some(secret) = service.pointer_mut("/radius/secret") {
+                    *secret = json!(REDACTED);
+                }
+            }
+        }
+        if let Some(password) = value.pointer_mut("/ac/admin_password") {
+            *password = json!(REDACTED);
+        }
+        value["export_kind"] = json!("redacted");
+        if let Some(object) = value.as_object_mut() {
+            object.remove("version");
+        }
+        value
+    }
+
     fn bindings(&self) -> Vec<(u8, u8)> {
         let mut result = Vec::new();
         for service in self.services.iter().filter(|s| s.enabled) {
@@ -747,6 +800,14 @@ impl fmt::Debug for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+/// The outcome of one validated save. `wire` says whether the change can
+/// affect the air; a console-only change must not reprovision APs.
+pub struct Commit {
+    pub config: Config,
+    pub changed: bool,
+    pub wire: bool,
+}
+
 /// The configuration on disk, replaced atomically so a crash mid-write leaves
 /// the previous file intact.
 pub struct Store {
@@ -784,17 +845,29 @@ impl Store {
         &self.path
     }
 
-    /// Replace the configuration, after validating it, and persist it.
-    pub fn replace(&mut self, mut incoming: Config) -> Result<Config, ConfigError> {
+    /// Validate and persist one transaction. A no-op returns the current
+    /// configuration without creating a revision, which keeps a repeated save
+    /// from causing another AP push.
+    pub fn commit(&mut self, incoming: Config) -> Result<Commit, ConfigError> {
         if incoming.version != self.config.version {
             return Err(ConfigError("配置已更新，请重新加载后再保存".into()));
         }
-        let problems = incoming.problems();
+        let mut next = incoming;
+        next.version = self.config.version;
+        next.reconcile(&self.config);
+        if next.same_settings(&self.config) {
+            return Ok(Commit {
+                config: self.config.clone(),
+                changed: false,
+                wire: false,
+            });
+        }
+        let problems = next.problems();
         if !problems.is_empty() {
             return Err(ConfigError(problems.join("；")));
         }
-        incoming.reconcile(&self.config);
-        incoming.version = self
+        let wire = !self.config.local_only_change(&next);
+        next.version = self
             .config
             .version
             .checked_add(1)
@@ -807,9 +880,13 @@ impl Store {
             fields.remove("push");
         }
         Self::write_file(&self.slot(self.config.version), &backup)?;
-        self.write(&incoming)?;
-        self.config = incoming.clone();
-        Ok(incoming)
+        self.write(&next)?;
+        self.config = next.clone();
+        Ok(Commit {
+            config: next,
+            changed: true,
+            wire,
+        })
     }
 
     fn slot(&self, version: u64) -> PathBuf {
@@ -904,7 +981,7 @@ mod tests {
         let old = next.services[0].ssid.clone();
         next.services[0].ssid = "new".into();
         next.ac.admin_password = "updated".into();
-        store.replace(next).unwrap();
+        store.commit(next).unwrap();
         let mut store = Store::open(path).unwrap();
         let mut previous = store.previous().unwrap();
         assert_eq!(previous.services[0].ssid, old);
@@ -917,9 +994,9 @@ mod tests {
         assert!(!std::fs::read_to_string(slot)
             .unwrap()
             .contains("admin_password"));
-        assert!(store.replace(previous.clone()).is_err());
+        assert!(store.commit(previous.clone()).is_err());
         previous.version = store.config().version;
-        store.replace(previous).unwrap();
+        store.commit(previous).unwrap();
         assert_eq!(store.previous().unwrap().services[0].ssid, "new");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -985,6 +1062,77 @@ mod tests {
         let raw = parse_mac("24:5A:5F:46:D4:DF").expect("a MAC");
         assert_eq!(format_mac(&raw), DEFAULT_AC_MAC);
         assert!(parse_mac("24:5a:5f:46:d4").is_err());
+    }
+}
+
+#[cfg(test)]
+mod commit_tests {
+    use super::*;
+
+    fn temp_store(label: &str) -> (PathBuf, Store) {
+        let dir = std::env::temp_dir().join(format!(
+            "openac-commit-{label}-{}-{}",
+            std::process::id(),
+            crate::state::now()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("config.json");
+        let store = Store::open(path.clone()).unwrap();
+        (dir, store)
+    }
+
+    #[test]
+    fn a_repeated_save_is_a_no_op() {
+        let (dir, mut store) = temp_store("noop");
+        let version = store.config().version;
+        let commit = store.commit(store.config().clone()).unwrap();
+        assert!(!commit.changed);
+        assert!(!commit.wire);
+        assert_eq!(commit.config.version, version);
+        let mut changed = store.config().clone();
+        changed.services[0].ssid = "Synthetic-No-Op-Test".into();
+        let commit = store.commit(changed.clone()).unwrap();
+        assert!(commit.changed && commit.wire);
+        assert_eq!(commit.config.version, version + 1);
+        changed = commit.config.clone();
+        let commit = store.commit(changed).unwrap();
+        assert!(!commit.changed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn console_only_changes_do_not_reprovision_aps() {
+        let (dir, mut store) = temp_store("local");
+        let mut next = store.config().clone();
+        next.ac.http_port = 8099;
+        next.ac.admin_user = "operator".into();
+        next.ac.admin_password = "Synthetic-Admin-Passphrase".into();
+        let commit = store.commit(next).unwrap();
+        assert!(commit.changed);
+        assert!(!commit.wire);
+        let mut next = store.config().clone();
+        next.ac.name = "another AC".into();
+        let commit = store.commit(next).unwrap();
+        assert!(commit.wire);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn redacted_export_never_carries_a_secret() {
+        let mut config = Config::default();
+        config.services[0].psk = "Synthetic-Fixture-Key-0001".into();
+        config.ac.admin_password = "Synthetic-Admin-Passphrase".into();
+        config.services[0].radius.secret = "Synthetic-Radius-Secret".into();
+        let text = config.redacted_value().to_string();
+        for secret in [
+            "Synthetic-Fixture-Key-0001",
+            "Synthetic-Admin-Passphrase",
+            "Synthetic-Radius-Secret",
+        ] {
+            assert!(!text.contains(secret), "{secret} leaked");
+        }
+        assert!(text.contains(REDACTED));
+        assert!(!text.contains("\"version\""));
     }
 }
 

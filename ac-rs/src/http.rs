@@ -20,6 +20,9 @@ pub struct App {
     pub live: crate::state::Shared,
     pub engine: std::sync::Mutex<crate::wire::EngineHandle>,
     pub started: u64,
+    /// The address this process actually bound, which is not always the stored
+    /// HTTP port: `--listen` can override it.
+    pub listen: String,
 }
 
 impl App {
@@ -27,8 +30,9 @@ impl App {
         store: crate::config::Store,
         live: crate::state::Shared,
         engine: crate::wire::EngineHandle,
+        listen: String,
     ) -> App {
-        App { store: std::sync::Mutex::new(store), live, engine: std::sync::Mutex::new(engine), started: now() }
+        App { store: std::sync::Mutex::new(store), live, engine: std::sync::Mutex::new(engine), started: now(), listen }
     }
 
     pub fn password(&self) -> (String, String) {
@@ -54,9 +58,9 @@ impl Request {
             .map(|(_, value)| value.as_str())
     }
 
-    /// One query parameter, used for the event stream: `EventSource` cannot set
-    /// an `Authorization` header, so the credentials travel in the URL.
-    fn parameter(&self, name: &str) -> Option<&str> {
+    /// One query parameter. Credentials never travel here; the browser sets an
+    /// `Authorization` header on every API and stream request.
+    pub fn parameter(&self, name: &str) -> Option<&str> {
         self.query
             .split('&')
             .filter_map(|pair| pair.split_once('='))
@@ -151,7 +155,7 @@ fn authorised(app: &Arc<App>, request: &Request) -> bool {
             .strip_prefix("Basic ")
             .or_else(|| header.strip_prefix("basic "))
             .map(str::to_string),
-        None => request.parameter("auth").map(|value| percent_decode(value)),
+        None => None,
     };
     let Some(encoded) = encoded else {
         return false;
@@ -164,38 +168,6 @@ fn authorised(app: &Arc<App>, request: &Request) -> bool {
     };
     let (user, password) = app.password();
     text == format!("{user}:{password}")
-}
-
-fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        match bytes[at] {
-            b'%' if at + 2 < bytes.len() => {
-                let hex = std::str::from_utf8(&bytes[at + 1..at + 3]).unwrap_or("");
-                match u8::from_str_radix(hex, 16) {
-                    Ok(value) => {
-                        out.push(value);
-                        at += 3;
-                    }
-                    Err(_) => {
-                        out.push(bytes[at]);
-                        at += 1;
-                    }
-                }
-            }
-            b'+' => {
-                out.push(b' ');
-                at += 1;
-            }
-            byte => {
-                out.push(byte);
-                at += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn static_file(path: &str) -> Response {
@@ -224,15 +196,26 @@ fn events(app: &Arc<App>, mut stream: TcpStream, request: &Request) -> std::io::
                 Cache-Control: no-store\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\n\r\n";
     stream.write_all(head.as_bytes())?;
     stream.flush()?;
+    let want_log = request
+        .parameter("log")
+        .is_some_and(|value| value == "full" || value == "1");
     let mut last = None;
     loop {
         let snapshot = app.live.snapshot();
-        let stored_version=app.store.lock().unwrap().config().version;
-        let applied=app.engine.lock().unwrap().applied_version();
-        let key = (snapshot.revision,stored_version,applied);
+        let (stored_version, problems, config_path) = {
+            let store = app.store.lock().unwrap();
+            (
+                store.config().version,
+                store.config().problems(),
+                store.path().display().to_string(),
+            )
+        };
+        let applied = app.engine.lock().unwrap().applied_version();
+        let (log_count, log_last) = app.live.log_meta();
+        let key = (snapshot.revision, stored_version, applied);
         if last != Some(key) {
             last = Some(key);
-            let payload = serde_json::json!({
+            let mut payload = serde_json::json!({
                 "stored_version":stored_version,
                 "applied_version":applied,
                 "pending_apply":applied!=Some(stored_version),
@@ -242,8 +225,21 @@ fn events(app: &Arc<App>, mut stream: TcpStream, request: &Request) -> std::io::
                 "aps": snapshot.aps,
                 "clients": snapshot.clients,
                 "counters": snapshot.counters,
-                "log": snapshot.log.iter().rev().take(60).collect::<Vec<_>>(),
+                "problems": problems,
+                "build": {
+                    "release": env!("CARGO_PKG_VERSION"),
+                    "sha": option_env!("OPENAC_BUILD_SHA").unwrap_or("unknown"),
+                },
+                "listen": app.listen,
+                "config_path": config_path,
+                "log_count": log_count,
+                "log_last": log_last,
             });
+            // A full feed is opt-in so ordinary frames stay compact. The
+            // event viewer reads SQLite; `/api/log` is the volatile fallback.
+            if want_log {
+                payload["log"] = serde_json::json!(app.live.log_tail(60));
+            }
             let frame = format!("data: {payload}\n\n");
             stream.write_all(frame.as_bytes())?;
             stream.flush()?;
@@ -324,6 +320,7 @@ fn write_response(stream: &mut TcpStream, response: Response, keep_alive: bool) 
     for (key, value) in &response.headers {
         head.push_str(&format!("{key}: {value}\r\n"));
     }
+    head.push_str("X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n");
     head.push_str(if keep_alive {
         "Connection: keep-alive\r\n\r\n"
     } else {
@@ -383,7 +380,10 @@ mod tests {
 
     #[test]
     fn base64_round_trips_known_text() {
-        assert_eq!(base64_decode("YWRtaW46b3BlbmFj").unwrap(), b"admin:openac");
+        assert_eq!(
+            base64_decode("dGVzdGVyOlN5bnRoZXRpYy1QYXNzcGhyYXNl").unwrap(),
+            b"tester:Synthetic-Passphrase"
+        );
         assert_eq!(base64_decode("YQ==").unwrap(), b"a");
         assert!(base64_decode("!!!!").is_none());
     }
@@ -391,5 +391,44 @@ mod tests {
     #[test]
     fn unknown_paths_are_not_found() {
         assert_eq!(static_file("/nope.css").status, 404);
+    }
+
+    #[test]
+    fn api_requires_a_header_and_never_a_url_credential() {
+        let dir = std::env::temp_dir().join(format!(
+            "openac-http-auth-{}-{}",
+            std::process::id(),
+            now()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let store = crate::config::Store::open(dir.join("config.json")).unwrap();
+        let app = Arc::new(App::new(
+            store,
+            crate::state::Shared::default(),
+            crate::wire::EngineHandle::disabled(),
+            "127.0.0.1:0".to_string(),
+        ));
+        {
+            let mut store = app.store.lock().unwrap();
+            let mut config = store.config().clone();
+            config.ac.admin_user = "tester".to_string();
+            config.ac.admin_password = "Synthetic-Passphrase".to_string();
+            store.commit(config).unwrap();
+        }
+        let request = |header: Option<&str>, query: &str| Request {
+            method: "GET".to_string(),
+            path: "/api/status".to_string(),
+            query: query.to_string(),
+            headers: header
+                .map(|value| vec![("Authorization".to_string(), value.to_string())])
+                .unwrap_or_default(),
+            body: Vec::new(),
+        };
+        let token = "dGVzdGVyOlN5bnRoZXRpYy1QYXNzcGhyYXNl";
+        assert!(!authorised(&app, &request(None, "")));
+        assert!(!authorised(&app, &request(Some("Basic wrong"), "")));
+        assert!(!authorised(&app, &request(None, &format!("auth={token}"))));
+        assert!(authorised(&app, &request(Some(&format!("Basic {token}")), "")));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

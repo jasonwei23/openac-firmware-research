@@ -37,7 +37,9 @@ const RESULT_UNRECOGNIZED_REQUEST: u32 = 19;
 const CLIENT_IDLE_SECONDS: u64 = 300;
 
 pub enum Command {
-    Apply(Box<Config>),
+    /// `push` is false for console-only changes, which update revision
+    /// tracking without reprovisioning the APs.
+    Apply { config: Box<Config>, push: bool },
     Retry { mac: String, version: u64, id: u64, reply: SyncSender<Result<(), String>> },
     /// Drop one client so it re-associates, which is how band steering and load
     /// balancing act on a station: a controller cannot move it, only let it go.
@@ -67,12 +69,29 @@ impl EngineHandle {
         }
     }
 
-    pub fn apply(&self, config: Config) -> Result<(), String> {
+    /// A handle with no wire thread, for the isolated console test mode. A
+    /// saved revision is still marked applied so the console does not claim a
+    /// pending push; no UDP socket exists and no AP is touched.
+    pub fn disabled() -> EngineHandle {
+        EngineHandle {
+            commands: None,
+            applied: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn apply(&self, config: Config, push: bool) -> Result<(), String> {
         let Some(commands) = &self.commands else {
-            return Err("wire engine is not running".to_string());
+            if push && !config.problems().is_empty() {
+                return Err("配置未通过校验".to_string());
+            }
+            *self.applied.lock().unwrap() = Some(config.version);
+            return Ok(());
         };
         commands
-            .try_send(Command::Apply(Box::new(config)))
+            .try_send(Command::Apply {
+                config: Box::new(config),
+                push,
+            })
             .map_err(|_| "协议引擎忙，请稍后重试".to_string())
     }
 
@@ -117,7 +136,7 @@ impl EngineHandle {
 /// The vendor elements in one outbound message, labelled for the diagnostics
 /// page. Every private the vendor pushes travels inside element 37; other
 /// element types (1024 is the WLAN service itself) are reported by type only.
-fn sent_elements(message: &[u8]) -> Vec<(String, Vec<u8>)> {
+fn sent_elements(message: &[u8]) -> Vec<(String, Vec<u8>, bool)> {
     let Ok(sent) = capwap::decode_control(message) else {
         return Vec::new();
     };
@@ -136,11 +155,23 @@ fn sent_elements(message: &[u8]) -> Vec<(String, Vec<u8>)> {
                         vendor.payload.len()
                     ),
                     vendor.payload.to_vec(),
+                    !private_sample_safe(vendor.private_type),
                 ),
-                None => (format!("下发 element {kind}"), body.clone()),
+                None => (format!("下发 element {kind}"), body.clone(), false),
             }
         })
         .collect()
+}
+
+/// Payload samples are metadata-only by default. Private 99 carries the WLAN
+/// key in clear, private 61 can carry an AP password, and an unknown private
+/// may carry anything; only layouts documented as non-secret are retained.
+fn private_sample_safe(private_type: u16) -> bool {
+    matches!(
+        private_type,
+        2 | 3 | 4 | 5 | 27 | 30 | 33 | 37 | 42 | 55 | 57 | 65 | 69 | 70 | 71 | 72 | 77 | 82
+            | 85 | 87 | 89 | 90 | 97 | 98 | 102 | 133 | 141 | 155 | 156 | 157 | 192
+    )
 }
 
 fn supervise(
@@ -177,7 +208,7 @@ fn supervise(
                     live.note("error", "wire engine stopped; retrying in two seconds");
                 }
                 match commands.recv_timeout(Duration::from_secs(2)) {
-                    Ok(Command::Apply(next)) => config = *next,
+                    Ok(Command::Apply { config: next, .. }) => config = *next,
                     Ok(Command::Stop) => return,
                     _ => {}
                 }
@@ -253,6 +284,9 @@ fn run_once(
         };
         live.note("info", format!("wire engine listening on {bind}"));
     }
+    // The engine has just been built from exactly this configuration, so the
+    // saved revision is applied even on the first start or after a rebind.
+    *version.lock().unwrap() = Some(config.version);
 
     let mut engine = Engine {
         shared: shared.clone(),
@@ -535,7 +569,7 @@ impl Engine {
         loop {
             while let Ok(command) = commands.try_recv() {
                 match command {
-                    Command::Apply(next) => {
+                    Command::Apply { config: next, push } => {
                         if next.version < self.config.version {
                             continue;
                         }
@@ -545,9 +579,17 @@ impl Engine {
                         {
                             return Outcome::Apply(*next);
                         }
+                        let version_changed = next.version != self.config.version;
                         self.config = *next;
                         *version.lock().unwrap() = Some(self.config.version);
-                        self.requeue_all();
+                        if push && version_changed {
+                            self.requeue_all();
+                        } else if version_changed {
+                            self.shared.lock().note(
+                                "info",
+                                "配置只影响管理页面，AP 无需重新下发",
+                            );
+                        }
                     }
                     Command::Retry {mac,version,id,reply} => {
                         let result = self.retry_step(socket, &mac, version, id);
@@ -964,6 +1006,7 @@ impl Engine {
                 span,
                 &[],
                 &peer_address.to_string(),
+                false,
             );
             if matches!(
                 message.msg_type,
@@ -1155,7 +1198,7 @@ impl Engine {
         let mut replies = Vec::new();
         let mut before_result = false;
         let mut lines: Vec<String> = Vec::new();
-        let mut taps: Vec<(String, usize, Vec<u8>)> = Vec::new();
+        let mut taps: Vec<(String, usize, Vec<u8>, bool)> = Vec::new();
         for (kind, body) in &message.elements {
             if *kind != clients::EL_VENDOR {
                 continue;
@@ -1171,6 +1214,7 @@ impl Engine {
                 ),
                 vendor.payload.len(),
                 vendor.payload.to_vec(),
+                !private_sample_safe(vendor.private_type),
             ));
             match clients::decode(vendor.private_type, vendor.payload) {
                 Some(clients::Event::Associated { mac, rssi, band, trailing }) => {
@@ -1270,8 +1314,8 @@ impl Engine {
         }
         {
             let mut live = self.shared.lock();
-            for (label, size, payload) in taps {
-                live.tap(label, size, &payload, &ap_mac);
+            for (label, size, payload, redact) in taps {
+                live.tap(label, size, &payload, &ap_mac, redact);
             }
             for line in lines {
                 live.note("info", format!("{ap_mac}: {line}"));
@@ -1500,8 +1544,8 @@ impl Engine {
             return;
         };
         let mut live = self.shared.lock();
-        for (label, payload) in taps {
-            live.tap(label, payload.len(), &payload, &mac);
+        for (label, payload, redact) in taps {
+            live.tap(label, payload.len(), &payload, &mac, redact);
         }
     }
     /// Tell every AP this session is over, so they start a fresh handshake
@@ -1791,9 +1835,23 @@ mod delivery_tests {
             );
             let taps = sent_elements(&message);
             assert!(!taps.is_empty());
-            named += taps.iter().filter(|(l, _)| l.starts_with("下发 private")).count();
+            named += taps.iter().filter(|(l, _, _)| l.starts_with("下发 private")).count();
         }
         assert!(named >= 10, "only {named} named privates");
+    }
+
+    #[test]
+    fn a_security_element_never_keeps_its_payload_sample() {
+        let block = wlan::vendor_element(99, b"Synthetic-Fixture-Key-0001", 0, 0);
+        let message =
+            capwap::encode_control(capwap::MSG_CONFIG_UPDATE_REQUEST, 4, &block, capwap::VENDOR_HEADER, true);
+        let taps = sent_elements(&message);
+        assert_eq!(taps.len(), 1);
+        assert!(taps[0].2, "private 99 must be redacted");
+        let checksum = wlan::vendor_element(65, &[7; 16], 0, 0);
+        let message =
+            capwap::encode_control(capwap::MSG_CONFIG_UPDATE_REQUEST, 5, &checksum, capwap::VENDOR_HEADER, true);
+        assert!(!sent_elements(&message)[0].2);
     }
 
     #[test]
@@ -1881,9 +1939,19 @@ mod delivery_tests {
             commands: Some(tx),
             applied: Default::default(),
         };
-        h.apply(Config::default()).unwrap();
+        h.apply(Config::default(), true).unwrap();
         assert_eq!(h.applied_version(), None);
-        assert!(h.apply(Config::default()).is_err());
+        assert!(h.apply(Config::default(), true).is_err());
+    }
+
+    #[test]
+    fn a_disabled_engine_marks_a_save_applied_without_a_socket() {
+        let handle = EngineHandle::disabled();
+        let mut config = Config::default();
+        config.version = 9;
+        handle.apply(config, false).unwrap();
+        assert_eq!(handle.applied_version(), Some(9));
+        assert!(handle.restart().is_err());
     }
 
     #[test]

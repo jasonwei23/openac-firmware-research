@@ -253,9 +253,10 @@ mod tests {
         let mut secured = service();
         secured.id = 0;
         secured.ssid = "OpenAC-Test".to_string();
-        secured.psk = "openac1234".to_string();
+        secured.psk = "Synthetic-Fixture-Key-0001".to_string();
         let expected = "0400001e010080000000000000000000000000000001014f70656e41432d54657374\
-002500251234567800630063001b010000000064030001030200015180000a6f70656e616331323334";
+002500351234567800630063002b010000000064030001030200015180001a\
+53796e7468657469632d466978747572652d4b65792d30303031";
         let actual: String = add_wlan_elements(&secured, 1)
             .unwrap()
             .iter()

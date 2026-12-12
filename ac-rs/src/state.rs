@@ -158,6 +158,8 @@ pub struct Tap {
     pub bytes: u64,
     pub last_len: usize,
     pub last_hex: String,
+    /// True when the payload was withheld because it may carry a credential.
+    pub redacted: bool,
     pub last_at: u64,
     pub from: String,
 }
@@ -207,12 +209,17 @@ impl Live {
     /// Record one message an AP sent. Kept cheap: a counter, a size, and the
     /// first 64 bytes of the last payload, so the console can show the shape of
     /// a message nobody has decoded yet.
-    pub fn tap(&mut self, label: String, size: usize, payload: &[u8], from: &str) {
+    pub fn tap(&mut self, label: String, size: usize, payload: &[u8], from: &str, redact: bool) {
         let entry = self.wire.entry(label).or_default();
         entry.count += 1;
         entry.bytes += size as u64;
         entry.last_len = size;
-        entry.last_hex = payload.iter().take(64).map(|byte| format!("{byte:02x}")).collect();
+        entry.last_hex = if redact {
+            String::new()
+        } else {
+            payload.iter().take(64).map(|byte| format!("{byte:02x}")).collect()
+        };
+        entry.redacted = redact;
         entry.last_at = now();
         entry.from = from.to_string();
     }
@@ -525,6 +532,174 @@ impl Live {
         self.drop_ap_clients(mac, "AP 已移除");
         self.touch();
     }
+
+    /// Synthetic state for the isolated `--no-wire --demo` instance only. It
+    /// lets the browser tests exercise every progress label without an AP.
+    pub fn seed_demo(&mut self) {
+        let now = now();
+        self.engine = EngineState {
+            running: true,
+            phase: "demo".to_string(),
+            message: "测试模式：未绑定 UDP，仅提供界面与接口验证".to_string(),
+            bind: "127.0.0.1".to_string(),
+            started: now.saturating_sub(3600),
+        };
+        let rows: [(&str, &str, &str, &str, &str, bool, bool, Option<u64>, usize, usize); 5] = [
+            (
+                "02:00:00:00:00:11",
+                "192.0.2.11",
+                "演示-已确认",
+                "running",
+                "verified",
+                true,
+                true,
+                None,
+                12,
+                12,
+            ),
+            (
+                "02:00:00:00:00:12",
+                "192.0.2.12",
+                "演示-上报不一致",
+                "running",
+                "mismatch",
+                true,
+                true,
+                None,
+                12,
+                12,
+            ),
+            (
+                "02:00:00:00:00:13",
+                "192.0.2.13",
+                "演示-离线待同步",
+                "offline",
+                "offline",
+                false,
+                false,
+                None,
+                0,
+                0,
+            ),
+            (
+                "02:00:00:00:00:14",
+                "192.0.2.14",
+                "演示-等待应答",
+                "running",
+                "pushing",
+                false,
+                true,
+                None,
+                12,
+                5,
+            ),
+            (
+                "02:00:00:00:00:15",
+                "192.0.2.15",
+                "演示-部分失败",
+                "running",
+                "paused",
+                false,
+                true,
+                Some(7),
+                12,
+                4,
+            ),
+        ];
+        for (mac, ip, name, state, push_state, confirmed, target, retry, total, done) in rows {
+            let ap = AccessPoint {
+                mac: mac.to_string(),
+                ip: ip.to_string(),
+                name: name.to_string(),
+                model: "TL-7AP5100HC (演示)".to_string(),
+                state: state.to_string(),
+                first_seen: now.saturating_sub(7200),
+                last_seen: now.saturating_sub(if state == "offline" { 600 } else { 3 }),
+                joins: 1,
+                running_since: (state != "offline").then(|| now.saturating_sub(3600)),
+                radios: vec![
+                    ApRadio {
+                        id: 1,
+                        band: "2.4G".to_string(),
+                        channel: 6,
+                        width_mhz: 20,
+                        power_dbm: 19,
+                        clients: 0,
+                        channel_load: Some(20),
+                        bssids: vec!["OpenAC-Test".to_string()],
+                    },
+                    ApRadio {
+                        id: 2,
+                        band: "5G".to_string(),
+                        channel: 149,
+                        width_mhz: 80,
+                        power_dbm: 22,
+                        clients: 0,
+                        channel_load: Some(12),
+                        bssids: vec!["OpenAC-Test".to_string()],
+                    },
+                ],
+                services_seen: (state != "offline").then(|| now.saturating_sub(20)),
+                clients: 0,
+                push_state: push_state.to_string(),
+                target_version: target.then_some(1),
+                confirmed_version: confirmed.then_some(1),
+                retry_id: retry,
+                push_operation: (push_state == "paused").then(|| "下发 private 99 security".to_string()).unwrap_or_default(),
+                removal_warnings: 0,
+                push_total: total,
+                push_done: done,
+                firmware: "demo".to_string(),
+                pushed: BTreeMap::new(),
+            };
+            self.aps.insert(mac.to_string(), ap);
+        }
+        for (mac, ap, band, rssi, rate, roams) in [
+            ("02:aa:00:00:00:01", "02:00:00:00:00:11", "2.4G", -52, 72200, 0),
+            ("02:aa:00:00:00:02", "02:00:00:00:00:11", "5G", -61, 400000, 0),
+            ("02:aa:00:00:00:03", "02:00:00:00:00:12", "5G", -78, 78000, 2),
+            ("02:aa:00:00:00:04", "02:00:00:00:00:14", "2.4G", -74, 26000, 1),
+        ] {
+            self.clients.insert(
+                mac.to_string(),
+                Client {
+                    mac: mac.to_string(),
+                    ip: "192.0.2.100".to_string(),
+                    ssid: "OpenAC-Test".to_string(),
+                    ssid_inferred: true,
+                    ap_mac: ap.to_string(),
+                    band: band.to_string(),
+                    rssi,
+                    rate_kbps: rate,
+                    rx_kbps: 0,
+                    tx_kbps: 0,
+                    online_s: now.saturating_sub(900),
+                    roams,
+                    stats: String::new(),
+                    report: String::new(),
+                    last_seen: now.saturating_sub(5),
+                },
+            );
+        }
+        self.refresh_client_counts();
+        self.tap(
+            "下发 private 99 security · 26B".to_string(),
+            26,
+            b"Synthetic-Fixture-Key-0001",
+            "ac",
+            true,
+        );
+        self.tap(
+            "下发 private 65 config_checksum · 16B".to_string(),
+            16,
+            &[0x11; 16],
+            "ac",
+            false,
+        );
+        self.log.clear();
+        self.note("info", "测试实例：演示数据已载入，未绑定 UDP");
+        self.touch();
+    }
 }
 
 #[derive(Clone)]
@@ -589,9 +764,22 @@ impl Shared {
             aps: live.aps.values().cloned().collect(),
             clients,
             counters: live.counters.clone(),
-            log: live.log.clone(),
-            wire: live.wire.clone(),
         }
+    }
+
+    /// Recent in-memory lines for the fallback viewer or `/api/log`. Cloned
+    /// only when a caller asks for them, never on every status/SSE frame.
+    pub fn log_tail(&self, limit: usize) -> Vec<LogLine> {
+        self.lock().log.iter().rev().take(limit).cloned().collect()
+    }
+
+    pub fn log_meta(&self) -> (usize, u64) {
+        let live = self.lock();
+        (live.log.len(), live.log.last().map_or(0, |line| line.at))
+    }
+
+    pub fn wire_entries(&self) -> Vec<(String, Tap)> {
+        self.lock().wire.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
     }
 }
 
@@ -602,8 +790,6 @@ pub struct LiveSnapshot {
     pub aps: Vec<AccessPoint>,
     pub clients: Vec<Client>,
     pub counters: Counters,
-    pub log: Vec<LogLine>,
-    pub wire: BTreeMap<String, Tap>,
 }
 
 /// Seconds since the epoch, which is what every timestamp in the API uses.
@@ -656,6 +842,19 @@ mod tests {
         );
         assert!(live.clients.is_empty());
         assert_eq!(live.aps["74:39:89:ff:c1:ac"].clients, 0);
+    }
+
+    #[test]
+    fn a_redacted_tap_keeps_only_metadata() {
+        let mut live = Live::default();
+        live.tap("private 99 security".into(), 26, b"Synthetic-Fixture-Key-0001", "ac", true);
+        let tap = &live.wire["private 99 security"];
+        assert!(tap.redacted);
+        assert_eq!(tap.last_len, 26);
+        assert!(tap.last_hex.is_empty());
+        live.tap("private 65 config_checksum".into(), 16, &[7; 16], "ac", false);
+        assert!(!live.wire["private 65 config_checksum"].redacted);
+        assert_eq!(live.wire["private 65 config_checksum"].last_hex.len(), 32);
     }
 
     #[test]
