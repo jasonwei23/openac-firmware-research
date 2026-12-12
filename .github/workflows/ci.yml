@@ -17,6 +17,8 @@ jobs:
         os: [ubuntu-24.04, windows-latest]
         python: ['3.9', '3.12', '3.14']
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
