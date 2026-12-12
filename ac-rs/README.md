@@ -60,7 +60,8 @@ AP 从相同 UDP 地址重新发起 DTLS 时，控制器保留旧连接，至新
 | Engine supervision | the wire engine runs on its own thread and is rebuilt on demand; the console never blocks on it |
 | Console: configuration, validation, atomic persistence | working |
 | Console: live APs, live log, counters, SSE push | working |
-| Console: radio, rates, roaming, defences, free-auth | editable and stored; radio settings are pushed, the rest are not built yet |
+| Console: radio, rates, roaming, defences, free-auth | editable and stored; radio, roaming and LED are pushed, the rest are not built yet |
+| Console polish (this round) | the switch was drawn as a circle because a grid rule stretched its track, so it is a self-contained component now; the client-trend chart (a line of the client count over two minutes) is gone; the header says whether the APs have the configuration instead of showing a bare version number |
 
 Four things learned on the air while doing this. A service whose `wlan id` the AP
 already holds is acknowledged with result 0 and **not** re-keyed, so the engine
@@ -182,3 +183,16 @@ Every call needs `Authorization: Basic base64(user:password)`.
 4. What an AP does with a removal for an id it does not hold: the console sends
    the whole managed set on every push, so a stale id from another controller is
    only cleaned when the configuration once contained it.
+5. **The client table never arrives.** Private 82 is the AP's per-client table
+   and carries the up/down rates the vendor console shows, but neither bench AP
+   sends it under this controller: the console has no traffic numbers and no
+   SSID. The association report (private 2) does not carry the SSID either — a
+   live station reports `band, flag, MAC, RSSI` and six trailing bytes that are
+   `000000020000` for every 2.4 GHz client, so the field has to be found in
+   private 82, or the AP has to be asked for it.
+6. The LED message (private 57) is pushed as `01 00 00 00` for off and the
+   captured `00 00 00 00` for on; whether the AP honours the first byte has not
+   been confirmed against a real LED.
+7. The escape hatch for a station the controller cannot move: it can only let go
+   (private 90), so band steering needs the SSID of the association, which is
+   item 5.

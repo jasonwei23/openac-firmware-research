@@ -7,20 +7,19 @@ const state = {
   saved: null,
   live: null,
   view: "overview",
-  history: [],
   dirty: false,
 };
 
 const titles = {
   overview: ["概览", "接入点、无线终端与配置进度"],
-  services: ["无线服务", "一个 SSID 就是一条服务，可分别选择频段"],
-  radios: ["射频", "信道与功率统一下发，带宽目前固定使用自动模式"],
-  profiles: ["分组与策略", "按位置或用途分配无线服务、信道和功率"],
+  services: ["无线服务", "一个 SSID 是一条服务：加密方式、频段、限速都在这里"],
+  radios: ["射频", "信道、功率、带宽，以及弱信号剔除的门槛"],
+  profiles: ["分组与策略", "按位置或用途给 AP 分配无线服务、信道和功率"],
   aps: ["接入点", "只有加入并完成配置的 AP 才会显示为在线"],
-  clients: ["客户端", "来自 AP 的关联与客户端表上报"],
-  freeauth: ["免认证策略", "免认证策略仅保存，尚未下发"],
-  defences: ["安全防护", "防护设置仅保存，尚未下发"],
-  system: ["系统", "设备身份、接入控制与协议引擎"],
+  clients: ["客户端", "AP 上报的关联状态、信号与漫游"],
+  freeauth: ["免认证策略", "放行指定流量，不再需要认证；当前仅保存，v0.6 才下发"],
+  defences: ["安全防护", "DHCP 与 ARP 防护、广播抑制；当前仅保存，尚未下发"],
+  system: ["系统", "设备身份、接入控制、漫游与负载均衡"],
 };
 
 /* ---------- tiny DOM helpers ---------- */
@@ -81,6 +80,7 @@ const api = {
   save: (config) => request("PUT", "/api/config", config),
   apply: () => request("POST", "/api/apply"),
   restart: () => request("POST", "/api/engine/restart"),
+  kick: (mac) => request("POST", `/api/clients/${encodeURIComponent(mac)}/kick`),
 };
 
 /* ---------- toasts and login ---------- */
@@ -169,16 +169,12 @@ async function subscribe() {
 
 setInterval(() => {
   if (!state.live) return;
-  state.history.push(state.live.clients.length);
-  if (state.history.length > 120) state.history.shift();
-  drawChart();
 }, 1000);
 
 async function refresh() {
   try {
     const status = await api.status();
     state.live = status;
-    if (!state.dirty) $("#version-chip").textContent = `配置 v${state.config.version}`;
     renderLive();
   } catch (error) {
     if (error.message !== "需要登录") toast(error.message, "error");
@@ -205,10 +201,29 @@ function mutate(fn) {
   fn(state.config);
   state.dirty = JSON.stringify(state.config) !== JSON.stringify(state.saved);
   $("#apply-btn").disabled = state.dirty;
-  $("#version-chip").textContent = state.dirty
-    ? "有未保存的修改"
-    : `配置 v${state.config.version}`;
+  updateStatusChip();
   renderAll();
+}
+
+/// The header used to show a bare version number, which said nothing about
+/// whether the APs had it. This says what the operator needs to know.
+function updateStatusChip() {
+  const chip = $("#version-chip");
+  if (!chip) return;
+  const live = state.live || {};
+  if (state.dirty) {
+    chip.textContent = "有未保存的修改";
+    chip.className = "chip warn";
+    return;
+  }
+  if (live.pending_apply) {
+    chip.textContent = `已保存，待下发 v${state.config.version}`;
+    chip.className = "chip warn";
+    return;
+  }
+  const confirmed = (live.config && live.config.version) || state.config.version;
+  chip.textContent = `AP 已确认 v${confirmed}`;
+  chip.className = "chip muted";
 }
 
 function field(label, input, wide = false) {
@@ -246,10 +261,10 @@ function selectInput(value, options, onChange) {
 }
 
 function toggle(checked, onChange) {
-  const input = el("input", { type: "checkbox" });
+  const input = el("input", { type: "checkbox", class: "sw-input" });
   input.checked = !!checked;
   input.addEventListener("change", () => onChange(input.checked));
-  return el("label", { class: "switch" }, [input, el("span", {})]);
+  return el("span", { class: "sw" }, [input, el("span", { class: "sw-track" })]);
 }
 
 /* ---------- live rendering ---------- */
@@ -264,8 +279,11 @@ function renderLive() {
     ? `引擎 ${engine.phase} · ${(live.aps || []).length} AP`
     : `引擎 ${engine.phase}`;
   if (!state.dirty && live.stored_version && live.stored_version !== state.saved.version) {
-    $("#version-chip").textContent = "配置有更新，请还原";
+    $("#version-chip").textContent = "别的页面改过配置，请还原";
+    $("#version-chip").className = "chip warn";
     $("#apply-btn").disabled = true;
+  } else {
+    updateStatusChip();
   }
   if (live.config) $("#ac-chip").textContent = `${live.config.ac.name} · ${live.config.ac.ipv4}`;
   const cards = $("#stat-cards");
@@ -294,7 +312,6 @@ function renderLive() {
   renderAps();
   renderClients();
   renderLog();
-  drawChart();
   renderEnginePanel();
 }
 
@@ -426,26 +443,41 @@ function renderClients() {
     filter === "weak" ? c.rssi < -75 : filter === "roamed" ? c.roams > 0 : true);
   clear(table);
   if (!clients.length) {
-    table.append(el("tr", {}, [el("td", { colspan: 8 }, [el("div", { class: "empty", text: "暂无在线客户端" })])]));
+    table.append(el("tr", {}, [el("td", { colspan: 9 }, [el("div", { class: "empty", text: "暂无在线客户端" })])]));
   }
+  const rates = clients.some((client) => client.rx_kbps || client.tx_kbps);
   for (const client of clients) {
     const strength = Math.max(0, Math.min(100, (client.rssi + 95) * 2));
+    const dash = { class: "muted", text: "—", title: "AP 未上报（客户端统计表 private 82 未到达）" };
     table.append(el("tr", {}, [
       el("td", { class: "mono", text: client.mac }),
       el("td", { text: client.ip || "—" }),
-      el("td", { text: client.ssid || "—" }),
+      el("td", { text: client.ssid || "—", title: client.ssid ? "" : "AP 的关联上报不带 SSID" }),
       el("td", { class: "mono muted", text: client.ap_mac || "—" }),
       el("td", { text: client.band || "—" }),
       el("td", {}, [el("span", { class: "signal" }, [
         el("span", { class: "bar" }, [el("span", { style: `width:${strength}%` })]),
         el("span", { text: `${client.rssi} dBm` }),
       ])]),
+      el("td", { class: "num" }, [rates ? el("span", { text: `${client.tx_kbps} kbps` }) : el("span", dash)]),
+      el("td", { class: "num" }, [rates ? el("span", { text: `${client.rx_kbps} kbps` }) : el("span", dash)]),
       el("td", { text: client.roams }),
       el("td", { class: "muted", text: duration(elapsed(client.online_s)) }),
+      el("td", {}, [el("button", { class: "btn small ghost", text: "踢下线", title: "让这台终端重新关联", onclick: () => kick(client.mac) })]),
     ]));
   }
   const hint = $("#clients-hint");
-  if (hint) hint.textContent = `${clients.length} 台`;
+  if (hint) hint.textContent = rates ? `${clients.length} 台` : `${clients.length} 台 · 速率未上报`;
+}
+
+async function kick(mac) {
+  if (!confirm(`让 ${mac} 重新关联？它会短暂断线。`)) return;
+  try {
+    await api.kick(mac);
+    toast(`${mac} 已要求重新关联`, "ok");
+  } catch (error) {
+    toast(error.message, "error");
+  }
 }
 
 function renderLog() {
@@ -461,40 +493,6 @@ function renderLog() {
 function clock(seconds) {
   const date = new Date(seconds * 1000);
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`;
-}
-
-function drawChart() {
-  const canvas = $("#client-chart");
-  if (!canvas) return;
-  const ratio = window.devicePixelRatio || 1;
-  const width = canvas.clientWidth || 400;
-  const height = 120;
-  if (canvas.width !== width * ratio) { canvas.width = width * ratio; canvas.height = height * ratio; }
-  const context = canvas.getContext("2d");
-  context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  context.clearRect(0, 0, width, height);
-  const values = [...state.history, state.live?.clients.length || 0];
-  const max = Math.max(1, ...values);
-  context.beginPath();
-  values.forEach((value, index) => {
-    const x = (index / Math.max(values.length - 1, 1)) * (width - 4) + 2;
-    const y = height - 8 - (value / max) * (height - 24);
-    if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
-  });
-  context.strokeStyle = "#006fff";
-  context.lineWidth = 2;
-  context.stroke();
-  context.lineTo(width - 2, height);
-  context.lineTo(2, height);
-  context.closePath();
-  const gradient = context.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, "rgba(0,111,255,.18)");
-  gradient.addColorStop(1, "rgba(0,111,255,0)");
-  context.fillStyle = gradient;
-  context.fill();
-  context.fillStyle = "#98a1ad";
-  context.font = "11px ui-monospace, monospace";
-  context.fillText(`峰值 ${Math.max(...values)}`, 8, 14);
 }
 
 function renderEnginePanel() {
@@ -681,16 +679,34 @@ function renderRadios() {
   const box = $("#radio-cards");
   if (!box) return;
   clear(box);
+  const roam = state.config.roam;
   for (const radio of state.config.radios) {
     const channels = channelList(radio.id);
+    const two = radio.band !== "5g";
+    const kickOn = two ? roam.band2_low_rssi_kick : roam.band5_low_rssi_kick;
+    const kickFloor = two ? roam.band2_low_rssi_dbm : roam.band5_low_rssi_dbm;
+    const trigger = two ? roam.band2_trigger_dbm : roam.band5_trigger_dbm;
     box.append(el("div", { class: "card" }, [
-      el("div", { class: "label", text: radio.band === "5g" ? "5 GHz" : "2.4 GHz" }),
-      el("div", { class: "value" }, [`${radio.channel}`, el("small", { text: `信道 · 自动带宽` })]),
+      el("div", { class: "label", text: two ? "2.4 GHz" : "5 GHz" }),
+      el("div", { class: "value" }, [`${radio.channel}`, el("small", { text: `信道 · ${radio.tx_power_dbm} dBm` })]),
       el("div", { class: "form-grid", style: "margin-top:12px" }, [
         field("信道", selectInput(radio.channel, channels.map((c) => [c, String(c)]), (value) => mutate(() => { radio.channel = Number(value); }))),
-        field("带宽偏好（仅保存）", selectInput(radio.width_mhz, [[20, "20 MHz"], [40, "40 MHz"], [80, "80 MHz"], [160, "160 MHz"]], (value) => mutate(() => { radio.width_mhz = Number(value); }))),
+        field("带宽", selectInput(radio.width_mhz, [[20, "20 MHz"], [40, "40 MHz"], [80, "80 MHz"], [160, "160 MHz"]], (value) => mutate(() => { radio.width_mhz = Number(value); }))),
         field("发射功率 (dBm)", numberInput(radio.tx_power_dbm, (value) => mutate(() => { radio.tx_power_dbm = value; }), { min: 1, max: 30 })),
-        field("启用", toggle(radio.enabled, (value) => mutate(() => { radio.enabled = value; }))),
+        field("射频启用", toggle(radio.enabled, (value) => mutate(() => { radio.enabled = value; }))),
+      ]),
+      el("div", { class: "section-title", text: "弱信号剔除" }),
+      el("div", { class: "hint", text: "低于门槛的终端会被要求重新关联；漫游触发值决定什么时候考虑让它换 AP。" }),
+      el("div", { class: "form-grid" }, [
+        field("启用剔除", toggle(kickOn, (value) => mutate(() => {
+          if (two) roam.band2_low_rssi_kick = value; else roam.band5_low_rssi_kick = value;
+        }))),
+        field("剔除门槛 (dBm)", numberInput(kickFloor, (value) => mutate(() => {
+          if (two) roam.band2_low_rssi_dbm = value; else roam.band5_low_rssi_dbm = value;
+        }), { min: -95, max: 0 })),
+        field("漫游触发 (dBm)", numberInput(trigger, (value) => mutate(() => {
+          if (two) roam.band2_trigger_dbm = value; else roam.band5_trigger_dbm = value;
+        }), { min: -95, max: 0 })),
       ]),
     ]));
   }
@@ -723,11 +739,11 @@ function renderFreeAuth() {
   for (const [index, row] of rows.entries()) {
     body.append(el("tr", {}, [
       el("td", { text: row.name }),
-      el("td", { class: "muted", text: row.match_type === "mac" ? "MAC" : "五元组" }),
-      el("td", { class: "mono muted", text: row.src_ip_set || row.src_mac || "任意" }),
-      el("td", { class: "mono muted", text: row.dst_ip_set || "任意" }),
-      el("td", { class: "mono muted", text: `${row.src_port || "任意"} → ${row.dst_port || "任意"}` }),
-      el("td", { class: "muted", text: row.protocol.toUpperCase() }),
+      el("td", { class: "muted", text: row.match_type === "mac" ? "按终端 MAC" : "按五元组" }),
+      el("td", { class: "mono muted", text: row.match_type === "mac" ? (row.src_mac || "任意") : (row.src_ip_set || "任意来源地址") }),
+      el("td", { class: "mono muted", text: row.dst_ip_set || "任意目的地址" }),
+      el("td", { class: "mono muted", text: row.match_type === "mac" ? "—" : `${row.src_port || "任意"} → ${row.dst_port || "任意"}` }),
+      el("td", { class: "muted", text: row.match_type === "mac" ? "—" : row.protocol.toUpperCase() }),
       el("td", {}, [toggle(row.enable, (value) => mutate(() => { row.enable = value; }))]),
       el("td", {}, [
         el("button", { class: "btn small ghost", onclick: () => editFreeAuth(row) }, ["编辑"]),
@@ -736,7 +752,7 @@ function renderFreeAuth() {
       ]),
     ]));
   }
-  if (!rows.length) body.append(el("tr", {}, [el("td", { colspan: 8 }, [el("div", { class: "empty", text: "没有策略" })])]));
+  if (!rows.length) body.append(el("tr", {}, [el("td", { colspan: 8 }, [el("div", { class: "empty", text: "没有策略：所有终端都要先通过认证（或使用免密码 SSID）" })])]));
 }
 
 function renderDefences() {
@@ -771,11 +787,6 @@ function renderDefences() {
   arpToggle.onchange = () => mutate(() => { config.defences.arp_enabled = arpToggle.checked; });
   arpToggle.checked = config.defences.arp_enabled;
   const radio = config.radios[0] || {};
-  const kick = $("#rssi-kick");
-  if (kick) {
-    kick.value = radio.rssi_kick_dbm ?? 0;
-    kick.onchange = () => mutate(() => { config.radios.forEach((item) => { item.rssi_kick_dbm = Number(kick.value); }); });
-  }
   const storm = $("#storm-rate");
   if (storm) {
     storm.value = config.defences.storm_rate_pps ?? 0;
@@ -796,7 +807,7 @@ function renderSystem() {
   ac.append(
     field("控制器名称", textInput(config.ac.name, (value) => mutate(() => { config.ac.name = value; }))),
     field("AC MAC", textInput(config.ac.mac, (value) => mutate(() => { config.ac.mac = value; }))),
-    field("AC 地址", textInput(config.ac.ipv4, (value) => mutate(() => { config.ac.ipv4 = value; }))),
+    field("控制器地址（接管时与原 AC 相同）", textInput(config.ac.ipv4, (value) => mutate(() => { config.ac.ipv4 = value; }))),
     field("CAPWAP 端口", numberInput(config.ac.port, (value) => mutate(() => { config.ac.port = value; }), { min: 1024, max: 65535 })),
     field("管理页面端口", numberInput(config.ac.http_port, (value) => mutate(() => { config.ac.http_port = value; }), { min: 1, max: 65535 })),
     field("绑定网卡", textInput(config.ac.bind_device || "", (value) => mutate(() => { config.ac.bind_device = value || null; }), { placeholder: "例如 brac0，留空表示不绑定" })),
@@ -821,6 +832,13 @@ function renderSystem() {
     field("负载均衡", toggle(config.balance.enabled, (value) => mutate(() => { config.balance.enabled = value; }))),
     field("客户端门限", numberInput(config.balance.user_threshold, (value) => mutate(() => { config.balance.user_threshold = value; }), { min: 1, max: 200 })),
   );
+  const led = $("#led-form");
+  if (led) {
+    clear(led);
+    led.append(
+      field("面板指示灯", toggle(config.led.enabled, (value) => mutate(() => { config.led.enabled = value; }))),
+    );
+  }
 }
 
 /* ---------- modals ---------- */

@@ -24,6 +24,8 @@ pub const PRIVATE_ROAMING_CONTROL: u16 = 87;
 /// elsewhere now. This is the action a band-steering or load-balancing decision
 /// turns into.
 pub const PRIVATE_IMPLICIT_DEAUTH: u16 = 90;
+/// Private 57, `led_op`: the status LED of the AP.
+pub const PRIVATE_LED: u16 = 57;
 
 const BLOCK_MARKER: u8 = 0x01;
 const PADDING: usize = 15;
@@ -80,6 +82,16 @@ pub fn roaming_control(roam: &Roam) -> Vec<u8> {
     )
 }
 
+/// One element 37 / private 57, `led_op`: the AP's status LED.
+///
+/// The captured value is four zero bytes. The vendor page only offers "on" and
+/// "off", and the first byte is the only one that differs between them, so that
+/// is what this writes; the other three stay zero as captured.
+pub fn led_op(enabled: bool) -> Vec<u8> {
+    let payload = [u8::from(!enabled), 0, 0, 0];
+    vendor_element(PRIVATE_LED, &payload, VENDOR_FIELD, PRIVATE_LED)
+}
+
 /// One element 37 / private 90 asking an AP to drop a client: `band, flags, MAC`.
 ///
 /// The band byte is the one the client is on (1 = 2.4 GHz, 2 = 5 GHz), which is
@@ -121,6 +133,14 @@ mod tests {
         assert_eq!(&payload[..2], &[0, 1]);
         assert_eq!(payload[5], 1, "2.4 GHz kick");
         assert_eq!(payload[16], 6, "5 GHz low-rate floor");
+    }
+
+    #[test]
+    fn the_led_message_carries_the_switch_in_the_first_byte() {
+        let on = led_op(true);
+        let off = led_op(false);
+        assert_eq!(&on[4 + 10..4 + 14], &[0, 0, 0, 0], "the captured value for on");
+        assert_eq!(&off[4 + 10..4 + 14], &[1, 0, 0, 0], "off");
     }
 
     #[test]

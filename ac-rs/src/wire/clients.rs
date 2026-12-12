@@ -66,6 +66,8 @@ pub struct Statistic {
     pub mac: String,
     pub band: u8,
     pub rssi: i32,
+    /// The whole 38-byte record, hex, for the fields that are not identified.
+    pub record: String,
 }
 
 /// Decode one private payload; None when it is not one this controller uses.
@@ -169,6 +171,7 @@ fn decode_statistics(payload: &[u8]) -> Option<Vec<Statistic>> {
             mac: mac(&record[..6]),
             band: record[6],
             rssi: record[10] as i8 as i32,
+            record: record.iter().map(|byte| format!("{byte:02x}")).collect(),
         });
     }
     Some(out)

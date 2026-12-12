@@ -262,6 +262,22 @@ impl Default for Roam {
     }
 }
 
+/// The AP's status LED. Private 57 `led_op` is four bytes and the captured
+/// value is all zero; turning the LED off is the one variant the vendor page
+/// offers, so this sends `01` in the first byte for off and the captured `00`
+/// for on. The exact meaning of the other three bytes is not established.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Led {
+    pub enabled: bool,
+}
+
+impl Default for Led {
+    fn default() -> Self {
+        Led { enabled: true }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Balance {
@@ -434,6 +450,7 @@ pub struct Config {
     pub rates: Rates,
     pub roam: Roam,
     pub balance: Balance,
+    pub led: Led,
     pub defences: Defences,
     pub free_auth: Vec<FreeAuth>,
     pub push: Push,
@@ -469,6 +486,7 @@ impl Default for Config {
             rates: Rates::default(),
             roam: Roam::default(),
             balance: Balance::default(),
+            led: Led::default(),
             defences: Defences::default(),
             free_auth: default_free_auth(),
             push: Push::default(),

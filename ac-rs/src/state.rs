@@ -87,6 +87,10 @@ pub struct Client {
     pub tx_kbps: u32,
     pub online_s: u64,
     pub roams: u64,
+    /// The 38-byte client-table record this AP last sent, in hex. Only the MAC,
+    /// the band and the RSSI are settled; the rest is kept so the console can
+    /// show it while the traffic counters are being identified.
+    pub stats: String,
     /// The bytes an association report carried after the RSSI, in hex. They are
     /// the only candidate for the SSID the client joined, so the console shows
     /// them until that is settled.
@@ -177,6 +181,7 @@ impl Live {
                 tx_kbps: 0,
                 online_s: now,
                 roams: 0,
+                stats: String::new(),
                 report: String::new(),
                 last_seen: now,
             });
@@ -234,10 +239,10 @@ impl Live {
 
     /// A batch of records from the AP's own client table: refreshed RSSI, even
     /// for a client that is not re-associating.
-    pub fn client_statistics(&mut self, records: &[(String, u8, i32)], ap_mac: &str) {
+    pub fn client_statistics(&mut self, records: &[(String, u8, i32, String)], ap_mac: &str) {
         let mut changed = false;
         let now = now();
-        for (mac, band, rssi) in records {
+        for (mac, band, rssi, record) in records {
             if !self.clients.contains_key(mac) {
                 self.clients.insert(
                     mac.clone(),
@@ -252,6 +257,7 @@ impl Live {
                         tx_kbps: 0,
                         online_s: now,
                         roams: 0,
+                        stats: record.clone(),
                         report: String::new(),
                         last_seen: now,
                     },
@@ -269,6 +275,7 @@ impl Live {
                     entry.ap_mac = ap_mac.to_string();
                 }
                 entry.last_seen = now;
+                entry.stats = record.clone();
                 if *band == 1 {
                     entry.band = "2.4G".to_string();
                 } else if *band == 2 {
@@ -550,12 +557,12 @@ mod tests {
 fn stats_restore_and_late_departures_do_not_break_roaming() {
     let shared = Shared::default();
     let mut live = shared.lock();
-    live.client_statistics(&[("client".into(), 1, -72)], "a");
+    live.client_statistics(&[("client".into(), 1, -72, String::new())], "a");
     assert_eq!(live.clients.len(), 1);
     live.client_associated("client", "b", -50, Some(2), &[]);
     live.client_address("client", "192.0.2.1", "b");
     live.client_address("client", "192.0.2.2", "a");
-    live.client_statistics(&[("client".into(), 1, -80)], "a");
+    live.client_statistics(&[("client".into(), 1, -80, String::new())], "a");
     assert_eq!(live.clients["client"].ip, "192.0.2.1");
     assert_eq!(live.clients["client"].roams, 1);
     assert_eq!(live.clients["client"].rssi, -50);

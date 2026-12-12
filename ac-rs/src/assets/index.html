@@ -40,8 +40,8 @@
       <p class="sub" id="page-sub">接入点、无线终端与配置进度</p>
     </div>
     <div class="topbar-right">
-      <span class="chip" id="ac-chip">—</span>
-      <span class="chip muted" id="version-chip">配置 v0</span>
+      <span class="chip" id="ac-chip" title="接管时使用原 AC 的地址，AP 只认这个地址">—</span>
+      <span class="chip muted" id="version-chip" title="配置是否有未下发的修改">—</span>
       <button class="btn ghost" id="reload-btn" title="丢弃未保存的修改">还原</button>
       <button class="btn primary" id="save-btn">保存</button>
       <button class="btn accent" id="apply-btn" title="把配置下发给所有 AP">下发</button>
@@ -60,10 +60,6 @@
       <div class="panel">
         <div class="panel-head"><h2>接入点</h2><span class="hint" id="ap-hint"></span></div>
         <div id="ap-list" class="ap-grid"></div>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><h2>客户端趋势</h2><span class="hint">本页最近两分钟</span></div>
-        <canvas id="client-chart" height="120"></canvas>
       </div>
       <div class="panel"><div class="panel-head"><h2>日志</h2><button class="link" id="log-clear">清屏</button></div>
         <div class="log" id="log-box"></div>
@@ -117,7 +113,7 @@
     <div class="panel">
       <div class="panel-head"><h2>在线客户端</h2><select id="client-filter" aria-label="终端筛选"><option value="">全部终端</option><option value="weak">弱信号</option><option value="roamed">发生过漫游</option></select><span class="hint" id="clients-hint"></span></div>
       <table class="table" id="clients-table">
-        <thead><tr><th>MAC</th><th>地址</th><th>SSID</th><th>接入点</th><th>频段</th><th>信号</th><th>漫游次数</th><th>在线</th></tr></thead>
+        <thead><tr><th>MAC</th><th>地址</th><th>SSID</th><th>接入点</th><th>频段</th><th>信号</th><th>上行</th><th>下行</th><th>漫游</th><th>在线</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -127,10 +123,16 @@
     <div class="panel">
       <div class="panel-head">
         <h2>免认证策略</h2>
-        <div><span class="hint">仅保存，尚未下发</span><button class="btn small" id="add-freeauth">新增策略</button></div>
+        <div><span class="hint">仅保存，v0.6 下发</span><button class="btn small" id="add-freeauth">新增策略</button></div>
+      </div>
+      <div class="hint block">
+        一条策略回答一个问题：<b>哪一类流量可以不经过认证就被放行</b>。
+        「按五元组」匹配源/目的地址、端口和协议（例如只放行 DNS 和 DHCP，其他都要认证）；
+        「按终端 MAC」则整台设备直接放行。门禁、打印机这类无法登录认证的设备通常用第二种。
+        设备侧对应的私有元素是 42（<code>free_auth_list</code>），目前只写进配置文件。
       </div>
       <table class="table" id="freeauth-table">
-        <thead><tr><th>名称</th><th>方式</th><th>源</th><th>目的</th><th>端口</th><th>协议</th><th>状态</th><th></th></tr></thead>
+        <thead><tr><th>名称</th><th>匹配方式</th><th>源</th><th>目的</th><th>端口</th><th>协议</th><th>启用</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -140,7 +142,7 @@
     <div class="split">
       <div class="panel">
         <div class="panel-head"><h2>DHCP 防护</h2><button class="btn small" id="add-dhcp">新增服务器</button></div>
-        <div class="switch-row"><label class="switch"><input type="checkbox" id="dhcp-enabled" /><span></span></label><span>启用 DHCP 服务器白名单</span></div>
+        <div class="switch-row"><span class="sw"><input class="sw-input" type="checkbox" id="dhcp-enabled" /><span class="sw-track"></span></span><span>启用 DHCP 服务器白名单</span></div>
         <table class="table" id="dhcp-table">
           <thead><tr><th>名称</th><th>类型</th><th>地址</th><th></th></tr></thead>
           <tbody></tbody>
@@ -148,7 +150,7 @@
       </div>
       <div class="panel">
         <div class="panel-head"><h2>ARP / ND 防护</h2><button class="btn small" id="add-arp">新增条目</button></div>
-        <div class="switch-row"><label class="switch"><input type="checkbox" id="arp-enabled" /><span></span></label><span>启用网关 MAC 绑定</span></div>
+        <div class="switch-row"><span class="sw"><input class="sw-input" type="checkbox" id="arp-enabled" /><span class="sw-track"></span></span><span>启用网关 MAC 绑定</span></div>
         <table class="table" id="arp-table">
           <thead><tr><th>名称</th><th>IP</th><th>MAC</th><th></th></tr></thead>
           <tbody></tbody>
@@ -156,10 +158,14 @@
       </div>
     </div>
     <div class="panel">
-      <div class="panel-head"><h2>其它保护</h2></div>
+      <div class="panel-head"><h2>其它保护</h2><span class="hint">仅保存，尚未下发</span></div>
+      <div class="hint block">
+        这几项对应私有元素 71（广播风暴抑制）、5（客户端保活）等，已在研究里解码，
+        Rust 侧还没接进下发流程，所以现在改了不会影响空口。
+        弱信号剔除已经移到「射频」页，按频段分别设置。
+      </div>
       <div class="form-grid">
         <label>广播风暴抑制 (pps)<input type="number" id="storm-rate" min="0" max="100000" step="1" /></label>
-        <label>弱信号剔除 (dBm)<input type="number" id="rssi-kick" min="-95" max="0" step="1" /></label>
         <label>客户端保活 (秒)<input type="number" id="keepalive" min="10" max="3600" step="10" /></label>
       </div>
     </div>
@@ -182,6 +188,14 @@
     <div class="panel">
       <div class="panel-head"><h2>漫游与负载均衡</h2><span class="hint">决定客户端在 AP 之间如何移动</span></div>
       <div class="form-grid" id="roam-form"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>状态指示灯</h2><span class="hint">私有 57（led_op）</span></div>
+      <div class="hint block">
+        关掉后面板指示灯不再亮。抓包里的默认值是四个 0，开关只改第一个字节；
+        其余三个字节的含义没有确认，保持抓包值。
+      </div>
+      <div class="form-grid" id="led-form"></div>
     </div>
   </section>
 </main>

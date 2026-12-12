@@ -295,6 +295,8 @@ enum Step {
     /// Private 87: the roaming settings of both radios, which is also what turns
     /// the 802.11k/v/r flags on in the AP's beacons.
     Roam,
+    /// Private 57: the status LED.
+    Led,
     Checksum,
 }
 
@@ -619,6 +621,7 @@ impl crate::profiles::Plan<'_> {
             }
         }
         steps.push_back(Step::Roam);
+        steps.push_back(Step::Led);
         if !self.config.push.checksum.is_empty() {
             steps.push_back(Step::Checksum);
         }
@@ -1039,9 +1042,16 @@ impl Engine {
                     self.shared.lock().client_address(&mac, &ipv4, &ap_mac);
                 }
                 Some(clients::Event::Statistics(records)) => {
-                    let batch: Vec<(String, u8, i32)> = records
+                    let batch: Vec<(String, u8, i32, String)> = records
                         .iter()
-                        .map(|record| (record.mac.clone(), record.band, record.rssi))
+                        .map(|record| {
+                            (
+                                record.mac.clone(),
+                                record.band,
+                                record.rssi,
+                                record.record.clone(),
+                            )
+                        })
                         .collect();
                     self.shared.lock().client_statistics(&batch, &ap_mac);
                 }
@@ -1262,6 +1272,13 @@ impl Engine {
                 capwap::MSG_CONFIG_UPDATE_REQUEST,
                 sequence,
                 &roam::roaming_control(&self.config.roam),
+                capwap::VENDOR_HEADER,
+                true,
+            ),
+            Next::Step(Step::Led) => capwap::encode_control(
+                capwap::MSG_CONFIG_UPDATE_REQUEST,
+                sequence,
+                &roam::led_op(self.config.led.enabled),
                 capwap::VENDOR_HEADER,
                 true,
             ),
@@ -1520,7 +1537,7 @@ mod delivery_tests {
         ));
         peer.radios = engine.config.plan("").radio_blocks().into();
         peer.start_push();
-        assert_eq!(peer.total, 6, "two removals, two radio blocks, the roam block and a checksum");
+        assert_eq!(peer.total, 7, "two removals, two radio blocks, roam, LED and a checksum");
     }
 
     #[test]
