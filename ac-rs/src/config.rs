@@ -390,6 +390,9 @@ pub struct Config {
     /// Bumped on every accepted change; the console shows it so a stale tab
     /// cannot silently overwrite a newer configuration.
     pub version: u64,
+    /// Formerly managed (radio, WLAN) bindings retained for returning APs.
+    #[serde(default)]
+    pub retired: Vec<(u8, u8)>,
     pub ac: AcSettings,
     pub radios: Vec<Radio>,
     pub services: Vec<Service>,
@@ -405,6 +408,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             version: 1,
+            retired: Vec::new(),
             ac: AcSettings::default(),
             radios: vec![
                 Radio::default(),
@@ -454,6 +458,11 @@ impl Config {
         if self.services.len() > 16 {
             out.push("最多 16 个无线服务".to_string());
         }
+        if !self.push.checksum.is_empty()
+            && (self.push.checksum.len() != 32 || !self.push.checksum.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            out.push("配置校验值需要 32 个十六进制字符".into());
+        }
         let mut ids = Vec::new();
         for (index, service) in self.services.iter().enumerate() {
             let at = format!("无线服务 #{}", index + 1);
@@ -466,25 +475,45 @@ impl Config {
             if service.security.needs_psk() && !(8..=63).contains(&service.psk.len()) {
                 out.push(format!("{at} 的密钥需要 8 到 63 个字符"));
             }
-            if service.security.needs_radius() && service.radius.address.is_empty() {
-                out.push(format!("{at} 选择了企业级认证，但没有认证服务器地址"));
+            if service.security.needs_radius()
+                && (service.radius.address.parse::<Ipv4Addr>().is_err()
+                    || service.radius.secret.is_empty()
+                    || service.radius.secret.len() > 255
+                    || service.radius.port == 0)
+            {
+                out.push(format!(
+                    "{at} 需要有效的认证服务器 IPv4、端口和 1–255 字节的共享密钥"
+                ));
             }
             if let Some(vlan) = service.vlan {
                 if vlan == 0 || vlan > 4094 {
                     out.push(format!("{at} 的 VLAN 需要 1 到 4094"));
                 }
             }
+            if !(1..=255).contains(&service.id) {
+                out.push(format!("{at} 的服务 ID 需要在 1 到 255 之间"));
+            }
             if ids.contains(&service.id) {
                 out.push(format!("{at} 的服务 id {} 重复", service.id));
             }
             ids.push(service.id);
         }
+        let mut radios = Vec::new();
         for radio in &self.radios {
+            if radios.contains(&radio.id)
+                || !matches!((radio.id, radio.band.as_str()), (1, "2.4g") | (2, "5g"))
+            {
+                out.push("射频 ID 与频段不匹配或重复".into());
+            }
+            radios.push(radio.id);
             if radio.enabled && radio.channel == 0 {
                 out.push(format!("{} 频段没有选择信道", radio.band));
             }
             if !valid_channel(&radio.band, radio.channel) {
-                out.push(format!("{} 上的信道 {} 不在可用范围内", radio.band, radio.channel));
+                out.push(format!(
+                    "{} 上的信道 {} 不在可用范围内",
+                    radio.band, radio.channel
+                ));
             }
             if !(1..=30).contains(&radio.tx_power_dbm) {
                 out.push(format!("{} 的发射功率需要在 1 到 30 dBm 之间", radio.band));
@@ -496,6 +525,33 @@ impl Config {
             }
         }
         out
+    }
+
+    fn bindings(&self) -> Vec<(u8, u8)> {
+        let mut result = Vec::new();
+        for service in self.services.iter().filter(|s| s.enabled) {
+            for radio in &self.radios {
+                if radio.enabled
+                    && (if radio.band == "5g" {
+                        service.band_5g
+                    } else {
+                        service.band_2g
+                    })
+                {
+                    result.push((radio.id, service.id as u8));
+                }
+            }
+        }
+        result
+    }
+
+    fn reconcile(&mut self, previous: &Config) {
+        let active = self.bindings();
+        self.retired = previous.retired.clone();
+        self.retired.extend(previous.bindings());
+        self.retired.retain(|pair| !active.contains(pair));
+        self.retired.sort_unstable();
+        self.retired.dedup();
     }
 
     pub fn service(&self, id: u32) -> Option<&Service> {
@@ -513,8 +569,33 @@ impl Config {
 
 pub fn valid_channel(band: &str, channel: u16) -> bool {
     if band == "5g" {
-        matches!(channel, 36 | 40 | 44 | 48 | 52 | 56 | 60 | 64 | 100 | 104 | 108 | 112
-            | 116 | 120 | 124 | 128 | 132 | 136 | 140 | 144 | 149 | 153 | 157 | 161 | 165)
+        matches!(
+            channel,
+            36 | 40
+                | 44
+                | 48
+                | 52
+                | 56
+                | 60
+                | 64
+                | 100
+                | 104
+                | 108
+                | 112
+                | 116
+                | 120
+                | 124
+                | 128
+                | 132
+                | 136
+                | 140
+                | 144
+                | 149
+                | 153
+                | 157
+                | 161
+                | 165
+        )
     } else {
         (1..=13).contains(&channel)
     }
@@ -531,8 +612,7 @@ pub fn parse_mac(text: &str) -> Result<[u8; 6], String> {
     }
     let mut out = [0u8; 6];
     for (index, part) in parts.iter().enumerate() {
-        out[index] = u8::from_str_radix(part, 16)
-            .map_err(|_| format!("{text} 不是合法的 MAC 地址"))?;
+        out[index] = u8::from_str_radix(part, 16).map_err(|_| format!("{text} 不是合法的 MAC 地址"))?;
     }
     Ok(out)
 }
@@ -571,7 +651,10 @@ impl Store {
     /// Load the file, or write the defaults there if it does not exist yet.
     pub fn open(path: PathBuf) -> Result<Store, ConfigError> {
         if !path.exists() {
-            let store = Store { path, config: Config::default() };
+            let store = Store {
+                path,
+                config: Config::default(),
+            };
             store.write(&store.config)?;
             return Ok(store);
         }
@@ -579,6 +662,10 @@ impl Store {
             .map_err(|error| ConfigError(format!("读取 {} 失败: {error}", path.display())))?;
         let config: Config = serde_json::from_str(&text)
             .map_err(|error| ConfigError(format!("解析 {} 失败: {error}", path.display())))?;
+        let errors = config.problems();
+        if !errors.is_empty() {
+            return Err(ConfigError(errors.join("，")));
+        }
         Ok(Store { path, config })
     }
 
@@ -592,11 +679,19 @@ impl Store {
 
     /// Replace the configuration, after validating it, and persist it.
     pub fn replace(&mut self, mut incoming: Config) -> Result<Config, ConfigError> {
+        if incoming.version != self.config.version {
+            return Err(ConfigError("配置已更新，请重新加载后再保存".into()));
+        }
         let problems = incoming.problems();
         if !problems.is_empty() {
             return Err(ConfigError(problems.join("；")));
         }
-        incoming.version = self.config.version + 1;
+        incoming.reconcile(&self.config);
+        incoming.version = self
+            .config
+            .version
+            .checked_add(1)
+            .ok_or_else(|| ConfigError("版本号溢出".into()))?;
         self.write(&incoming)?;
         self.config = incoming.clone();
         Ok(incoming)
@@ -604,17 +699,21 @@ impl Store {
 
     fn write(&self, config: &Config) -> Result<(), ConfigError> {
         if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| {
-                ConfigError(format!("创建 {} 失败: {error}", parent.display()))
-            })?;
+            std::fs::create_dir_all(parent)
+                .map_err(|error| ConfigError(format!("创建 {} 失败: {error}", parent.display())))?;
         }
         let text = serde_json::to_string_pretty(config).expect("config serialises");
         let temporary = self.path.with_extension("json.new");
         {
             use std::io::Write;
-            let mut file = std::fs::File::create(&temporary).map_err(|error| {
-                ConfigError(format!("写入 {} 失败: {error}", temporary.display()))
-            })?;
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .mode(0o600)
+                .open(&temporary)
+                .map_err(|error| ConfigError(format!("写入 {} 失败: {error}", temporary.display())))?;
             file.write_all(text.as_bytes())
                 .and_then(|_| file.write_all(b"\n"))
                 .and_then(|_| file.sync_all())
@@ -656,5 +755,32 @@ mod tests {
         let raw = parse_mac("24:5A:5F:46:D4:DF").expect("a MAC");
         assert_eq!(format_mac(&raw), DEFAULT_AC_MAC);
         assert!(parse_mac("24:5a:5f:46:d4").is_err());
+    }
+}
+
+#[cfg(test)]
+mod changes {
+    use super::*;
+    #[test]
+    fn removed_bands_survive_reload_until_reused() {
+        let initial = Config::default();
+        let mut single = initial.clone();
+        single.services[0].band_5g = false;
+        single.reconcile(&initial);
+        assert_eq!(single.retired, vec![(2, 1)]);
+        let mut deleted = single.clone();
+        deleted.services.clear();
+        deleted.reconcile(&single);
+        let stored: Config = serde_json::from_slice(&serde_json::to_vec(&deleted).unwrap()).unwrap();
+        assert_eq!(stored.retired, vec![(1, 1), (2, 1)]);
+        let mut restored = initial.clone();
+        restored.reconcile(&stored);
+        assert!(restored.retired.is_empty());
+    }
+    #[test]
+    fn reject_truncated_id() {
+        let mut config = Config::default();
+        config.services[0].id = 257;
+        assert!(!config.problems().is_empty());
     }
 }

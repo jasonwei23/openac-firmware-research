@@ -36,6 +36,10 @@ pub struct AccessPoint {
     pub radios: Vec<ApRadio>,
     pub clients: u32,
     pub push_state: String,
+    pub target_version: Option<u64>,
+    pub confirmed_version: Option<u64>,
+    pub push_total: usize,
+    pub push_done: usize,
     pub firmware: String,
 }
 
@@ -54,6 +58,10 @@ impl AccessPoint {
             radios: Vec::new(),
             clients: 0,
             push_state: String::new(),
+            target_version: None,
+            confirmed_version: None,
+            push_total: 0,
+            push_done: 0,
             firmware: String::new(),
         }
     }
@@ -158,6 +166,23 @@ impl Live {
         self.touch();
     }
 
+    pub fn departed(&mut self, mac: &str, ap: &str) {
+        if self.clients.get(mac).is_some_and(|c| c.ap_mac == ap) {
+            self.client_removed(mac);
+        }
+    }
+
+    pub fn offline(&mut self, mac: &str) {
+        if let Some(ap) = self.aps.get_mut(mac) {
+            ap.state = "offline".into();
+            ap.running_since = None;
+            ap.push_state = "offline".into();
+            self.clients.retain(|_, c| c.ap_mac != mac);
+            self.refresh_client_counts();
+            self.touch();
+        }
+    }
+
     pub fn client_removed(&mut self, mac: &str) {
         if self.clients.remove(mac).is_some() {
             self.refresh_client_counts();
@@ -179,7 +204,27 @@ impl Live {
         let mut changed = false;
         let now = now();
         for (mac, band, rssi) in records {
+            if !self.clients.contains_key(mac) {
+                self.clients.insert(
+                    mac.clone(),
+                    Client {
+                        mac: mac.clone(),
+                        ip: String::new(),
+                        ssid: String::new(),
+                        ap_mac: ap_mac.to_string(),
+                        band: String::new(),
+                        rssi: *rssi,
+                        rx_kbps: 0,
+                        tx_kbps: 0,
+                        online_s: now,
+                        last_seen: now,
+                    },
+                );
+            }
             if let Some(entry) = self.clients.get_mut(mac) {
+                if entry.ap_mac != ap_mac && now.saturating_sub(entry.last_seen) < 15 {
+                    continue;
+                }
                 entry.rssi = *rssi;
                 entry.ap_mac = ap_mac.to_string();
                 entry.last_seen = now;
@@ -263,6 +308,7 @@ impl Live {
                 bssids: Vec::new(),
             }),
         }
+        self.refresh_client_counts();
         self.touch();
         changed
     }
@@ -281,17 +327,25 @@ impl Live {
             changed |= radio.bssids != bssids;
             radio.bssids = bssids;
         }
-        for (radio_id, ssid) in services {
+        for (radio_id, _) in services {
             if !entry.radios.iter().any(|radio| radio.id == *radio_id) {
                 entry.radios.push(ApRadio {
                     id: *radio_id,
-                    band: if *radio_id == 2 { "5G".to_string() } else { "2.4G".to_string() },
+                    band: if *radio_id == 2 {
+                        "5G".to_string()
+                    } else {
+                        "2.4G".to_string()
+                    },
                     channel: 0,
                     width_mhz: 0,
                     power_dbm: 0,
                     clients: 0,
                     channel_load: None,
-                    bssids: vec![ssid.clone()],
+                    bssids: services
+                        .iter()
+                        .filter(|(id, _)| id == radio_id)
+                        .map(|(_, name)| name.clone())
+                        .collect(),
                 });
                 changed = true;
             }
@@ -301,7 +355,11 @@ impl Live {
     }
 
     pub fn note(&mut self, level: &str, text: impl Into<String>) {
-        self.log.push(LogLine { at: now(), level: level.to_string(), text: text.into() });
+        self.log.push(LogLine {
+            at: now(),
+            level: level.to_string(),
+            text: text.into(),
+        });
         if self.log.len() > LOG_LINES {
             let drop = self.log.len() - LOG_LINES;
             self.log.drain(0..drop);
@@ -332,7 +390,9 @@ pub struct Shared {
 
 impl Default for Shared {
     fn default() -> Self {
-        Shared { inner: Arc::new(Mutex::new(Live::default())) }
+        Shared {
+            inner: Arc::new(Mutex::new(Live::default())),
+        }
     }
 }
 
@@ -383,7 +443,8 @@ mod tests {
     fn live_with_two_aps() -> Live {
         let mut live = Live::default();
         for mac in ["74:39:89:ff:b8:ca", "74:39:89:ff:c1:ac"] {
-            live.aps.insert(mac.to_string(), AccessPoint::new(mac.to_string()));
+            live.aps
+                .insert(mac.to_string(), AccessPoint::new(mac.to_string()));
         }
         live
     }
@@ -425,4 +486,18 @@ mod tests {
         assert!(live.ap_services("74:39:89:ff:b8:ca", &[(1, "OpenAC-Guest".to_string())]));
         assert!(!live.ap_services("74:39:89:ff:b8:ca", &[(1, "OpenAC-Guest".to_string())]));
     }
+}
+
+#[test]
+fn stats_restore_and_late_departures_do_not_break_roaming() {
+    let shared = Shared::default();
+    let mut live = shared.lock();
+    live.client_statistics(&[("client".into(), 1, -72)], "a");
+    assert_eq!(live.clients.len(), 1);
+    live.client_associated("client", "b", -50, Some(2));
+    live.departed("client", "a");
+    assert_eq!(live.clients["client"].ap_mac, "b");
+    live.ap("b");
+    live.offline("b");
+    assert!(live.clients.is_empty());
 }

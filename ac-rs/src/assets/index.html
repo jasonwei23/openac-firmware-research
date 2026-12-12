@@ -28,7 +28,7 @@
   </nav>
   <div class="sidebar-foot">
     <div class="engine-pill" id="engine-pill"><span class="dot"></span><span id="engine-text">引擎停止</span></div>
-    <small id="build-info">Rust · 单文件部署</small>
+    <small id="build-info">OpenAC · v0.2</small>
   </div>
 </aside>
 
@@ -36,7 +36,7 @@
   <header class="topbar">
     <div>
       <h1 id="page-title">概览</h1>
-      <p class="sub" id="page-sub">实时状态每 0.7 秒刷新一次</p>
+      <p class="sub" id="page-sub">接入点、无线终端与配置进度</p>
     </div>
     <div class="topbar-right">
       <span class="chip" id="ac-chip">—</span>
@@ -49,15 +49,22 @@
 
   <section class="view active" data-view="overview">
     <div class="cards" id="stat-cards"></div>
+    <div id="notice" role="status" hidden></div>
     <div class="split">
+      <div class="panel map-panel">
+        <div class="panel-head"><h2>无线拓扑</h2><select id="band-filter" aria-label="拓扑频段"><option value="">全部频段</option><option>2.4G</option><option>5G</option></select></div>
+        <div id="map"></div>
+        <div class="legend"><span>2.4 GHz</span><span>5 GHz</span><span>频段未知</span>外圈为弱信号终端（低于 −75 dBm）</div>
+      </div>
       <div class="panel">
         <div class="panel-head"><h2>接入点</h2><span class="hint" id="ap-hint"></span></div>
         <div id="ap-list" class="ap-grid"></div>
       </div>
       <div class="panel">
-        <div class="panel-head"><h2>客户端趋势</h2><span class="hint">最近两分钟</span></div>
+        <div class="panel-head"><h2>客户端趋势</h2><span class="hint">本页最近两分钟</span></div>
         <canvas id="client-chart" height="120"></canvas>
-        <div class="panel-head"><h2>日志</h2><button class="link" id="log-clear">清屏</button></div>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>日志</h2><button class="link" id="log-clear">清屏</button></div>
         <div class="log" id="log-box"></div>
       </div>
     </div>
@@ -79,7 +86,7 @@
   <section class="view" data-view="radios">
     <div class="cards" id="radio-cards"></div>
     <div class="panel">
-      <div class="panel-head"><h2>速率集</h2><span class="hint">留空表示使用协议默认值</span></div>
+      <div class="panel-head"><h2>速率集</h2><span class="hint">仅保存，当前下发使用设备默认速率集</span></div>
       <div class="form-grid" id="rate-grid"></div>
     </div>
   </section>
@@ -88,7 +95,7 @@
     <div class="panel">
       <div class="panel-head"><h2>接入点</h2><span class="hint" id="aps-hint"></span></div>
       <table class="table" id="aps-table">
-        <thead><tr><th>MAC</th><th>地址</th><th>型号</th><th>状态</th><th>射频</th><th>客户端</th><th>下发</th><th></th></tr></thead>
+        <thead><tr><th>MAC</th><th>地址</th><th>型号</th><th>状态</th><th>射频</th><th>客户端</th><th>配置进度</th><th>最近通信</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -108,7 +115,7 @@
     <div class="panel">
       <div class="panel-head">
         <h2>免认证策略</h2>
-        <div><span class="hint">命中的流量不需要认证即可通过</span><button class="btn small" id="add-freeauth">新增策略</button></div>
+        <div><span class="hint">仅保存，尚未下发</span><button class="btn small" id="add-freeauth">新增策略</button></div>
       </div>
       <table class="table" id="freeauth-table">
         <thead><tr><th>名称</th><th>方式</th><th>源</th><th>目的</th><th>端口</th><th>协议</th><th>状态</th><th></th></tr></thead>

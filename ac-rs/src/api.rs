@@ -43,7 +43,8 @@ impl Response {
     }
 
     pub fn caching(mut self, value: &str) -> Response {
-        self.headers.push(("Cache-Control".to_string(), value.to_string()));
+        self.headers
+            .push(("Cache-Control".to_string(), value.to_string()));
         self
     }
 
@@ -127,12 +128,17 @@ fn replace_config(app: &Arc<App>, request: &Request) -> Response {
     };
     let saved = {
         let mut store = app.store.lock().unwrap();
+        if incoming.version != store.config().version {
+            return Response::error(409, "其他页面已更新配置，请先重新加载");
+        }
         match store.replace(incoming) {
             Ok(saved) => saved,
             Err(error) => return Response::error(400, error.to_string()),
         }
     };
-    app.live.lock().note("info", format!("配置已保存，版本 {}", saved.version));
+    app.live
+        .lock()
+        .note("info", format!("配置已保存，版本 {}", saved.version));
     Response::json(200, json!({ "version": saved.version }))
 }
 
@@ -147,8 +153,8 @@ fn apply(app: &Arc<App>) -> Response {
     };
     match result {
         Ok(()) => {
-            app.live.lock().note("info", "已下发配置，等待 AP 应答");
-            Response::json(200, json!({ "status": "applied" }))
+            app.live.lock().note("info", "配置已排队，等待引擎处理");
+            Response::json(200, json!({ "status": "queued" }))
         }
         Err(error) => Response::error(409, error),
     }

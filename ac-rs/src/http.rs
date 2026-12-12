@@ -229,7 +229,9 @@ fn events(app: &Arc<App>, mut stream: TcpStream, request: &Request) -> std::io::
         let snapshot = app.live.snapshot();
         if snapshot.revision != last {
             last = snapshot.revision;
+            let stored_version=app.store.lock().unwrap().config().version;
             let payload = serde_json::json!({
+                "stored_version":stored_version,
                 "revision": snapshot.revision,
                 "uptime": now().saturating_sub(app.started),
                 "engine": snapshot.engine,

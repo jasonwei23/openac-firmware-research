@@ -18,10 +18,10 @@ use crate::state::Shared;
 use crypto::Identity;
 use std::collections::{HashMap, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// RFC 5415 6.1 result codes.
 const RESULT_SUCCESS: u32 = 0;
@@ -38,40 +38,41 @@ pub enum Command {
 
 /// What the console holds: a channel to the worker plus the version it applied.
 pub struct EngineHandle {
-    commands: Option<Sender<Command>>,
-    applied: Mutex<Option<u64>>,
+    commands: Option<SyncSender<Command>>,
+    applied: Arc<Mutex<Option<u64>>>,
 }
 
 impl EngineHandle {
     pub fn spawn(shared: Shared, config: Config) -> EngineHandle {
-        let applied = Mutex::new(Some(config.version));
-        let (tx, rx) = channel();
+        let applied = Arc::new(Mutex::new(None));
+        let version = applied.clone();
+        let (tx, rx) = sync_channel(8);
         thread::Builder::new()
             .name("wire".to_string())
-            .spawn(move || supervise(shared, config, rx))
+            .spawn(move || supervise(shared, config, rx, version))
             .expect("spawn wire thread");
-        EngineHandle { commands: Some(tx), applied }
+        EngineHandle {
+            commands: Some(tx),
+            applied,
+        }
     }
 
     pub fn apply(&self, config: Config) -> Result<(), String> {
         let Some(commands) = &self.commands else {
             return Err("wire engine is not running".to_string());
         };
-        let version = config.version;
         commands
-            .send(Command::Apply(Box::new(config)))
-            .map_err(|_| "wire engine is not running".to_string())?;
-        if let Ok(mut applied) = self.applied.lock() {
-            *applied = Some(version);
-        }
-        Ok(())
+            .try_send(Command::Apply(Box::new(config)))
+            .map_err(|_| "协议引擎忙，请稍后重试".to_string())
     }
 
     pub fn restart(&self) -> Result<(), String> {
         let Some(commands) = &self.commands else {
             return Err("wire engine is not running".to_string());
         };
-        commands.send(Command::Restart).map_err(|_| "wire engine is not running".to_string())
+        commands
+            .try_send(Command::Restart)
+            .map_err(|_| "wire engine is not running".to_string())
     }
 
     pub fn applied_version(&self) -> Option<u64> {
@@ -79,9 +80,23 @@ impl EngineHandle {
     }
 }
 
-fn supervise(shared: Shared, mut config: Config, commands: Receiver<Command>) {
+fn supervise(
+    shared: Shared,
+    mut config: Config,
+    commands: Receiver<Command>,
+    version: Arc<Mutex<Option<u64>>>,
+) {
     loop {
-        match run_once(&shared, config.clone(), &commands) {
+        let outcome = run_once(&shared, &mut config, &commands, &version);
+        *version.lock().unwrap() = None;
+        {
+            let mut live = shared.lock();
+            let macs: Vec<_> = live.aps.keys().cloned().collect();
+            for mac in macs {
+                live.offline(&mac);
+            }
+        }
+        match outcome {
             Outcome::Restart => {
                 shared.lock().note("warn", "wire engine restarting");
                 continue;
@@ -98,7 +113,11 @@ fn supervise(shared: Shared, mut config: Config, commands: Receiver<Command>) {
                     live.engine.phase = "error".to_string();
                     live.note("error", "wire engine stopped; retrying in two seconds");
                 }
-                thread::sleep(Duration::from_secs(2));
+                match commands.recv_timeout(Duration::from_secs(2)) {
+                    Ok(Command::Apply(next)) => config = *next,
+                    Ok(Command::Stop) => return,
+                    _ => {}
+                }
                 continue;
             }
         }
@@ -112,7 +131,13 @@ enum Outcome {
     Failed,
 }
 
-fn run_once(shared: &Shared, config: Config, commands: &Receiver<Command>) -> Outcome {
+fn run_once(
+    shared: &Shared,
+    latest: &mut Config,
+    commands: &Receiver<Command>,
+    version: &Mutex<Option<u64>>,
+) -> Outcome {
+    let config = latest.clone();
     let bind = format!("0.0.0.0:{}", config.ac.port);
     let socket = match UdpSocket::bind(&bind) {
         Ok(socket) => socket,
@@ -173,7 +198,10 @@ fn run_once(shared: &Shared, config: Config, commands: &Receiver<Command>) -> Ou
         templates,
         peers: HashMap::new(),
     };
-    engine.pump(&socket, commands)
+    *version.lock().unwrap() = Some(engine.config.version);
+    let outcome = engine.pump(&socket, commands, version);
+    *latest = engine.config;
+    outcome
 }
 
 /// `SO_BINDTODEVICE`, so the controller answers as the AC's own address on a
@@ -199,7 +227,18 @@ fn bind_to_device(socket: &UdpSocket, device: &str) -> std::io::Result<()> {
 }
 
 /// One AP as the engine sees it.
+struct Pending {
+    message: Vec<u8>,
+    expected: u32,
+    sent: Instant,
+    retries: u8,
+}
+
 struct Peer {
+    pending: Option<Pending>,
+    failed: bool,
+    last_rx: Instant,
+    total: usize,
     session: Option<dtls::Session>,
     mac: String,
     /// The CAPWAP message sequence this controller sends to this AP.
@@ -231,6 +270,10 @@ enum Step {
 impl Peer {
     fn new() -> Peer {
         Peer {
+            pending: None,
+            failed: false,
+            last_rx: Instant::now(),
+            total: 0,
             session: None,
             mac: String::new(),
             sequence: 0,
@@ -240,6 +283,28 @@ impl Peer {
             state: "discovering",
             last_error: String::new(),
         }
+    }
+
+    fn start_push(&mut self) {
+        self.pending = None;
+        self.failed = false;
+        self.total = self.remaining();
+    }
+
+    fn remaining(&self) -> usize {
+        self.queue.len() + self.radios.len() + self.steps.len() + usize::from(self.pending.is_some())
+    }
+
+    fn acknowledge(&mut self, kind: u32, seq: u8, result: Option<u32>) -> bool {
+        let Some(p) = self.pending.as_ref() else {
+            return false;
+        };
+        if kind != p.expected || seq != p.message[12] || result.is_none() {
+            return false;
+        }
+        self.pending = None;
+        self.failed = result != Some(0);
+        true
     }
 
     fn next_sequence(&mut self) -> u8 {
@@ -257,18 +322,38 @@ pub struct Engine {
 }
 
 impl Engine {
-    fn pump(&mut self, socket: &UdpSocket, commands: &Receiver<Command>) -> Outcome {
-        let mut buffer = vec![0u8; 4096];
+    fn pump(
+        &mut self,
+        socket: &UdpSocket,
+        commands: &Receiver<Command>,
+        version: &Mutex<Option<u64>>,
+    ) -> Outcome {
+        let mut buffer = vec![0u8; 65536];
+        let mut tick = Instant::now();
         loop {
             while let Ok(command) = commands.try_recv() {
                 match command {
                     Command::Apply(next) => {
+                        if next.version < self.config.version {
+                            continue;
+                        }
+                        if next.ac.port != self.config.ac.port
+                            || next.ac.bind_device != self.config.ac.bind_device
+                            || next.push != self.config.push
+                        {
+                            return Outcome::Apply(*next);
+                        }
                         self.config = *next;
+                        *version.lock().unwrap() = Some(self.config.version);
                         self.requeue_all();
                     }
                     Command::Restart => return Outcome::Restart,
                     Command::Stop => return Outcome::Stop,
                 }
+            }
+            if tick.elapsed() >= Duration::from_millis(250) {
+                self.maintain(socket);
+                tick = Instant::now();
             }
             match socket.recv_from(&mut buffer) {
                 Ok((size, peer)) => self.handle(socket, &buffer[..size], peer),
@@ -300,7 +385,9 @@ impl Engine {
                 peer.queue = blocks.clone().into();
                 peer.radios = radios.clone().into();
                 peer.steps = steps;
+                peer.start_push();
             }
+            self.progress(address, "pushing");
         }
         let services = self.config.services.len();
         let mut live = self.shared.lock();
@@ -329,12 +416,15 @@ impl Engine {
                 continue;
             }
             for radio in &self.config.radios {
-                let wanted = (radio.band == "5g" && service.band_5g)
-                    || (radio.band != "5g" && service.band_2g);
+                let wanted =
+                    (radio.band == "5g" && service.band_5g) || (radio.band != "5g" && service.band_2g);
                 if !wanted || !radio.enabled {
                     continue;
                 }
-                steps.push_back(Step::Add { radio: radio.id, service: index });
+                steps.push_back(Step::Add {
+                    radio: radio.id,
+                    service: index,
+                });
                 steps.push_back(Step::Bandwidth {
                     radio: radio.id,
                     wlan: service.id as u8,
@@ -342,16 +432,32 @@ impl Engine {
                     down: service.limit_down_kbps,
                 });
                 if service.security != crate::config::SecurityMode::Open {
-                    steps.push_back(Step::Extension { radio: radio.id, wlan: service.id as u8 });
+                    steps.push_back(Step::Extension {
+                        radio: radio.id,
+                        wlan: service.id as u8,
+                    });
                 }
             }
             if !self.config.push.checksum.is_empty() {
                 steps.push_back(Step::Checksum);
             }
         }
+        for &(radio, wlan) in &self.config.retired {
+            if !self
+                .config
+                .services
+                .iter()
+                .any(|s| s.id == wlan as u32 && !s.enabled)
+            {
+                steps.push_back(Step::Remove { radio, wlan });
+            }
+        }
         for service in self.config.services.iter().filter(|service| !service.enabled) {
             for radio in &self.config.radios {
-                steps.push_back(Step::Remove { radio: radio.id, wlan: service.id as u8 });
+                steps.push_back(Step::Remove {
+                    radio: radio.id,
+                    wlan: service.id as u8,
+                });
             }
         }
         if !self.config.push.checksum.is_empty() {
@@ -448,12 +554,13 @@ impl Engine {
             }
         };
         if let Err(error) = socket.send_to(&reply, peer_address) {
-            self.shared
-                .lock()
-                .note("error", format!("{peer_address}: discovery reply failed: {error}"));
+            self.shared.lock().note(
+                "error",
+                format!("{peer_address}: discovery reply failed: {error}"),
+            );
             return;
         }
-        self.touch_peer(peer_address, |_peer| {});
+        self.peers.entry(peer_address).or_insert_with(Peer::new);
         self.shared
             .lock()
             .note("info", format!("{peer_address}: discovery answered"));
@@ -473,11 +580,10 @@ impl Engine {
                 return;
             }
         };
-        self.touch_peer(peer_address, |peer| {
-            if peer.session.is_none() {
-                peer.session = Some(dtls::Session::new(identity));
-            }
-        });
+        let peer = self.peers.entry(peer_address).or_insert_with(Peer::new);
+        if peer.session.is_none() {
+            peer.session = Some(dtls::Session::new(identity));
+        }
         let Some(peer) = self.peers.get_mut(&peer_address) else {
             return;
         };
@@ -493,22 +599,31 @@ impl Engine {
             }
             let flight = capwap::wrap_dtls(&combined);
             if let Err(error) = socket.send_to(&flight, peer_address) {
-                self.shared
-                    .lock()
-                    .note("error", format!("{peer_address}: handshake reply failed: {error}"));
+                self.shared.lock().note(
+                    "error",
+                    format!("{peer_address}: handshake reply failed: {error}"),
+                );
                 return;
             }
         }
         let established = session.established();
         let failure = session.error.clone().map(|reason| (session.state.name(), reason));
-        let payloads = if established { session.take_application() } else { Vec::new() };
+        let payloads = if established {
+            session.take_application()
+        } else {
+            Vec::new()
+        };
         if let Some((state, reason)) = failure {
             // A failed session is thrown away so the AP's next attempt starts
             // from a clean ClientHello instead of a dead transcript.
             let Some(peer) = self.peers.get_mut(&peer_address) else {
                 return;
             };
-            peer.session = None;
+            let mac = peer.mac.clone();
+            if !mac.is_empty() {
+                self.shared.lock().offline(&mac);
+            }
+            *peer = Peer::new();
             let first_time = peer.last_error != reason;
             peer.last_error = reason.clone();
             if first_time {
@@ -517,6 +632,10 @@ impl Engine {
                 live.note("warn", format!("{peer_address}: DTLS {state}: {reason}"));
             }
         }
+        if payloads.is_empty() {
+            return;
+        }
+        self.touch_peer(peer_address, |_| {});
         for payload in payloads {
             self.handle_control(socket, peer_address, &payload);
         }
@@ -524,7 +643,8 @@ impl Engine {
         self.send_one_pending(socket, peer_address);
     }
 
-    fn handle_control(&mut self, socket: &UdpSocket, peer_address: SocketAddr, payload: &[u8]) {        let messages = match capwap::split_messages(payload) {
+    fn handle_control(&mut self, socket: &UdpSocket, peer_address: SocketAddr, payload: &[u8]) {
+        let messages = match capwap::split_messages(payload) {
             Ok(messages) => messages,
             Err(reason) => {
                 let mut live = self.shared.lock();
@@ -535,29 +655,37 @@ impl Engine {
         };
         for message in messages {
             let sequence = message.sequence;
-            if message.msg_type == wlan::WLAN_ACK_TYPE {
-                // The AP's answer to a service: result code plus the id it acted on.
-                let result = message.result_code().unwrap_or(0);
-                let service = message
-                    .element(wlan::EL_ADD_WLAN)
-                    .or_else(|| message.element(wlan::EL_REMOVE_WLAN))
-                    .and_then(|value| value.get(1).copied());
-                let mut live = self.shared.lock();
-                live.note(
-                    if result == 0 { "info" } else { "warn" },
-                    format!(
-                        "{peer_address}: service{} {result} ({})",
-                        service.map(|id| format!(" wlan {id}")).unwrap_or_default(),
-                        if result == 0 { "accepted" } else { "refused" }
-                    ),
-                );
+            if matches!(
+                message.msg_type,
+                wlan::WLAN_ACK_TYPE | capwap::MSG_CONFIG_UPDATE_RESPONSE
+            ) {
+                let result = message.result_code();
+                let peer = self.peers.get_mut(&peer_address).unwrap();
+                if peer.acknowledge(message.msg_type, sequence, result) {
+                    if peer.failed {
+                        self.progress(
+                            peer_address,
+                            &format!("设备拒绝 · 序号 {sequence} · 结果码 {}", result.unwrap()),
+                        );
+                    } else if peer.remaining() == 0 {
+                        self.progress(peer_address, "confirmed");
+                    }
+                }
                 continue;
             }
             let reply = match message.msg_type {
                 capwap::MSG_JOIN_REQUEST => {
                     let mac = join_request_mac(&message).unwrap_or_default();
+                    if !mac.is_empty() {
+                        self.peers
+                            .retain(|addr, peer| *addr == peer_address || peer.mac != mac);
+                    }
                     self.shared.lock().counters.join_requests += 1;
-                    let label = if mac.is_empty() { "an AP".to_string() } else { mac.clone() };
+                    let label = if mac.is_empty() {
+                        "an AP".to_string()
+                    } else {
+                        mac.clone()
+                    };
                     self.touch_peer(peer_address, |peer| {
                         peer.state = "joined";
                         if !mac.is_empty() {
@@ -573,6 +701,15 @@ impl Engine {
                     self.touch_peer(peer_address, |peer| peer.state = "configuring");
                     self.status_response(sequence)
                 }
+                capwap::MSG_CHANGE_STATE_REQUEST if self.peers[&peer_address].state == "run" => {
+                    capwap::encode_control(
+                        capwap::MSG_CHANGE_STATE_RESPONSE,
+                        sequence,
+                        &[],
+                        capwap::VENDOR_HEADER,
+                        true,
+                    )
+                }
                 capwap::MSG_CHANGE_STATE_REQUEST => {
                     let blocks = self.system_blocks();
                     let radios = self.radio_blocks();
@@ -587,6 +724,7 @@ impl Engine {
                         peer.queue = blocks.into();
                         peer.radios = radios.into();
                         peer.steps = steps;
+                        peer.start_push();
                     });
                     {
                         let mac = self
@@ -708,7 +846,7 @@ impl Engine {
                     lines.push(format!("{mac} associated at {rssi} dBm"));
                 }
                 Some(clients::Event::Disassociated { mac }) => {
-                    self.shared.lock().client_removed(&mac);
+                    self.shared.lock().departed(&mac, &ap_mac);
                     lines.push(format!("{mac} left"));
                 }
                 Some(clients::Event::Address { mac, ipv4 }) => {
@@ -727,13 +865,44 @@ impl Engine {
                         .map(|(radio, ssid)| format!("r{radio}:{ssid}"))
                         .collect();
                     let serving_changed = self.shared.lock().ap_services(&ap_mac, &services);
+                    if let Some(peer) = self.peers.get(&peer_address) {
+                        if peer.state == "run" && peer.remaining() == 0 && !peer.failed && peer.total > 0 {
+                            let mut expected = Vec::new();
+                            for step in self.service_steps() {
+                                if let Step::Add { radio, service } = step {
+                                    expected.push((radio, self.config.services[service].ssid.clone()));
+                                }
+                            }
+                            expected.sort();
+                            let mut observed = services.clone();
+                            observed.sort();
+                            if let Some(ap) = self.shared.lock().aps.get_mut(&ap_mac) {
+                                if ap.confirmed_version == Some(self.config.version) {
+                                    ap.push_state = if observed == expected {
+                                        "verified"
+                                    } else {
+                                        "mismatch"
+                                    }
+                                    .into();
+                                }
+                            }
+                        }
+                    }
                     if serving_changed {
                         lines.push(format!("serving {}", names.join(" ")));
                     }
                 }
-                Some(clients::Event::RadioInfo { radio, mode, channel, power }) => {
+                Some(clients::Event::RadioInfo {
+                    radio,
+                    mode,
+                    channel,
+                    power,
+                }) => {
                     let _ = mode;
-                    let moved = self.shared.lock().ap_radio(&ap_mac, radio, channel as u16, power as i32);
+                    let moved = self
+                        .shared
+                        .lock()
+                        .ap_radio(&ap_mac, radio, channel as u16, power as i32);
                     if moved {
                         lines.push(format!("radio {radio} on channel {channel} at {power} dBm"));
                     }
@@ -749,15 +918,6 @@ impl Engine {
                     0,
                 ));
                 before_result = true;
-            }
-        }
-        {
-            // A link that dies without a departure report would otherwise stay
-            // on the console forever; the AP's periodic reports keep the rest
-            // of the table fresh.
-            let mut live = self.shared.lock();
-            for mac in live.expire_clients(CLIENT_IDLE_SECONDS) {
-                live.note("info", format!("{ap_mac}: {mac} timed out"));
             }
         }
         if !lines.is_empty() {
@@ -820,7 +980,9 @@ impl Engine {
         for record in session.send_application(message) {
             let datagram = capwap::wrap_dtls(&record);
             if let Err(error) = socket.send_to(&datagram, peer_address) {
-                self.shared.lock().note("error", format!("{peer_address}: send failed: {error}"));
+                self.shared
+                    .lock()
+                    .note("error", format!("{peer_address}: send failed: {error}"));
             }
         }
     }
@@ -830,13 +992,12 @@ impl Engine {
             System(Vec<u8>),
             Radio(Vec<u8>),
             Step(Step),
-            Done,
         }
         let next = {
             let Some(peer) = self.peers.get_mut(&peer_address) else {
                 return;
             };
-            if peer.state != "run" {
+            if peer.state != "run" || peer.failed || peer.pending.is_some() || peer.remaining() == 0 {
                 return;
             }
             match peer.queue.pop_front() {
@@ -845,7 +1006,7 @@ impl Engine {
                     Some(block) => Next::Radio(block),
                     None => match peer.steps.pop_front() {
                         Some(step) => Next::Step(step),
-                        None => Next::Done,
+                        None => return,
                     },
                 },
             }
@@ -870,17 +1031,25 @@ impl Engine {
                 match wlan::add_wlan_elements(entry, radio) {
                     Ok(elements) => wlan::wlan_message(sequence, &elements),
                     Err(reason) => {
-                        self.shared
-                            .lock()
-                            .note("error", format!("service {}: {reason}", entry.ssid));
+                        self.peers.get_mut(&peer_address).unwrap().failed = true;
+                        self.progress(peer_address, &format!("编码失败 · {reason}"));
                         return;
                     }
                 }
             }
-            Next::Step(Step::Bandwidth { radio, wlan, up, down }) => {
+            Next::Step(Step::Bandwidth {
+                radio,
+                wlan,
+                up,
+                down,
+            }) => {
                 let payload = wlan::bandwidth(radio, wlan, up, down);
-                let element =
-                    wlan::vendor_element(wlan::PRIVATE_BANDWIDTH, &payload, wlan::VENDOR_FIELD, wlan::PRIVATE_BANDWIDTH);
+                let element = wlan::vendor_element(
+                    wlan::PRIVATE_BANDWIDTH,
+                    &payload,
+                    wlan::VENDOR_FIELD,
+                    wlan::PRIVATE_BANDWIDTH,
+                );
                 capwap::encode_control(
                     capwap::MSG_CONFIG_UPDATE_REQUEST,
                     sequence,
@@ -917,49 +1086,90 @@ impl Engine {
                     true,
                 )
             }
-            Next::Done => {
-                let mac = self
-                    .peers
-                    .get(&peer_address)
-                    .map(|peer| peer.mac.clone())
-                    .unwrap_or_default();
-                let mut live = self.shared.lock();
-                if let Some(entry) = live.aps.get_mut(&mac) {
-                    entry.push_state = "pushed".to_string();
-                }
-                return;
-            }
         };
+        let expected = u32::from_be_bytes(message[8..12].try_into().unwrap()) + 1;
         self.send_message(socket, peer_address, &message);
-        let (finished, mac, remaining) = {
-            let mut live = self.shared.lock();
-            live.counters.configuration_updates += 1;
-            match self.peers.get(&peer_address) {
-                Some(peer) => (
-                    peer.queue.is_empty() && peer.steps.is_empty(),
-                    peer.mac.clone(),
-                    peer.steps.len(),
-                ),
-                None => (true, String::new(), 0),
+        self.peers.get_mut(&peer_address).unwrap().pending = Some(Pending {
+            message,
+            expected,
+            sent: Instant::now(),
+            retries: 0,
+        });
+        self.shared.lock().counters.configuration_updates += 1;
+        self.progress(peer_address, "pushing");
+    }
+
+    fn progress(&self, addr: SocketAddr, state: &str) {
+        let peer = &self.peers[&addr];
+        let mut live = self.shared.lock();
+        if let Some(ap) = live.aps.get_mut(&peer.mac) {
+            ap.target_version = Some(self.config.version);
+            ap.push_total = peer.total;
+            ap.push_done = peer
+                .total
+                .saturating_sub(peer.remaining() + usize::from(peer.failed));
+            ap.push_state = state.to_owned();
+            if state == "confirmed" {
+                ap.confirmed_version = Some(self.config.version);
             }
-        };
-        if finished {
-            let mut live = self.shared.lock();
-            if let Some(entry) = live.aps.get_mut(&mac) {
-                entry.push_state = "pushed".to_string();
+            live.touch();
+        }
+        if peer.failed {
+            live.note("error", format!("{addr} · {state}"));
+        }
+    }
+
+    fn expire(&mut self) {
+        let mut live = self.shared.lock();
+        live.expire_clients(CLIENT_IDLE_SECONDS);
+        self.peers.retain(|_, peer| {
+            if peer.last_rx.elapsed() < Duration::from_secs(120) {
+                return true;
             }
-            live.note("info", format!("{peer_address}: push complete"));
-        } else if remaining > 0 && remaining % 10 == 0 {
-            let mut live = self.shared.lock();
-            if let Some(entry) = live.aps.get_mut(&mac) {
-                entry.push_state = format!("pushing ({remaining})");
+            if !peer.mac.is_empty() {
+                live.offline(&peer.mac);
             }
+            false
+        });
+    }
+
+    fn maintain(&mut self, socket: &UdpSocket) {
+        self.expire();
+        let active: Vec<_> = self
+            .peers
+            .iter()
+            .filter(|(_, p)| p.state == "run" && !p.failed)
+            .map(|(addr, _)| *addr)
+            .collect();
+        for addr in active {
+            let peer = self.peers.get_mut(&addr).unwrap();
+            let Some(task) = peer.pending.as_mut() else {
+                self.send_one_pending(socket, addr);
+                continue;
+            };
+            if task.sent.elapsed() < Duration::from_secs(2) {
+                continue;
+            }
+            if task.retries >= 3 {
+                let seq = task.message[12];
+                peer.pending = None;
+                peer.failed = true;
+                self.progress(addr, &format!("应答超时 · 序号 {seq}"));
+                continue;
+            }
+            task.retries += 1;
+            task.sent = Instant::now();
+            let msg = task.message.clone();
+            let retries = task.retries;
+            self.send_message(socket, addr, &msg);
+            self.progress(addr, &format!("重试 {retries}/3"));
         }
     }
 
     fn touch_peer<F: FnOnce(&mut Peer)>(&mut self, address: SocketAddr, change: F) {
         let peer = self.peers.entry(address).or_insert_with(Peer::new);
         change(peer);
+        peer.last_rx = Instant::now();
         let mac = peer.mac.clone();
         let state = peer.state;
         let mut live = self.shared.lock();
@@ -968,7 +1178,19 @@ impl Engine {
         } else {
             let entry = live.ap(&mac);
             entry.ip = address.ip().to_string();
-            entry.state = if state == "run" { "running".to_string() } else { state.to_string() };
+            entry.state = if state == "run" {
+                "running".to_string()
+            } else {
+                state.to_string()
+            };
+            if state == "joined" {
+                entry.push_state.clear();
+                entry.target_version = None;
+                entry.confirmed_version = None;
+                entry.push_total = 0;
+                entry.push_done = 0;
+            }
+            live.touch();
         }
     }
 }
@@ -986,4 +1208,89 @@ fn join_request_mac(message: &capwap::Message) -> Option<String> {
             .collect::<Vec<_>>()
             .join(":"),
     )
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_matching_result_completes_the_step() {
+        let mut peer = Peer::new();
+        peer.pending = Some(Pending {
+            message: vec![3; 16],
+            expected: 8,
+            sent: Instant::now(),
+            retries: 0,
+        });
+        assert!(!peer.acknowledge(8, 3, None));
+        assert!(!peer.acknowledge(8, 2, Some(0)));
+        assert!(!peer.acknowledge(wlan::WLAN_ACK_TYPE, 3, Some(0)));
+        assert!(peer.acknowledge(8, 3, Some(0)));
+        assert!(!peer.acknowledge(8, 3, Some(0)));
+        assert_eq!(peer.remaining(), 0);
+        peer.pending = Some(Pending {
+            message: vec![4; 16],
+            expected: wlan::WLAN_ACK_TYPE,
+            sent: Instant::now(),
+            retries: 0,
+        });
+        assert!(peer.acknowledge(wlan::WLAN_ACK_TYPE, 4, Some(5)));
+        assert!(peer.failed);
+    }
+
+    #[test]
+    fn enqueue_is_not_application() {
+        let (tx, _rx) = sync_channel(1);
+        let h = EngineHandle {
+            commands: Some(tx),
+            applied: Default::default(),
+        };
+        h.apply(Config::default()).unwrap();
+        assert_eq!(h.applied_version(), None);
+        assert!(h.apply(Config::default()).is_err());
+    }
+
+    #[test]
+    fn retired_bindings_are_removed_and_radio_steps_count() {
+        let mut config = Config::default();
+        config.services.clear();
+        config.retired = vec![(1, 1), (2, 1)];
+        let engine = Engine {
+            config,
+            shared: Shared::default(),
+            peers: HashMap::new(),
+            identity: None,
+            templates: Default::default(),
+        };
+        let mut peer = Peer::new();
+        peer.steps = engine.service_steps();
+        assert!(matches!(
+            peer.steps.front(),
+            Some(Step::Remove { radio: 1, wlan: 1 })
+        ));
+        peer.radios = engine.radio_blocks().into();
+        peer.start_push();
+        assert_eq!(peer.total, 5);
+    }
+}
+
+#[test]
+fn idle_peer_expires_without_events() {
+    let mut engine = Engine {
+        config: Config::default(),
+        shared: Shared::default(),
+        peers: HashMap::new(),
+        identity: None,
+        templates: Default::default(),
+    };
+    let addr = "127.0.0.1:5246".parse().unwrap();
+    let mut peer = Peer::new();
+    peer.mac = "test".to_owned();
+    peer.last_rx = Instant::now() - Duration::from_secs(121);
+    engine.shared.lock().ap("test");
+    engine.peers.insert(addr, peer);
+    engine.expire();
+    assert!(engine.peers.is_empty());
+    assert_eq!(engine.shared.lock().aps["test"].state, "offline");
 }

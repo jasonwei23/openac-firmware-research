@@ -12,13 +12,13 @@ const state = {
 };
 
 const titles = {
-  overview: ["概览", "实时状态每 0.7 秒刷新一次"],
+  overview: ["概览", "接入点、无线终端与配置进度"],
   services: ["无线服务", "一个 SSID 就是一条服务，可分别选择频段"],
-  radios: ["射频", "信道、带宽、功率对所有 AP 统一生效"],
+  radios: ["射频", "信道与功率统一下发，带宽目前固定使用自动模式"],
   aps: ["接入点", "只有加入并完成配置的 AP 才会显示为在线"],
   clients: ["客户端", "来自 AP 的关联与客户端表上报"],
-  freeauth: ["免认证策略", "命中这些五元组或 MAC 的流量不经过认证"],
-  defences: ["安全防护", "DHCP 与 ARP/ND 防护按 AP 下发"],
+  freeauth: ["免认证策略", "免认证策略仅保存，尚未下发"],
+  defences: ["安全防护", "防护设置仅保存，尚未下发"],
   system: ["系统", "设备身份、接入控制与协议引擎"],
 };
 
@@ -45,6 +45,10 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 /* ---------- api ---------- */
+
+function encodeLogin(user, password) {
+  return btoa(String.fromCharCode(...new TextEncoder().encode(user + ":" + password)));
+}
 
 function credentials() {
   return sessionStorage.getItem("openac_auth") || "";
@@ -91,7 +95,7 @@ function showLogin(message = "输入控制器账号") {
   const user = el("input", { type: "text", value: "admin", autocomplete: "username" });
   const pass = el("input", { type: "password", autocomplete: "current-password" });
   const submit = () => {
-    const token = btoa(`${user.value}:${pass.value}`);
+    const token = encodeLogin(user.value, pass.value);
     setCredentials(token);
     api.status().then(() => { $("#login").remove(); boot(); })
       .catch((error) => { $("#login .login-error").textContent = error.message; });
@@ -116,9 +120,11 @@ function showLogin(message = "输入控制器账号") {
 
 async function boot() {
   try {
+    state.live = null;
     state.config = await api.config();
     state.saved = JSON.parse(JSON.stringify(state.config));
     state.dirty = false;
+    $("#apply-btn").disabled = false;
     renderAll();
     subscribe();
     refresh();
@@ -127,38 +133,51 @@ async function boot() {
   }
 }
 
-function subscribe() {
-  if (window.__events) window.__events.close();
-  // EventSource cannot send an Authorization header, so the credentials ride in
-  // the URL; the server accepts either there or in the header.
-  const source = new EventSource("/api/events?auth=" + encodeURIComponent(credentials()));
-  window.__events = source;
-  source.onopen = () => {
-    $("#engine-pill").className = "engine-pill";
-  };
-  source.onmessage = (event) => {
-    const payload = JSON.parse(event.data);
-    state.live = payload;
-    state.history.push(payload.clients.length);
-    if (state.history.length > 120) state.history.shift();
-    renderLive();
-  };
-  source.onerror = () => {
-    source.close();
-    const pill = $("#engine-pill");
-    pill.className = "engine-pill warn";
-    $("#engine-text").textContent = "控制台连接中断，正在重连";
-    setTimeout(() => {
-      if (credentials()) subscribe();
-    }, 2000);
-  };
+async function subscribe() {
+  window.__events?.abort();
+  const controller = new AbortController();
+  window.__events = controller;
+  try {
+    const response = await fetch("/api/events", {
+      signal: controller.signal, headers: { Authorization: "Basic " + credentials() },
+    });
+    if (response.status === 401) { showLogin("请重新登录"); return; }
+    if (!response.ok) throw new Error(String(response.status));
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const frames = buffer.split("\n\n");
+      buffer = frames.pop();
+      for (const frame of frames) {
+        if (!frame.startsWith("data: ")) continue;
+        state.live = { ...state.live, ...JSON.parse(frame.slice(6)) };
+        renderLive();
+      }
+    }
+  } catch (error) {
+    if (controller.signal.aborted) return;
+  }
+  if (controller !== window.__events) return;
+  $("#engine-pill").className = "engine-pill warn";
+  $("#engine-text").textContent = "连接中断，正在重连";
+  setTimeout(() => { if (controller === window.__events && credentials()) subscribe(); }, 2000);
 }
+
+setInterval(() => {
+  if (!state.live) return;
+  state.history.push(state.live.clients.length);
+  if (state.history.length > 120) state.history.shift();
+  drawChart();
+}, 1000);
 
 async function refresh() {
   try {
     const status = await api.status();
     state.live = status;
-    $("#version-chip").textContent = `配置 v${status.config.version}`;
+    if (!state.dirty) $("#version-chip").textContent = `配置 v${state.config.version}`;
     renderLive();
   } catch (error) {
     if (error.message !== "需要登录") toast(error.message, "error");
@@ -184,6 +203,7 @@ $$(".nav-item").forEach((button) => {
 function mutate(fn) {
   fn(state.config);
   state.dirty = JSON.stringify(state.config) !== JSON.stringify(state.saved);
+  $("#apply-btn").disabled = state.dirty;
   $("#version-chip").textContent = state.dirty
     ? "有未保存的修改"
     : `配置 v${state.config.version}`;
@@ -195,7 +215,7 @@ function field(label, input, wide = false) {
 }
 
 function textInput(value, onChange, options = {}) {
-  const input = el("input", { type: "text", value: value ?? "" });
+  const input = el("input", { type: options.secret ? "password" : "text", value: value ?? "" });
   if (options.placeholder) input.placeholder = options.placeholder;
   input.addEventListener("change", () => onChange(input.value));
   return input;
@@ -242,6 +262,10 @@ function renderLive() {
   $("#engine-text").textContent = engine.running
     ? `引擎 ${engine.phase} · ${(live.aps || []).length} AP`
     : `引擎 ${engine.phase}`;
+  if (!state.dirty && live.stored_version && live.stored_version !== state.saved.version) {
+    $("#version-chip").textContent = "配置有更新，请还原";
+    $("#apply-btn").disabled = true;
+  }
   if (live.config) $("#ac-chip").textContent = `${live.config.ac.name} · ${live.config.ac.ipv4}`;
   const cards = $("#stat-cards");
   if (cards) {
@@ -249,14 +273,23 @@ function renderLive() {
     const aps = live.aps || [];
     const running = aps.filter((ap) => ap.state === "running" || ap.state === "run").length;
     const counters = live.counters || {};
+    const ready = engine.running && !engine.message?.includes("no private key");
+    const weak = live.clients.filter(c => c.rssi < -75).length;
+    const confirmed = aps.filter(a => ["confirmed","verified"].includes(a.push_state) && a.target_version === state.saved.version).length;
+    const notice = $("#notice");
+    notice.hidden = ready;
+    notice.textContent = engine.running ? "DTLS 身份未就绪，请检查系统中的证书和私钥路径。" : engine.message || "正在启动协议引擎";
+    $("#ap-hint").textContent = running + " / " + aps.length + " 在线";
     clear(cards);
     cards.append(
       card("在线接入点", `${running}`, `共 ${aps.length}`),
       card("在线客户端", `${clients}`, clients ? "来自 AP 上报" : "暂无"),
-      card("引擎", engine.running ? "运行中" : "停止", engine.bind || "—"),
+      card("弱信号终端", String(weak), "低于 −75 dBm"),
+      card("配置确认", confirmed + " / " + aps.length, "v" + state.saved.version),
       card("运行时间", duration(live.uptime || 0), `发现 ${counters.discovery_requests || 0} 次`),
     );
   }
+  renderMap();
   renderAps();
   renderClients();
   renderLog();
@@ -284,6 +317,39 @@ function elapsed(since) {
   return Math.max(0, Math.floor(Date.now() / 1000 - since));
 }
 
+$("#band-filter").addEventListener("change", renderMap);
+function renderMap() {
+  const map = $("#map");
+  const band = $("#band-filter").value;
+  const aps = (state.live?.aps || []).filter(ap => ap.state === "running");
+  if (!aps.length) {
+    map.replaceChildren(el("div", {class:"waiting"}, [
+      el("i",{class:"i-wifi"}), el("strong",{text:"等待接入点上线"}),
+      el("button",{class:"link",onclick:()=>$('.nav-item[data-view="system"]').click()},["查看引擎状态 ›"])
+    ]));
+    return;
+  }
+  const colors = {"2.4G":"#2879cf", "5G":"#ef8541"};
+  const nodes = aps.map(ap => {
+    const clients = state.live.clients.filter(c=>c.ap_mac===ap.mac && (!band || c.band===band));
+    const orbit = el("div",{class:"orbit"});
+    const rings = [0,0,0];
+    for (const client of clients) {
+      const ring = client.rssi < -75 ? 2 : client.rssi < -60 ? 1 : 0;
+      const angle = rings[ring]++ * 2.39996 + ring;
+      const radius = [25,35,45][ring];
+      const dot = el("span", {class:"station",title:`${client.mac} · ${client.band || "未知"} · ${client.rssi} dBm`});
+      dot.style.background = colors[client.band] || "#8090a3";
+      dot.style.left = (50 + radius * Math.cos(angle)) + "%";
+      dot.style.top = (50 + radius * Math.sin(angle)) + "%";
+      orbit.append(dot);
+    }
+    orbit.append(el("div",{class:"hub"},[el("strong",{text:clients.length}),"终端"]));
+    return el("div",{class:"cluster"},[orbit,el("strong",{text:ap.name || ap.ip || ap.mac})]);
+  });
+  map.replaceChildren(...nodes);
+}
+
 function renderAps() {
   const live = state.live || {};
   const aps = live.aps || [];
@@ -297,7 +363,7 @@ function renderAps() {
       const radios = (ap.radios || []).map((radio) =>
         el("div", { class: "band-row" }, [
           el("span", { class: "muted", text: `${radio.band} ch${radio.channel}` }),
-          el("span", { class: "bar" }, [el("span", { style: `width:${Math.min(radio.channel_load ?? radio.clients * 8, 100)}%` })]),
+          el("span", { text: radio.power_dbm ? radio.power_dbm + " dBm" : "—" }),
           el("span", { text: `${radio.clients} 客户端` }),
         ]),
       );
@@ -309,10 +375,11 @@ function renderAps() {
           ]),
           el("span", { class: `state ${ap.state}`, text: stateName(ap.state) }),
         ]),
+        ap.push_total && ap.state === "running" ? el("progress", { max: ap.push_total, value: ap.push_done, "aria-label": "已确认步骤" }) : null,
         ...(radios.length ? radios : [el("div", { class: "muted", text: "等待射频上报" })]),
         el("div", { class: "band-row" }, [
           el("span", { class: "muted", text: ap.ip || "未分配地址" }),
-          el("span", { class: "muted", text: pushName(ap.push_state) }),
+          el("span", { class: "muted", text: pushName(ap) }),
         ]),
       ]));
     }
@@ -329,8 +396,8 @@ function renderAps() {
         el("td", {}, [el("span", { class: `state ${ap.state}`, text: stateName(ap.state) })]),
         el("td", { class: "muted", text: (ap.radios || []).map((r) => `${r.band} ch${r.channel}`).join("，") || "—" }),
         el("td", { text: ap.clients ?? 0 }),
-        el("td", { class: "muted", text: pushName(ap.push_state) }),
-        el("td", {}, [el("button", { class: "btn small ghost", onclick: () => api.apply().then(() => toast("已下发", "ok")).catch((e) => toast(e.message, "error")) }, ["重新下发"])]),
+        el("td", { class: "muted", text: pushName(ap) }),
+        el("td", { text: duration(elapsed(ap.last_seen)) + "前" }),
       ]));
     }
     $("#aps-hint").textContent = `${aps.length} 台`;
@@ -341,8 +408,11 @@ function stateName(state) {
   return ({ discovering: "发现中", joined: "已加入", configuring: "配置中", configured: "已配置", running: "运行中", run: "运行中", offline: "离线" })[state] || state;
 }
 
-function pushName(state) {
-  return ({ pushing: "下发中", pushed: "已下发" })[state] || state || "—";
+function pushName(ap) {
+  if (ap.state === "offline") return "离线";
+  const label = { pushing:"下发中", confirmed:"设备已确认", verified:"SSID 上报一致", mismatch:"SSID 上报不一致" };
+  const phase = label[ap.push_state] || ap.push_state || "等待下发";
+  return ap.target_version ? `v${ap.target_version} · ${phase} ${ap.push_done}/${ap.push_total}` : phase;
 }
 
 function renderClients() {
@@ -375,7 +445,7 @@ function renderClients() {
 function renderLog() {
   const box = $("#log-box");
   if (!box) return;
-  const lines = (state.live && state.live.log) || [];
+  const lines = (state.live?.log || []).filter(line => line.at > (state.clearedAt || 0));
   clear(box);
   for (const line of lines) {
     box.append(el("div", { class: line.level, text: `${clock(line.at)}  ${line.text}` }));
@@ -397,8 +467,8 @@ function drawChart() {
   const context = canvas.getContext("2d");
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, width, height);
-  const values = state.history.length ? state.history : [0];
-  const max = Math.max(4, ...values);
+  const values = [...state.history, state.live?.clients.length || 0];
+  const max = Math.max(1, ...values);
   context.beginPath();
   values.forEach((value, index) => {
     const x = (index / Math.max(values.length - 1, 1)) * (width - 4) + 2;
@@ -418,7 +488,7 @@ function drawChart() {
   context.fill();
   context.fillStyle = "#98a1ad";
   context.font = "11px ui-monospace, monospace";
-  context.fillText(`峰值 ${max}`, 8, 14);
+  context.fillText(`峰值 ${Math.max(...values)}`, 8, 14);
 }
 
 function renderEnginePanel() {
@@ -449,6 +519,7 @@ function renderAll() {
   renderFreeAuth();
   renderDefences();
   renderSystem();
+  renderLive();
 }
 
 function renderServices() {
@@ -506,10 +577,10 @@ function renderRadios() {
       : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
     box.append(el("div", { class: "card" }, [
       el("div", { class: "label", text: radio.band === "5g" ? "5 GHz" : "2.4 GHz" }),
-      el("div", { class: "value" }, [`${radio.channel}`, el("small", { text: `信道 · ${radio.width_mhz} MHz` })]),
+      el("div", { class: "value" }, [`${radio.channel}`, el("small", { text: `信道 · 自动带宽` })]),
       el("div", { class: "form-grid", style: "margin-top:12px" }, [
         field("信道", selectInput(radio.channel, channels.map((c) => [c, String(c)]), (value) => mutate(() => { radio.channel = Number(value); }))),
-        field("带宽", selectInput(radio.width_mhz, [[20, "20 MHz"], [40, "40 MHz"], [80, "80 MHz"], [160, "160 MHz"]], (value) => mutate(() => { radio.width_mhz = Number(value); }))),
+        field("带宽偏好（仅保存）", selectInput(radio.width_mhz, [[20, "20 MHz"], [40, "40 MHz"], [80, "80 MHz"], [160, "160 MHz"]], (value) => mutate(() => { radio.width_mhz = Number(value); }))),
         field("发射功率 (dBm)", numberInput(radio.tx_power_dbm, (value) => mutate(() => { radio.tx_power_dbm = value; }), { min: 1, max: 30 })),
         field("启用", toggle(radio.enabled, (value) => mutate(() => { radio.enabled = value; }))),
       ]),
@@ -626,7 +697,7 @@ function renderSystem() {
   clear(auth);
   auth.append(
     field("管理员账号", textInput(config.ac.admin_user, (value) => mutate(() => { config.ac.admin_user = value; }))),
-    field("管理员密码", textInput(config.ac.admin_password, (value) => mutate(() => { config.ac.admin_password = value; }))),
+    field("管理员密码", textInput(config.ac.admin_password, (value) => mutate(() => { config.ac.admin_password = value; }), {secret: true})),
     field("AP 配置校验和", textInput(config.push.checksum, (value) => mutate(() => { config.push.checksum = value; }), { placeholder: "32 个十六进制字符" }), true),
   );
   const roam = $("#roam-form");
@@ -667,7 +738,7 @@ function editService(service) {
         ["open", "开放"], ["wpa", "WPA/WPA2-PSK"], ["wpa2", "WPA2-PSK"],
         ["wpa3", "WPA2/WPA3-SAE"], ["enterprise", "WPA/WPA2-企业"],
       ], (value) => { draft.security = value; })),
-      field("密钥", textInput(draft.psk, (value) => { draft.psk = value; }, { placeholder: "8-63 个字符，开放网络留空" })),
+      field("密钥", textInput(draft.psk, (value) => { draft.psk = value; }, { secret: true, placeholder: "8-63 个字符，开放网络留空" })),
       field("VLAN", numberInput(draft.vlan ?? 0, (value) => { draft.vlan = value ? value : null; }, { min: 0, max: 4094 })),
       field("2.4 GHz", toggle(draft.band_2g, (value) => { draft.band_2g = value; })),
       field("5 GHz", toggle(draft.band_5g, (value) => { draft.band_5g = value; })),
@@ -676,7 +747,7 @@ function editService(service) {
       field("上行限速 (kbps)", numberInput(draft.limit_up_kbps, (value) => { draft.limit_up_kbps = value; }, { min: 0, max: 10000000, step: 100 })),
       field("下行限速 (kbps)", numberInput(draft.limit_down_kbps, (value) => { draft.limit_down_kbps = value; }, { min: 0, max: 10000000, step: 100 })),
       field("认证服务器地址", textInput(draft.radius.address, (value) => { draft.radius.address = value; }, { placeholder: "企业级认证时填写" })),
-      field("共享密钥", textInput(draft.radius.secret, (value) => { draft.radius.secret = value; })),
+      field("共享密钥", textInput(draft.radius.secret, (value) => { draft.radius.secret = value; }, {secret: true})),
     );
   }, () => {
     mutate(() => {
@@ -722,21 +793,31 @@ function editFreeAuth(row) {
 
 $("#save-btn").onclick = async () => {
   try {
-    const result = await api.save(state.config);
+    const snapshot = structuredClone(state.config);
+    $("#save-btn").disabled = true;
+    const result = await api.save(snapshot);
+    snapshot.version = result.version;
+    if (state.live) state.live.stored_version = result.version;
+    if (snapshot.ac.admin_user !== state.saved.ac.admin_user || snapshot.ac.admin_password !== state.saved.ac.admin_password) {
+      setCredentials(encodeLogin(snapshot.ac.admin_user, snapshot.ac.admin_password));
+      subscribe();
+    }
     state.config.version = result.version;
-    state.saved = JSON.parse(JSON.stringify(state.config));
-    state.dirty = false;
-    $("#version-chip").textContent = `配置 v${result.version}`;
-    toast("配置已保存", "ok");
+    state.saved = snapshot;
+    mutate(() => {});
+    toast("配置已保存，点击下发同步到接入点", "ok");
   } catch (error) {
     toast(error.message, "error");
+  } finally {
+    $("#save-btn").disabled = false;
   }
 };
 
 $("#apply-btn").onclick = async () => {
   try {
+    if (state.dirty) return;
     await api.apply();
-    toast("已下发，等待 AP 应答", "ok");
+    toast("配置已排队，请查看接入点进度", "ok");
   } catch (error) {
     toast(error.message, "error");
   }
@@ -750,7 +831,7 @@ $("#reload-btn").onclick = async () => {
 
 $("#add-service").onclick = () => {
   const draft = {
-    id: state.config.services.reduce((max, item) => Math.max(max, item.id), 0) + 1,
+    id: Array.from({length:255}, (_,i)=>i+1).find(id=>!state.config.services.some(s=>s.id===id) && !state.saved.services.some(s=>s.id===id)),
     ssid: "", enabled: true, hidden: false, band_2g: true, band_5g: true,
     security: "wpa2", psk: "", radius: { address: "", port: 1812, accounting_port: 0, secret: "" },
     vlan: null, client_limit: 0, limit_up_kbps: 0, limit_down_kbps: 0,
@@ -803,7 +884,7 @@ $("#download-config").onclick = () => {
 };
 
 $("#log-clear").onclick = () => {
-  state.live = { ...(state.live || {}), log: [] };
+  state.clearedAt = state.live?.log[0]?.at || 0;
   renderLog();
 };
 
