@@ -956,29 +956,58 @@ push immediately, which is why a bring-up that "worked" could be missing half of
 what a real adoption does. Testing against an AP with an empty configuration is
 the only way to see the difference.
 
-## Radio resource measurement: the one thing no capture has ever carried
+## Radio resource measurement: what one tune puts on the wire
 
-`apmng_rrm` is read and written, and `tuning.plan_from_rrm()` turns its candidate
-lists into a radio plan, so the *static* half is reproduced: the AC's channel
-lists decide what gets pushed. The *measurement* half would be private 92
-`rrm_ndp_params`, 93 `rrm_neigh_list`, 155 `channel_scan_start`, 6
-`channel_operation` and 34 `station channel`, and none of them has ever appeared
-in a capture.
+The 射频调优 page is hidden until the AC is in its 智能 mode - in 高性能 mode only
+调优参数设置 and 立即调优 remain - but the tune works either way. `autorrm_enable`
+is `off`, which is why none of the 104 captures on the lab box carried a
+measurement: with automatic tuning off the AC never asks an AP to scan.
 
-That is not an accident of this bench. Every one of the 104 captures on the lab
-box was scanned for those five types, and the only match is private 102
-`working_channel_list`, twenty-four bytes, in every adoption. The reason is on
-the 射频调优 page itself:
+Pressing 立即调优 with a capture running shows the whole measurement in two
+messages, one per AP:
 
-    autorrm_enable  off        autorrm_date  eve   autorrm_time  00:00:00
-    chnl_enable     on         pwr_enable    off
+    AC -> AP  private 155 channel_scan_start
+              64 | 02 | 00 06 "1 6 11" | 01 0d "36-48 149-161"
+              flag 100, two lists, then [band][length][ASCII channels] each
+    AP -> AC  private 156 channel_scan_result
+              06 | 01 03 | 0b 03 | 2c 02 | 95 02 | 9d 02 | 24 03
+              09 | 01 03 | 06 01 | 0b 09 | 24 06 | 28 01 | 2c 02 | 99 01 | 9d 01 | 30 01
+              a count, then nine bytes per channel: channel, value, seven zeros
 
-With automatic tuning off, the AC never asks an AP to scan, so nothing that
-carries a measurement is ever sent. The experiment that would produce it is
-simply: start a capture, press 立即调优 on that page, and let it run to
-completion. That costs a channel change on live APs, which is why it has not
-been done while 20 clients were associated - and it is the next thing to run
-when the bench is quiet.
+So the request carries **ranges**, not the candidate list the AC holds:
+`chnl_5g1_set` was 36,44,149,157 and the request says `36-48 149-161`. The two
+APs measured different lengths of the same ranges - one reported six channels,
+the other nine - and the second one is what the decision reads:
+
+    2.4 GHz   ch  1 -> 3      ch  6 -> 1      ch 11 -> 9
+    5 GHz     ch 36 -> 6      ch 40 -> 1      ch 44 -> 2
+              ch 48 -> 1      ch153 -> 1      ch157 -> 1
+
+Both APs came back on **channel 6** and **channel 40**: the smallest value on
+each band, and of the four channels that read 1 on 5 GHz, the lowest. One
+observation is one observation, and three things about it are explicitly not
+settled:
+
+- what `value` measures. It is 1..9 here and smallest where the AC went. A count
+  of neighbouring BSSes fits - a passive scan from the same bench counts three
+  BSSes on channel 1, which one AP also reported as 3, and channel 11 is the
+  busiest around here where the other reports 9. An airtime or interference score
+  would fit equally well, so the field is named `value` and nothing more.
+- how the AC combines per-AP reports. One AP never measured channel 40 and still
+  moved there, so the decision is over all of them, but lowest, highest or summed
+  cannot be told apart from a single tune.
+- whether it separates APs. Both took 40, so there is no evidence of a rule
+  keeping two APs off one channel.
+
+`tuning.decode_scan_request()`, `encode_scan_request()` and
+`decode_scan_result()` read and build both payloads, and `quietest_channel()`
+implements the one-AP rule. `ac_wlan.py rrm --tune` presses the button and
+prints where every radio ended up.
+
+A side effect worth knowing: `apmng_status` reports a real `channel_load`
+percentage per radio after a tune - `22%` and `10%` here - where it had only ever
+read `--` before. That is the number the AC's own client page shows, and it
+exists only once a measurement has run.
 
 ## Clients, from the AP's own reports
 

@@ -189,14 +189,18 @@ remains in scope is the wireless feature set plus the AC's routing side.
    authentication mode round-trips and is.
 2. **易展 / Mesh.** Air: 117, 118, 150, 170-179. Four pages. Our APs run as
    ordinary standalone APs only.
-3. **Radio resource measurement.** Private 92 `rrm_ndp_params`, 93
-   `rrm_neigh_list`, 6 `channel_operation`, 34 `station channel` and 155
-   `channel_scan_start` have never appeared in a capture, and that is explained:
-   `autorrm_enable` is `off` on this AC, so it never asks an AP to scan. What is
-   reproduced is the static half - the AC's candidate lists decide the channel,
-   band and power, with no measurement behind the choice. Producing the
-   measurement messages needs one 立即调优 with a capture running, which costs a
-   channel change on live APs.
+3. **Radio resource measurement.** The measurement itself is decoded: 立即调优
+   makes the AC send private 155 `channel_scan_start` (a flag and per-band ASCII
+   channel ranges) and each AP answer with private 156 `channel_scan_result` (a
+   count and nine bytes per channel: channel, value, seven zeros). Both APs then
+   moved to the channel with the smallest value - 6 on 2.4 GHz, 40 on 5 GHz.
+   What is not settled is what `value` measures, how the AC combines the APs'
+   reports, and whether it separates them; and private 92 `rrm_ndp_params`, 93
+   `rrm_neigh_list` and 34 `station channel` still have never appeared, because
+   this tune only exercises the channel scan. Our side of it is
+   `tuning.decode_scan_request()`, `decode_scan_result()` and
+   `quietest_channel()`; the AC still makes the decision and pushes the radio
+   block.
 4. **Rates.** Settled. `apmng_rate` is read and written, and three differentials
    mapped private 10 completely: 11a basic at offset 1, 11a supported at 9, 11a
    multicast at 17, 11b basic at 18, 11b supported at 22, 11b multicast at 26,

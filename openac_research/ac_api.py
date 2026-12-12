@@ -854,6 +854,31 @@ class AcApi:
         """The 无感知认证 cache: clients remembered after one login."""
         return _table_rows(self, NONSENSE_TABLE)
 
+    def rrm_status(self):
+        """The radio tuning job's own status object, `apmng_rrm.rrm_status`.
+
+        It reads `{"status": "7"}` for the whole five minutes a 立即调优 takes on
+        this hardware, so it is a flag rather than progress; the values before
+        and after a tune have not been seen yet.
+        """
+        answer = self.call({'method': 'get', 'apmng_rrm': {'name': 'rrm_status'}})
+        return answer.get('apmng_rrm', {}).get('rrm_status')
+
+    def start_rrm_tune(self):
+        """Press 立即调优: `do` `apmng_rrm.manual_rrm`.
+
+        The page writes the settings back first, then sends this, then polls
+        `rrm_status`. It runs about five minutes and moves every AP's channel -
+        the one action on this AC that deliberately interrupts the air - so it
+        is a separate call rather than part of anything else.
+        """
+        settings = self.call({'method': 'get', 'apmng_rrm': {'name': 'settings'}})
+        payload = {key: value for key, value in
+                   settings.get('apmng_rrm', {}).get('settings', {}).items()
+                   if not key.startswith('.')}
+        self.call({'method': 'set', 'apmng_rrm': {'settings': payload}})
+        return self.call({'method': 'do', 'apmng_rrm': {'manual_rrm': {}}})
+
     def igmp_settings(self):
         """The multicast page's global object, `apmng_wserv.igmp_settings`.
 

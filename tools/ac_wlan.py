@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import sys
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -68,6 +69,9 @@ def main(argv=None):
     parser.add_argument('--bind', metavar='KIND:IDS:APS',
                         help='defences: bind entries to APs, e.g. `dhcp:0,1:0` or '
                              '`arp:0:0,1`')
+    parser.add_argument('--tune', action='store_true',
+                        help='rrm: press 立即调优 and wait; about five minutes, and it '
+                             'moves every AP to a new channel')
     args = parser.parse_args(argv)
 
     password = args.password or getpass.getpass('AC password for %s: ' % args.user)
@@ -136,6 +140,19 @@ def main(argv=None):
             print('  %-24s %s' % (key, value if not isinstance(value, list) else ','.join(value)))
 
     if args.action == 'rrm':
+        if args.tune:
+            print('tuning: %s' % api.start_rrm_tune(), file=sys.stderr)
+            for step in range(1, 41):
+                time.sleep(15)
+                status = api.rrm_status()
+                if step % 4 == 0:
+                    print('  t+%ds %s' % (step * 15, status), file=sys.stderr)
+            for mac, ap in sorted(api.access_points().items()):
+                for radio in ap.get('rf_entry') or []:
+                    print('%-18s %-7s channel %-4s load %s'
+                          % (mac, radio.get('freq_name'), radio.get('channel'),
+                             radio.get('channel_load')))
+            return 0
         if args.set:
             api.call({'method': 'set', 'apmng_rrm': {'settings': _apply(args.set, api.call(
                 {'method': 'get', 'apmng_rrm': {'name': 'settings'}})['apmng_rrm']['settings'])}})
