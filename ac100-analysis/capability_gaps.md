@@ -190,10 +190,13 @@ remains in scope is the wireless feature set plus the AC's routing side.
 2. **易展 / Mesh.** Air: 117, 118, 150, 170-179. Four pages. Our APs run as
    ordinary standalone APs only.
 3. **Radio resource measurement.** Private 92 `rrm_ndp_params`, 93
-   `rrm_neigh_list`, 102 `working_channel_list`, 6 `channel_operation`, 34
-   `channel`, 155 `channel_scan_start` are all unread. What is reproduced is the
-   static half: the AC's candidate lists decide the channel, band and power, with
-   no measurement behind the choice.
+   `rrm_neigh_list`, 6 `channel_operation`, 34 `station channel` and 155
+   `channel_scan_start` have never appeared in a capture, and that is explained:
+   `autorrm_enable` is `off` on this AC, so it never asks an AP to scan. What is
+   reproduced is the static half - the AC's candidate lists decide the channel,
+   band and power, with no measurement behind the choice. Producing the
+   measurement messages needs one 立即调优 with a capture running, which costs a
+   channel change on live APs.
 4. **Rates.** Settled. `apmng_rate` is read and written, and three differentials
    mapped private 10 completely: 11a basic at offset 1, 11a supported at 9, 11a
    multicast at 17, 11b basic at 18, 11b supported at 22, 11b multicast at 26,

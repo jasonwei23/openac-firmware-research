@@ -956,6 +956,30 @@ push immediately, which is why a bring-up that "worked" could be missing half of
 what a real adoption does. Testing against an AP with an empty configuration is
 the only way to see the difference.
 
+## Radio resource measurement: the one thing no capture has ever carried
+
+`apmng_rrm` is read and written, and `tuning.plan_from_rrm()` turns its candidate
+lists into a radio plan, so the *static* half is reproduced: the AC's channel
+lists decide what gets pushed. The *measurement* half would be private 92
+`rrm_ndp_params`, 93 `rrm_neigh_list`, 155 `channel_scan_start`, 6
+`channel_operation` and 34 `station channel`, and none of them has ever appeared
+in a capture.
+
+That is not an accident of this bench. Every one of the 104 captures on the lab
+box was scanned for those five types, and the only match is private 102
+`working_channel_list`, twenty-four bytes, in every adoption. The reason is on
+the 射频调优 page itself:
+
+    autorrm_enable  off        autorrm_date  eve   autorrm_time  00:00:00
+    chnl_enable     on         pwr_enable    off
+
+With automatic tuning off, the AC never asks an AP to scan, so nothing that
+carries a measurement is ever sent. The experiment that would produce it is
+simply: start a capture, press 立即调优 on that page, and let it run to
+completion. That costs a channel change on live APs, which is why it has not
+been done while 20 clients were associated - and it is the next thing to run
+when the bench is quiet.
+
 ## Clients, from the AP's own reports
 
 Everything the AP says about clients is readable because the AP-to-AC direction
@@ -1022,6 +1046,7 @@ the real paths. These are the authentication and portal ones, in menu order:
 
     userrpm/sessmngr.htm             sessions and the main authentication mode
     userrpm/nonsense.htm             the free-access policy
+    userrpm/template.htm             the five jump-page templates
     userrpm/multi_portal.htm         the multi-method portal
     userrpm/cloud_portal.htm         the cloud portal
     userrpm/remote_portal.htm        the remote/external portal
@@ -1030,13 +1055,24 @@ the real paths. These are the authentication and portal ones, in menu order:
     userrpm/portal_para.htm          the portal parameters read as portal_para
     userrpm/8021xauth.htm            802.1X authentication
     userrpm/mac_auth.htm             MAC authentication
+    userrpm/macauth_group.htm        the same table, viewed as black/white lists
     userrpm/auth_server_group.htm    authentication server groups
     userrpm/radius.htm               the RADIUS server list
+    userrpm/ldap_server.htm          the LDAP server list
     userrpm/ucl_auth.htm             the cloud authentication platform
+    userrpm/apmng_rrm.htm            radio tuning, and 立即调优
 
 Each of those pages is a thin shell: the request it makes lives in the global
 framework script, not in the page's own HTML, so grepping the page - the trick
 that found `apmng_rrm.settings` and `apmng_wserv.igmp_settings` - does not work
 for them. They have to be recorded live, with the page open and its requests
 captured. The browser session on this AC expires within minutes, so a recording
-session has to log in and reach the page in one go.
+session has to log in and reach the page in one go; and **the AC allows one
+session, so a script logging in while the browser is open, or the reverse, logs
+the other one out with 401.**
+
+A note on clicking the menu: the sections are `<a class="sec">` elements that
+toggle a sibling list, and two entries with the same text can exist in different
+sections. Clicking the *first* element whose `textContent` matches exactly works
+once the parent section is expanded; the page links only exist in the DOM after
+that, so a click by anchor text before expanding silently does nothing.
