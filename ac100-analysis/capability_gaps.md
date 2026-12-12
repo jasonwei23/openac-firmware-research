@@ -51,6 +51,9 @@ them are wireless; the rest are the AC as a box (interfaces, routes, logging).
 | Radio configuration: state, channel, bandwidth, power | elements 31, 1028, 1030, 1041, 1046 and 37 / private 8, 10, 43, 160, 142 | a real AP moved 6→11 and 52→149 dBm 27→17 |
 | Roaming configuration: 11k/v/r, per-band trigger, kick switches, floors, rate thresholds, hysteresis, blacklist | 37 / private 87 (36 bytes) | two captures, every byte confirmed by a differential test |
 | Radio tuning from the AC's own RRM settings | the per-radio block (31, 1028, 1030, 1041, 1046 and private 8) built from `apmng_rrm.settings` | **both APs moved 6 to 1 and 52 to 36**, the first entry of each candidate list |
+| Rate sets: 11a, 11b, 11g basic/supported/multicast and the 11n mask | private 10, one window per rate set; 11ac and 11ax in 43 and 160 | three differentials map every window and the whole table read from the AC reproduces **four captures** byte for byte on both radios |
+| DHCP and ARP/ND defences | private 71 (7-byte records, typed address), 72 (10-byte address+MAC), 97 (17-byte MAC-only), 98 | three captures over different bindings; a live session shows each AP receiving its own records and an unbound AP the zero header |
+| A push reaching an AP that holds **no** configuration | private 133 `cfg_check_rslt` (`01`) in the event response, and private 65 (16-byte AC checksum) closing the burst | an AP with an empty configuration applied nothing until both were sent; with them its radio moved to the pushed channel and four BSS came up |
 | Adopting an AP end to end | Discovery, Join, Configuration Status, Change State, Echo, Event, Reset, DTLS 1.0 with the vendor identity | two real APs join, reach Run and serve traffic |
 
 One dependency is part of the format: the per-radio block only takes effect when
@@ -63,8 +66,10 @@ sequence. On its own an AP answers `result=0` and changes nothing.
 | --- | --- |
 | Client appearance, departure and address | private 2 `sta_asso_req_info` (MAC + RSSI, two shapes), 3, 77 |
 | A client actually roaming | private 89 `roaming_result` (band, AP that lost it, AP that gained it, client MAC, target radio) and 90 `sta_deauth_implicitly_res_info` |
-| The AP's radio state and statistics | private 37 `wireless_res_info`, 45 `_ex` |
+| The AP's radio state and statistics | private 37 `wireless_res_info` (radio, mode, channel, power) and 45 `_ex` - which grows from three bytes to six once a radio is configured and running |
 | The AP's verdict on an ADD_WLAN | 0x33DD02 with the same id: private 37 plus result code, recorded as `wlan_ack` |
+| A channel measurement | private 155 `channel_scan_start` (flag, then per-band ASCII channel ranges) and 156 `channel_scan_result` (count, then nine bytes per channel: channel, value, seven zeros) |
+| The AP's config checksum report | private 65, 16 bytes, in a WTP Event right after Run; the AC answers private 133 `cfg_check_rslt` = `01` |
 | The AP's own service list, AP to AC | private 30, 33 bytes per radio and service |
 | A client's association, departure and address | private 2, 3, 77, 89, 90 |
 | The AP's whole client table with band and RSSI | private 82, 38-byte records, decoded and fed into this project's client list |
@@ -83,9 +88,17 @@ sequence. On its own an AP answers `result=0` and changes nothing.
 | Multicast | `apmng_wserv igmp_settings` — writable, and the AC sends nothing for it because these APs do not claim the feature |
 | Band steering | `apmng_band_navigation {"name":"settings"}` — `enable`, `5g_threshold`, `dif_threshold`, `max_fail_num`, written and read back |
 | Radio candidates and limits | `apmng_rrm {"name":"settings"}` — channel candidate lists, bandwidth, power bounds; drives the tuning policy |
+| A radio tune | `do apmng_rrm manual_rrm`, with `apmng_rrm rrm_status` polled while it runs; about five minutes, and it moves every AP's channel |
+| Rate sets per PHY | `apmng_rate` with the six `rate_11*` entries; the numbers are wire codes, twice the Mbps |
+| DHCP servers and ARP/ND entries, and their per-AP bindings | `apmng_dhcp_defense` tables `dhcp_filter` and `ap_list`, `apmng_arpdefend` tables `usr_bind` and `ap_list`; `bind_status` is only meaningful under an `ap_id` filter |
 | RADIUS servers | `authentication` table `radius_list`, `server_addr` is a textarea of addresses |
 | MAC authorisation | `authentication` table `userlist` with `user_type = mac_user`; the MAC belongs in `mac`, not `username` |
 | Portal parameters | read `portal_para`, write `portal` |
+| Portal rules, jump pages, free-access policy | `authentication` tables `portal_auth_list`, `jump_page_list`, `free_auth_list` — readable; `portal_auth_list` refuses a filterless read |
+| MAC authentication and its lists | `authentication` name `macauth` (the mode, writable) plus table `mac_auth_list`, which is also what 黑白名单 reads |
+| Sessions and the client cache | `authentication` tables `auth_session_list` and `nonsense_list` |
+| Authentication server groups | `authentication` table `server_group_list` |
+| AP groups | `apmng_set` tables `group_list` and `model_list` |
 
 ## 5. What an adoption really contains
 
@@ -108,47 +121,55 @@ symbol table, `ap5100-analysis/ap_protocol_map.csv`):
 | 58 | `tps_info` | 4 | replayed, layout unknown | 供电信息 |
 | 60 | `offline_self_mngr` | 24 | replayed, layout unknown | 离线自治 |
 | 61 | `usr_password` | 128 | decoded, not sent | AP 管理口令 |
+| 65 | `config_checksum` | 16 | **reproduced**, from `--post-checksum` | AP 配置校验和 |
 | 70 | `storm_control` | 5 | **reproduced**, from a setting | 广播风暴抑制 |
-| 71 | `dhcp_defend` | 6 | replayed, layout unknown | DHCP 防护 |
-| 72 | `arp_defend` | 6 | replayed, layout unknown | ARP 防护 |
+| 71 | `dhcp_defend` | 6 + 7 per server | **reproduced**, from the AP's bindings | DHCP 防护 |
+| 72 | `arp_defend` | 6 + 10 per entry | **reproduced**, from the AP's bindings | ARP 防护 |
 | 73 | `pmk_request` | 101 | replayed, layout unknown | 802.11r PMK 缓存 |
 | 85 | `statistics_control` | 9 | replayed, layout unknown | 统计开关 |
-| 97 / 98 | `dhcpv6_filter` / `nd_filter` | 6 / 6 | replayed, layout unknown | IPv6 防护 |
+| 97 | `dhcpv6_filter` | 6 + 17 per MAC server | **reproduced**, from the AP's bindings | IPv6 防护 |
+| 98 | `nd_filter` | 6 | the flag is reproduced, the record is not | IPv6 ND 防护 |
 | 102 | `working_channel_list` | 24 | replayed, layout unknown | 射频调优候选信道 |
 | 118 | `mesh_control` | 7 / 8 / 161 | replayed, layout unknown | 易展 |
 | 131 | `tdcp_config` | 90 | replayed, layout unknown | 云/维管通道 |
-| 133 | `cfg_check_rslt` | 1 | replayed, layout unknown | 配置校验结果 |
+| 133 | `cfg_check_rslt` | 1 | **reproduced** in the event response to private 65 | 配置校验结果 |
 | 143 | `sub_capability_control` | 32 | replayed, layout unknown | 能力子项 |
+| 155 | `channel_scan_start` | 25 | decoded and built | 射频调优测量 |
+| 156 | `channel_scan_result` | 1 + 9 per channel | decoded | 射频调优测量 |
 | 157 | `set_roam_silence_mode` | 3 | **reproduced**, from a setting | 漫游静默 |
 | 159 | `telnet_config` | 3 | **reproduced**, from a setting | Telnet |
 | 164 | `mng_mode_button_status` | 4 | replayed, layout unknown | 管理模式按钮 |
 
 The system push carries twenty-three payloads across eighteen of those types,
-and none of them is private 42. Four are
-generated from a live setting rather than copied - 5 `client_keep_alive`, 70
-`storm_control` from `apmng_bcast_storm_ctrl`, 157 `set_roam_silence_mode` from
-`high_performance_silence_time`, and 159 `telnet_config` - and private 27
-`ac_info` is written into the recorded Join Response by `patch_join_response()`
-when `--ac-mac` is given. Private 87 is rebuilt from the AC's own roaming
-configuration by `roam.py`, and private 4 is sent as the association response by
-`clients.py`. Everything else is captured bytes, because no AC field has been
-matched to them.
+and none of them is private 42. Six are generated from a live setting rather
+than copied - 5 `client_keep_alive`, 70 `storm_control` from
+`apmng_bcast_storm_ctrl`, 71/72/97 from the AP's own bindings, 157
+`set_roam_silence_mode` from `high_performance_silence_time`, and 159
+`telnet_config`. Private 27 `ac_info` is written into the recorded Join Response
+by `patch_join_response()` when `--ac-mac` is given, private 65 closes the burst
+when `--post-checksum` is given, and private 133 answers the AP's checksum report
+on every session. Private 87 is rebuilt from the AC's own roaming configuration
+by `roam.py`, and private 4 is sent as the association response by `clients.py`.
+Everything else is captured bytes, because no AC field has been matched to them.
 
 Private 42 is excluded on evidence, not for want of a decoder: dropping every 42
 from the recorded sequence still brings a service up, while a generated push that
 carried its own 42 records did not. `portal.py` decodes all five shapes and
 rebuilds three of them, and nothing in the running path sends the type. Private
 89 and 90 are per-client actions that carry a client MAC and must not be
-replayed, and 29, 56, 61, 73, 133 and 143 are not sent by this project at all.
+replayed, and 29, 56, 61, 73 and 143 are not sent by this project at all.
 
 Verified on hardware: with `--system-push`, both APs answered **30 of 30**
 Configuration Updates with result code 0, and their client events kept arriving
 throughout - seven clients with live RSSI in the controller's table while it
-stood in for the AC.
+stood in for the AC. On an AP with no configuration at all the same push only
+lands once private 133 and 65 are in it, which is what makes a bring-up from
+scratch work.
 
 That closes the *transport* of these features, not their meaning. The
 configuration behind the payloads we replay is not mapped field by field yet, so
-a setting changed on a real AC would not reach the AP through us.
+a setting changed on a real AC would not reach the AP through us - except for the
+eight types that are now built from a setting.
 
 ## 5a. Out of scope
 
@@ -216,7 +237,8 @@ remains in scope is the wireless feature set plus the AC's routing side.
    byte is measured and its record is assumed to follow 97. 100 is untouched.
 6. **无线安全 / WIPS / 深度检测.** Four pages, no protocol evidence at all, not
    even a named private type.
-7. **AP management.** Grouping, authorisation, whitelist (`apmng_set`);
+7. **AP management.** Grouping, authorisation, whitelist (`apmng_set`, whose
+   `group_list` and `model_list` tables the 防御 pages read);
    **AP upgrade** (CAPWAP image data, standard and unimplemented); **AP capture**
    (remote capture); LED (56/57/111/164); Telnet (159).
 8. **VLAN pool and VLAN binding.** The WLAN `vlan` field is writable, but the
@@ -240,10 +262,11 @@ remains in scope is the wireless feature set plus the AC's routing side.
    between this project and a portal that a client can actually be redirected
    by.
 2. **Ask an AP for its service list.** Private 30 is how an AP says what it is
-   serving, and it is the only closed loop the protocol offers on a push. The
-   vendor AC gets that report; a stand-in did not, in any of the last three
-   captures. Find what makes an AP volunteer it, and every push becomes
-   verifiable from the log instead of from a wifi scan.
+   serving, and it is the only closed loop the protocol offers on a push. A
+   vendor capture carries it once per AP, 74 bytes, and the controller already
+   parses it into `ap_wlans()`; a stand-in AC has never received one. Find what
+   makes an AP volunteer it and every push becomes verifiable from the log
+   instead of from a wifi scan.
 3. **Which part of the portal sync breaks a bring-up.** The generated sequence
    works now that private 42 is out of it, so the sync is not required and this
    project's version of it was actively harmful. Isolating which shape does it -
