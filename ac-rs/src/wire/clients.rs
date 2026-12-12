@@ -98,12 +98,13 @@ pub fn decode(private_type: u16, payload: &[u8]) -> Option<Event> {
     }
 }
 
-/// Both the association and the deassociation report can arrive as
-/// `band, 1, MAC, …` instead of a bare `MAC, …`. A station MAC never starts
-/// with `01` or `02` followed by `01`, so the prefix is unambiguous, but it is
-/// only looked for when the payload is long enough to hold it.
+/// Both reports can arrive as `band, flag, MAC, …` — which is what the AP
+/// actually sends — or as a bare `MAC, …`. `band` is 1 for 2.4 GHz and 2 for
+/// 5 GHz; the flag byte varies between captures (`01`, `06`, …) and is not
+/// interpreted. A station MAC never starts with `01` (multicast), so the prefix
+/// is only looked for when the payload is long enough to hold it.
 fn strip_band_prefix(payload: &[u8]) -> Option<(&[u8], Option<u8>)> {
-    if payload.len() >= 8 && (payload[0] == 1 || payload[0] == 2) && payload[1] == 1 {
+    if payload.len() >= 8 && matches!(payload[0], 1 | 2) {
         return Some((&payload[2..], Some(payload[0])));
     }
     if payload.len() < 6 {
@@ -115,10 +116,7 @@ fn strip_band_prefix(payload: &[u8]) -> Option<(&[u8], Option<u8>)> {
 fn decode_association(payload: &[u8]) -> Option<Event> {
     // The prefixed shape also carries the RSSI, so it is only accepted when
     // the value behind it is plausible; otherwise it is a bare MAC.
-    let (mut body, mut band) = match strip_band_prefix(payload) {
-        Some((body, band)) => (body, band),
-        None => return None,
-    };
+    let (mut body, mut band) = strip_band_prefix(payload)?;
     if band.is_some() {
         if body.len() < 10 {
             return None;
@@ -255,6 +253,24 @@ mod tests {
         let event = decode(PRIVATE_STA_DISASSOC, &payload).expect("deassociation");
         match event {
             Event::Disassociated { mac } => assert_eq!(mac, "6c:05:d3:c8:0e:a1"),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_flag_byte_of_the_prefix_is_not_a_one() {
+        // The AP sends `band, flag, MAC, RSSI, …` and the flag changes: a real
+        // 2.4 GHz client came in with 06 where the bench client had 01.
+        let mut payload = vec![0x01, 0x06, 0x24, 0x59, 0xe5, 0x11, 0x29, 0x0a];
+        payload.extend_from_slice(&(-60i32).to_be_bytes());
+        payload.extend_from_slice(&[0, 0]);
+        let event = decode(PRIVATE_STA_ASSOC, &payload).expect("association");
+        match event {
+            Event::Associated { mac, rssi, band } => {
+                assert_eq!(mac, "24:59:e5:11:29:0a");
+                assert_eq!(rssi, -60);
+                assert_eq!(band, Some(1));
+            }
             other => panic!("unexpected {other:?}"),
         }
     }
