@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OpenAC · 无线控制器</title>
+<link rel="icon" href="favicon.svg" />
+<link rel="stylesheet" href="app.css" />
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand">
+    <span class="brand-mark">OC</span>
+    <div>
+      <strong>OpenAC</strong>
+      <small>CAPWAP 控制器</small>
+    </div>
+  </div>
+  <nav>
+    <button class="nav-item active" data-view="overview"><i class="i-grid"></i>概览</button>
+    <button class="nav-item" data-view="services"><i class="i-wifi"></i>无线服务</button>
+    <button class="nav-item" data-view="radios"><i class="i-signal"></i>射频</button>
+    <button class="nav-item" data-view="aps"><i class="i-router"></i>接入点</button>
+    <button class="nav-item" data-view="clients"><i class="i-users"></i>客户端</button>
+    <button class="nav-item" data-view="freeauth"><i class="i-key"></i>免认证策略</button>
+    <button class="nav-item" data-view="defences"><i class="i-shield"></i>安全防护</button>
+    <button class="nav-item" data-view="system"><i class="i-cog"></i>系统</button>
+  </nav>
+  <div class="sidebar-foot">
+    <div class="engine-pill" id="engine-pill"><span class="dot"></span><span id="engine-text">引擎停止</span></div>
+    <small id="build-info">Rust · 单文件部署</small>
+  </div>
+</aside>
+
+<main class="content">
+  <header class="topbar">
+    <div>
+      <h1 id="page-title">概览</h1>
+      <p class="sub" id="page-sub">实时状态每 0.7 秒刷新一次</p>
+    </div>
+    <div class="topbar-right">
+      <span class="chip" id="ac-chip">—</span>
+      <span class="chip muted" id="version-chip">配置 v0</span>
+      <button class="btn ghost" id="reload-btn" title="丢弃未保存的修改">还原</button>
+      <button class="btn primary" id="save-btn">保存</button>
+      <button class="btn accent" id="apply-btn" title="把配置下发给所有 AP">下发</button>
+    </div>
+  </header>
+
+  <section class="view active" data-view="overview">
+    <div class="cards" id="stat-cards"></div>
+    <div class="split">
+      <div class="panel">
+        <div class="panel-head"><h2>接入点</h2><span class="hint" id="ap-hint"></span></div>
+        <div id="ap-list" class="ap-grid"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>客户端趋势</h2><span class="hint">最近两分钟</span></div>
+        <canvas id="client-chart" height="120"></canvas>
+        <div class="panel-head"><h2>日志</h2><button class="link" id="log-clear">清屏</button></div>
+        <div class="log" id="log-box"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" data-view="services">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>无线服务</h2>
+        <div><span class="hint" id="service-hint"></span><button class="btn small" id="add-service">新增服务</button></div>
+      </div>
+      <table class="table" id="service-table">
+        <thead><tr><th>SSID</th><th>加密</th><th>频段</th><th>VLAN</th><th>限制</th><th>状态</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="view" data-view="radios">
+    <div class="cards" id="radio-cards"></div>
+    <div class="panel">
+      <div class="panel-head"><h2>速率集</h2><span class="hint">留空表示使用协议默认值</span></div>
+      <div class="form-grid" id="rate-grid"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="aps">
+    <div class="panel">
+      <div class="panel-head"><h2>接入点</h2><span class="hint" id="aps-hint"></span></div>
+      <table class="table" id="aps-table">
+        <thead><tr><th>MAC</th><th>地址</th><th>型号</th><th>状态</th><th>射频</th><th>客户端</th><th>下发</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="view" data-view="clients">
+    <div class="panel">
+      <div class="panel-head"><h2>在线客户端</h2><span class="hint" id="clients-hint"></span></div>
+      <table class="table" id="clients-table">
+        <thead><tr><th>MAC</th><th>地址</th><th>SSID</th><th>接入点</th><th>频段</th><th>信号</th><th>在线</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="view" data-view="freeauth">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>免认证策略</h2>
+        <div><span class="hint">命中的流量不需要认证即可通过</span><button class="btn small" id="add-freeauth">新增策略</button></div>
+      </div>
+      <table class="table" id="freeauth-table">
+        <thead><tr><th>名称</th><th>方式</th><th>源</th><th>目的</th><th>端口</th><th>协议</th><th>状态</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="view" data-view="defences">
+    <div class="split">
+      <div class="panel">
+        <div class="panel-head"><h2>DHCP 防护</h2><button class="btn small" id="add-dhcp">新增服务器</button></div>
+        <div class="switch-row"><label class="switch"><input type="checkbox" id="dhcp-enabled" /><span></span></label><span>启用 DHCP 服务器白名单</span></div>
+        <table class="table" id="dhcp-table">
+          <thead><tr><th>名称</th><th>类型</th><th>地址</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>ARP / ND 防护</h2><button class="btn small" id="add-arp">新增条目</button></div>
+        <div class="switch-row"><label class="switch"><input type="checkbox" id="arp-enabled" /><span></span></label><span>启用网关 MAC 绑定</span></div>
+        <table class="table" id="arp-table">
+          <thead><tr><th>名称</th><th>IP</th><th>MAC</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>其它保护</h2></div>
+      <div class="form-grid">
+        <label>广播风暴抑制 (pps)<input type="number" id="storm-rate" min="0" max="100000" step="1" /></label>
+        <label>弱信号剔除 (dBm)<input type="number" id="rssi-kick" min="-95" max="0" step="1" /></label>
+        <label>客户端保活 (秒)<input type="number" id="keepalive" min="10" max="3600" step="10" /></label>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" data-view="system">
+    <div class="split">
+      <div class="panel">
+        <div class="panel-head"><h2>设备</h2></div>
+        <div class="form-grid" id="ac-form"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>接入控制</h2></div>
+        <div class="form-grid" id="auth-form"></div>
+        <div class="panel-head"><h2>引擎</h2></div>
+        <div class="kv" id="engine-kv"></div>
+        <div class="row"><button class="btn" id="restart-engine">重启协议引擎</button><button class="btn ghost" id="download-config">导出配置</button></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>漫游与负载均衡</h2><span class="hint">决定客户端在 AP 之间如何移动</span></div>
+      <div class="form-grid" id="roam-form"></div>
+    </div>
+  </section>
+</main>
+
+<div class="toasts" id="toasts"></div>
+<div class="modal-backdrop" id="modal-backdrop">
+  <div class="modal">
+    <div class="panel-head"><h2 id="modal-title">编辑</h2><button class="link" id="modal-close">关闭</button></div>
+    <div class="form-grid" id="modal-body"></div>
+    <div class="row end"><button class="btn ghost" id="modal-cancel">取消</button><button class="btn primary" id="modal-ok">确定</button></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

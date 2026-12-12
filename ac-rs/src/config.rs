@@ -1,0 +1,660 @@
+//! Everything the console edits and the wire engine needs, in one file.
+//!
+//! The shapes follow the vendor AC's own objects (`apmng_wserv` table, the
+//! `apmng_rate` object, `free_auth_list`, the two defence modules) so that the
+//! payload builders can take a field straight out of `Config` and the console
+//! reads like the pages it replaces. What is deliberately absent is everything
+//! this project has not decoded: there is no field here that the wire engine
+//! cannot turn into bytes.
+
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::net::Ipv4Addr;
+use std::path::PathBuf;
+
+pub const DEFAULT_AC_MAC: &str = "24:5a:5f:46:d4:df";
+pub const DEFAULT_ADMIN: &str = "admin";
+
+fn default_ac_name() -> String {
+    "TL-AC100".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_channel_width() -> u16 {
+    20
+}
+
+fn default_control_port() -> u16 {
+    5246
+}
+
+fn default_http_port() -> u16 {
+    8080
+}
+
+/// One security mode, named the way the console shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecurityMode {
+    Open,
+    Wpa,
+    Wpa2,
+    Wpa3,
+    Enterprise,
+}
+
+impl SecurityMode {
+    /// The vendor's `encryption` enum, which is what private 99 carries.
+    pub fn vendor_code(self) -> u8 {
+        match self {
+            SecurityMode::Open => 0,
+            SecurityMode::Wpa => 1,
+            SecurityMode::Wpa2 => 2,
+            SecurityMode::Wpa3 => 4,
+            SecurityMode::Enterprise => 3,
+        }
+    }
+
+    pub fn needs_psk(self) -> bool {
+        matches!(self, SecurityMode::Wpa | SecurityMode::Wpa2 | SecurityMode::Wpa3)
+    }
+
+    pub fn needs_radius(self) -> bool {
+        matches!(self, SecurityMode::Enterprise)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SecurityMode::Open => "开放",
+            SecurityMode::Wpa => "WPA/WPA2-PSK",
+            SecurityMode::Wpa2 => "WPA2-PSK",
+            SecurityMode::Wpa3 => "WPA2/WPA3-SAE",
+            SecurityMode::Enterprise => "WPA/WPA2-企业",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Radius {
+    pub address: String,
+    pub port: u16,
+    pub accounting_port: u16,
+    pub secret: String,
+}
+
+impl Default for Radius {
+    fn default() -> Self {
+        Radius {
+            address: String::new(),
+            port: 1812,
+            accounting_port: 0,
+            secret: String::new(),
+        }
+    }
+}
+
+/// One WLAN service: the vendor's `wlan_serv` row.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Service {
+    pub id: u32,
+    pub ssid: String,
+    pub enabled: bool,
+    pub hidden: bool,
+    pub band_2g: bool,
+    pub band_5g: bool,
+    pub security: SecurityMode,
+    pub psk: String,
+    pub radius: Radius,
+    pub vlan: Option<u16>,
+    pub client_limit: u32,
+    /// kbit/s, 0 is unlimited. The vendor calls these `bw_limit_*`.
+    pub limit_up_kbps: u32,
+    pub limit_down_kbps: u32,
+}
+
+impl Default for Service {
+    fn default() -> Self {
+        Service {
+            id: 0,
+            ssid: String::new(),
+            enabled: true,
+            hidden: false,
+            band_2g: true,
+            band_5g: true,
+            security: SecurityMode::Wpa2,
+            psk: String::new(),
+            radius: Radius::default(),
+            vlan: None,
+            client_limit: 0,
+            limit_up_kbps: 0,
+            limit_down_kbps: 0,
+        }
+    }
+}
+
+/// One radio of every AP: the AC does not configure APs one by one here, and
+/// neither does this controller.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Radio {
+    pub id: u8,
+    pub band: String,
+    pub channel: u16,
+    pub width_mhz: u16,
+    pub tx_power_dbm: i8,
+    pub enabled: bool,
+    /// Below this the AP should tell clients to look elsewhere; 0 disables it.
+    pub rssi_kick_dbm: i8,
+}
+
+impl Default for Radio {
+    fn default() -> Self {
+        Radio {
+            id: 1,
+            band: "2.4g".to_string(),
+            channel: 6,
+            width_mhz: default_channel_width(),
+            tx_power_dbm: 20,
+            enabled: true,
+            rssi_kick_dbm: 0,
+        }
+    }
+}
+
+/// The rate windows the vendor keeps in `apmng_rate`, as the console shows them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rates {
+    pub rate_11a_base: Vec<String>,
+    pub rate_11a_supp: Vec<String>,
+    pub rate_11a_mult: String,
+    pub rate_11b_base: Vec<String>,
+    pub rate_11b_supp: Vec<String>,
+    pub rate_11b_mult: String,
+    pub rate_11g_base: Vec<String>,
+    pub rate_11g_supp: Vec<String>,
+    pub rate_11g_mult: String,
+    pub disable_11n: bool,
+    pub disable_11ac: bool,
+    pub disable_11ax: bool,
+}
+
+impl Default for Rates {
+    fn default() -> Self {
+        Rates {
+            rate_11a_base: ["12", "24", "48"].map(str::to_string).to_vec(),
+            rate_11a_supp: ["18", "36", "72", "96", "108"].map(str::to_string).to_vec(),
+            rate_11a_mult: "-1".to_string(),
+            rate_11b_base: ["2", "4"].map(str::to_string).to_vec(),
+            rate_11b_supp: ["11", "22"].map(str::to_string).to_vec(),
+            rate_11b_mult: "-1".to_string(),
+            rate_11g_base: ["2", "4", "11", "22"].map(str::to_string).to_vec(),
+            rate_11g_supp: ["12", "18", "24", "36", "48", "72", "96", "108"]
+                .map(str::to_string)
+                .to_vec(),
+            rate_11g_mult: "-1".to_string(),
+            disable_11n: false,
+            disable_11ac: false,
+            disable_11ax: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Roam {
+    pub enabled: bool,
+    pub band_navigation: bool,
+    pub band2_trigger_dbm: i8,
+    pub band5_trigger_dbm: i8,
+    pub feature_11k: bool,
+    pub feature_11v: bool,
+    pub feature_11r: bool,
+}
+
+impl Default for Roam {
+    fn default() -> Self {
+        Roam {
+            enabled: true,
+            band_navigation: true,
+            band2_trigger_dbm: -75,
+            band5_trigger_dbm: -80,
+            feature_11k: true,
+            feature_11v: true,
+            feature_11r: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Balance {
+    pub enabled: bool,
+    pub user_threshold: u32,
+    pub rssi_threshold_dbm: i8,
+}
+
+impl Default for Balance {
+    fn default() -> Self {
+        Balance {
+            enabled: false,
+            user_threshold: 20,
+            rssi_threshold_dbm: -70,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DhcpServer {
+    pub name: String,
+    /// `ip` or `mac`.
+    pub kind: String,
+    pub address: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArpEntry {
+    pub name: String,
+    pub ip: String,
+    pub mac: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Defences {
+    pub dhcp_enabled: bool,
+    pub arp_enabled: bool,
+    pub dhcp_servers: Vec<DhcpServer>,
+    pub arp_entries: Vec<ArpEntry>,
+    /// Broadcast storm suppression, packets per second; 0 leaves it off.
+    pub storm_rate_pps: u32,
+    /// Client keep-alive interval in seconds, private 5 in the push.
+    pub keepalive_seconds: u32,
+}
+
+/// One 免认证策略 row, in the vendor's own field names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FreeAuth {
+    pub name: String,
+    pub match_type: String,
+    pub src_ip_set: String,
+    pub dst_ip_set: String,
+    pub src_mac: String,
+    pub src_port: String,
+    pub dst_port: String,
+    pub protocol: String,
+    pub enable: bool,
+}
+
+impl Default for FreeAuth {
+    fn default() -> Self {
+        FreeAuth {
+            name: String::new(),
+            match_type: "quintuple".to_string(),
+            src_ip_set: String::new(),
+            dst_ip_set: String::new(),
+            src_mac: String::new(),
+            src_port: String::new(),
+            dst_port: String::new(),
+            protocol: "udp".to_string(),
+            enable: true,
+        }
+    }
+}
+
+/// The six policies the AC ships, so a fresh install pushes what the vendor
+/// pushes. The ids are the vendor's own.
+pub fn default_free_auth() -> Vec<FreeAuth> {
+    let row = |name: &str, src: &str, dst: &str| FreeAuth {
+        name: name.to_string(),
+        src_port: src.to_string(),
+        dst_port: dst.to_string(),
+        ..FreeAuth::default()
+    };
+    vec![
+        row("dhcp client", "68-68", "67-67"),
+        row("dhcp server", "67-67", "68-68"),
+        row("dns client", "", "53-53"),
+        row("dns server", "53-53", ""),
+        row("dhcpv6 client", "547-547", "546-546"),
+        row("dhcpv6 server", "546-546", "547-547"),
+    ]
+}
+
+/// How the push ends, and where the recorded templates come from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Push {
+    /// The AC's own 16-byte configuration digest, sent last (private 65). The
+    /// value is the AC's to choose; this is the one the capture carries.
+    pub checksum: String,
+    pub key: PathBuf,
+    pub certificate: PathBuf,
+    pub discovery_template: PathBuf,
+    pub join_template: PathBuf,
+    pub status_template: PathBuf,
+}
+
+impl Default for Push {
+    fn default() -> Self {
+        Push {
+            checksum: "c06f7abd04cf792cc470d7b5f60a7285".to_string(),
+            key: PathBuf::from("/etc/openac/vendor_key.pem"),
+            certificate: PathBuf::from("/etc/openac/vendor_cert.pem"),
+            discovery_template: PathBuf::from("/etc/openac/discovery.bin"),
+            join_template: PathBuf::from("/etc/openac/join_template.json"),
+            status_template: PathBuf::from("/etc/openac/status_template.json"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AcSettings {
+    pub name: String,
+    pub mac: String,
+    pub ipv4: String,
+    pub port: u16,
+    pub http_port: u16,
+    /// `Some` makes the UDP socket bind to this interface, which is how the
+    /// controller answers as the AC's MAC on a macvlan.
+    pub bind_device: Option<String>,
+    pub admin_user: String,
+    pub admin_password: String,
+}
+
+impl Default for AcSettings {
+    fn default() -> Self {
+        AcSettings {
+            name: default_ac_name(),
+            mac: DEFAULT_AC_MAC.to_string(),
+            ipv4: "192.168.99.253".to_string(),
+            port: default_control_port(),
+            http_port: default_http_port(),
+            bind_device: None,
+            admin_user: DEFAULT_ADMIN.to_string(),
+            admin_password: "openac".to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Bumped on every accepted change; the console shows it so a stale tab
+    /// cannot silently overwrite a newer configuration.
+    pub version: u64,
+    pub ac: AcSettings,
+    pub radios: Vec<Radio>,
+    pub services: Vec<Service>,
+    pub rates: Rates,
+    pub roam: Roam,
+    pub balance: Balance,
+    pub defences: Defences,
+    pub free_auth: Vec<FreeAuth>,
+    pub push: Push,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            version: 1,
+            ac: AcSettings::default(),
+            radios: vec![
+                Radio::default(),
+                Radio {
+                    id: 2,
+                    band: "5g".to_string(),
+                    channel: 36,
+                    width_mhz: 80,
+                    tx_power_dbm: 23,
+                    enabled: true,
+                    rssi_kick_dbm: 0,
+                },
+            ],
+            services: vec![Service {
+                id: 1,
+                ssid: "OpenAC".to_string(),
+                security: SecurityMode::Wpa2,
+                psk: "openac1234".to_string(),
+                ..Service::default()
+            }],
+            rates: Rates::default(),
+            roam: Roam::default(),
+            balance: Balance::default(),
+            defences: Defences::default(),
+            free_auth: default_free_auth(),
+            push: Push::default(),
+        }
+    }
+}
+
+impl Config {
+    /// Everything wrong with this configuration, as sentences for the console.
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Err(error) = parse_mac(&self.ac.mac) {
+            out.push(error);
+        }
+        if self.ac.ipv4.parse::<Ipv4Addr>().is_err() {
+            out.push(format!("AC 地址 {} 不是合法的 IPv4 地址", self.ac.ipv4));
+        }
+        if self.ac.name.is_empty() || self.ac.name.len() > 32 {
+            out.push("AC 名称需要 1 到 32 个字符".to_string());
+        }
+        if self.ac.admin_password.len() < 5 {
+            out.push("管理密码至少 5 个字符".to_string());
+        }
+        if self.services.len() > 16 {
+            out.push("最多 16 个无线服务".to_string());
+        }
+        let mut ids = Vec::new();
+        for (index, service) in self.services.iter().enumerate() {
+            let at = format!("无线服务 #{}", index + 1);
+            if service.ssid.trim().is_empty() || service.ssid.len() > 32 {
+                out.push(format!("{at} 的 SSID 需要 1 到 32 个字符"));
+            }
+            if !service.band_2g && !service.band_5g {
+                out.push(format!("{at} 至少要在一个频段上广播"));
+            }
+            if service.security.needs_psk() && !(8..=63).contains(&service.psk.len()) {
+                out.push(format!("{at} 的密钥需要 8 到 63 个字符"));
+            }
+            if service.security.needs_radius() && service.radius.address.is_empty() {
+                out.push(format!("{at} 选择了企业级认证，但没有认证服务器地址"));
+            }
+            if let Some(vlan) = service.vlan {
+                if vlan == 0 || vlan > 4094 {
+                    out.push(format!("{at} 的 VLAN 需要 1 到 4094"));
+                }
+            }
+            if ids.contains(&service.id) {
+                out.push(format!("{at} 的服务 id {} 重复", service.id));
+            }
+            ids.push(service.id);
+        }
+        for radio in &self.radios {
+            if radio.enabled && radio.channel == 0 {
+                out.push(format!("{} 频段没有选择信道", radio.band));
+            }
+            if !valid_channel(&radio.band, radio.channel) {
+                out.push(format!("{} 上的信道 {} 不在可用范围内", radio.band, radio.channel));
+            }
+            if !(1..=30).contains(&radio.tx_power_dbm) {
+                out.push(format!("{} 的发射功率需要在 1 到 30 dBm 之间", radio.band));
+            }
+        }
+        for row in &self.free_auth {
+            if row.name.trim().is_empty() {
+                out.push("免认证策略需要名称".to_string());
+            }
+        }
+        out
+    }
+
+    pub fn service(&self, id: u32) -> Option<&Service> {
+        self.services.iter().find(|service| service.id == id)
+    }
+
+    /// The next free service id, which is the smallest unused one so a deleted
+    /// service's slot is reused instead of the numbering drifting.
+    pub fn next_service_id(&self) -> u32 {
+        (1..=16)
+            .find(|id| self.services.iter().all(|service| service.id != *id))
+            .unwrap_or(16)
+    }
+}
+
+pub fn valid_channel(band: &str, channel: u16) -> bool {
+    if band == "5g" {
+        matches!(channel, 36 | 40 | 44 | 48 | 52 | 56 | 60 | 64 | 100 | 104 | 108 | 112
+            | 116 | 120 | 124 | 128 | 132 | 136 | 140 | 144 | 149 | 153 | 157 | 161 | 165)
+    } else {
+        (1..=13).contains(&channel)
+    }
+}
+
+/// `24:5a:5f:46:d4:df` as six bytes; accepts dashes and upper case too.
+pub fn parse_mac(text: &str) -> Result<[u8; 6], String> {
+    let parts: Vec<&str> = text
+        .split(|c| c == ':' || c == '-')
+        .filter(|part| !part.is_empty())
+        .collect();
+    if parts.len() != 6 {
+        return Err(format!("{text} 不是合法的 MAC 地址"));
+    }
+    let mut out = [0u8; 6];
+    for (index, part) in parts.iter().enumerate() {
+        out[index] = u8::from_str_radix(part, 16)
+            .map_err(|_| format!("{text} 不是合法的 MAC 地址"))?;
+    }
+    Ok(out)
+}
+
+pub fn format_mac(raw: &[u8; 6]) -> String {
+    raw.iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+pub struct ConfigError(pub String);
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl fmt::Debug for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+/// The configuration on disk, replaced atomically so a crash mid-write leaves
+/// the previous file intact.
+pub struct Store {
+    path: PathBuf,
+    config: Config,
+}
+
+impl Store {
+    /// Load the file, or write the defaults there if it does not exist yet.
+    pub fn open(path: PathBuf) -> Result<Store, ConfigError> {
+        if !path.exists() {
+            let store = Store { path, config: Config::default() };
+            store.write(&store.config)?;
+            return Ok(store);
+        }
+        let text = std::fs::read_to_string(&path)
+            .map_err(|error| ConfigError(format!("读取 {} 失败: {error}", path.display())))?;
+        let config: Config = serde_json::from_str(&text)
+            .map_err(|error| ConfigError(format!("解析 {} 失败: {error}", path.display())))?;
+        Ok(Store { path, config })
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn path(&self) -> &PathBuf {
+        &self.path
+    }
+
+    /// Replace the configuration, after validating it, and persist it.
+    pub fn replace(&mut self, mut incoming: Config) -> Result<Config, ConfigError> {
+        let problems = incoming.problems();
+        if !problems.is_empty() {
+            return Err(ConfigError(problems.join("；")));
+        }
+        incoming.version = self.config.version + 1;
+        self.write(&incoming)?;
+        self.config = incoming.clone();
+        Ok(incoming)
+    }
+
+    fn write(&self, config: &Config) -> Result<(), ConfigError> {
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| {
+                ConfigError(format!("创建 {} 失败: {error}", parent.display()))
+            })?;
+        }
+        let text = serde_json::to_string_pretty(config).expect("config serialises");
+        let temporary = self.path.with_extension("json.new");
+        {
+            use std::io::Write;
+            let mut file = std::fs::File::create(&temporary).map_err(|error| {
+                ConfigError(format!("写入 {} 失败: {error}", temporary.display()))
+            })?;
+            file.write_all(text.as_bytes())
+                .and_then(|_| file.write_all(b"\n"))
+                .and_then(|_| file.sync_all())
+                .map_err(|error| ConfigError(format!("写入配置失败: {error}")))?;
+        }
+        std::fs::rename(&temporary, &self.path)
+            .map_err(|error| ConfigError(format!("替换配置失败: {error}")))?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid() {
+        assert_eq!(Config::default().problems(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_short_key_is_refused() {
+        let mut config = Config::default();
+        config.services[0].psk = "short".to_string();
+        assert!(config.problems().iter().any(|problem| problem.contains("密钥")));
+    }
+
+    #[test]
+    fn the_channel_must_belong_to_the_band() {
+        let mut config = Config::default();
+        config.radios[0].channel = 36;
+        assert!(!config.problems().is_empty());
+        config.radios[0].channel = 6;
+        assert!(config.problems().is_empty());
+    }
+
+    #[test]
+    fn mac_addresses_round_trip() {
+        let raw = parse_mac("24:5A:5F:46:D4:DF").expect("a MAC");
+        assert_eq!(format_mac(&raw), DEFAULT_AC_MAC);
+        assert!(parse_mac("24:5a:5f:46:d4").is_err());
+    }
+}

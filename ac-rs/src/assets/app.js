@@ -1,0 +1,808 @@
+/* OpenAC console: no framework, no build step. Everything the page shows comes
+   from two places - the stored configuration (GET /api/config) and a
+   server-sent stream of what the controller sees (/api/events). */
+
+const state = {
+  config: null,
+  saved: null,
+  live: null,
+  view: "overview",
+  history: [],
+  dirty: false,
+};
+
+const titles = {
+  overview: ["概览", "实时状态每 0.7 秒刷新一次"],
+  services: ["无线服务", "一个 SSID 就是一条服务，可分别选择频段"],
+  radios: ["射频", "信道、带宽、功率对所有 AP 统一生效"],
+  aps: ["接入点", "只有加入并完成配置的 AP 才会显示为在线"],
+  clients: ["客户端", "来自 AP 的关联与客户端表上报"],
+  freeauth: ["免认证策略", "命中这些五元组或 MAC 的流量不经过认证"],
+  defences: ["安全防护", "DHCP 与 ARP/ND 防护按 AP 下发"],
+  system: ["系统", "设备身份、接入控制与协议引擎"],
+};
+
+/* ---------- tiny DOM helpers ---------- */
+
+function el(tag, props = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (value !== undefined && value !== null) node.setAttribute(key, value);
+  }
+  for (const child of [].concat(children)) {
+    if (child === null || child === undefined) continue;
+    node.append(child.nodeType ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+
+/* ---------- api ---------- */
+
+function credentials() {
+  return sessionStorage.getItem("openac_auth") || "";
+}
+
+function setCredentials(value) { sessionStorage.setItem("openac_auth", value); }
+
+async function request(method, path, body) {
+  const headers = { Authorization: "Basic " + credentials() };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (response.status === 401) {
+    showLogin("登录凭据已失效，请重新登录");
+    throw new Error("需要登录");
+  }
+  const text = await response.text();
+  const payload = text ? JSON.parse(text) : {};
+  if (!response.ok) throw new Error(payload.error || `请求失败 (${response.status})`);
+  return payload;
+}
+
+const api = {
+  status: () => request("GET", "/api/status"),
+  config: () => request("GET", "/api/config"),
+  save: (config) => request("PUT", "/api/config", config),
+  apply: () => request("POST", "/api/apply"),
+  restart: () => request("POST", "/api/engine/restart"),
+};
+
+/* ---------- toasts and login ---------- */
+
+function toast(message, kind = "") {
+  const node = el("div", { class: `toast ${kind}`, text: message });
+  $("#toasts").append(node);
+  setTimeout(() => node.remove(), kind === "error" ? 7000 : 3500);
+}
+
+function showLogin(message = "输入控制器账号") {
+  if ($("#login")) return;
+  const user = el("input", { type: "text", value: "admin", autocomplete: "username" });
+  const pass = el("input", { type: "password", autocomplete: "current-password" });
+  const submit = () => {
+    const token = btoa(`${user.value}:${pass.value}`);
+    setCredentials(token);
+    api.status().then(() => { $("#login").remove(); boot(); })
+      .catch((error) => { $("#login .login-error").textContent = error.message; });
+  };
+  pass.addEventListener("keydown", (event) => { if (event.key === "Enter") submit(); });
+  const box = el("div", { class: "modal-backdrop open", id: "login" }, [
+    el("div", { class: "modal", style: "width:min(380px,100%)" }, [
+      el("div", { class: "panel-head" }, [el("h2", { text: "OpenAC 登录" })]),
+      el("p", { class: "login-error hint", text: message }),
+      el("div", { class: "form-grid" }, [
+        el("label", {}, ["账号", user]),
+        el("label", {}, ["密码", pass]),
+      ]),
+      el("div", { class: "row end" }, [el("button", { class: "btn primary", onclick: submit }, ["登录"])]),
+    ]),
+  ]);
+  document.body.append(box);
+  pass.focus();
+}
+
+/* ---------- boot ---------- */
+
+async function boot() {
+  try {
+    state.config = await api.config();
+    state.saved = JSON.parse(JSON.stringify(state.config));
+    state.dirty = false;
+    renderAll();
+    subscribe();
+    refresh();
+  } catch (error) {
+    if (error.message !== "需要登录") toast(error.message, "error");
+  }
+}
+
+function subscribe() {
+  if (window.__events) window.__events.close();
+  // EventSource cannot send an Authorization header, so the credentials ride in
+  // the URL; the server accepts either there or in the header.
+  const source = new EventSource("/api/events?auth=" + encodeURIComponent(credentials()));
+  window.__events = source;
+  source.onopen = () => {
+    $("#engine-pill").className = "engine-pill";
+  };
+  source.onmessage = (event) => {
+    const payload = JSON.parse(event.data);
+    state.live = payload;
+    state.history.push(payload.clients.length);
+    if (state.history.length > 120) state.history.shift();
+    renderLive();
+  };
+  source.onerror = () => {
+    source.close();
+    const pill = $("#engine-pill");
+    pill.className = "engine-pill warn";
+    $("#engine-text").textContent = "控制台连接中断，正在重连";
+    setTimeout(() => {
+      if (credentials()) subscribe();
+    }, 2000);
+  };
+}
+
+async function refresh() {
+  try {
+    const status = await api.status();
+    state.live = status;
+    $("#version-chip").textContent = `配置 v${status.config.version}`;
+    renderLive();
+  } catch (error) {
+    if (error.message !== "需要登录") toast(error.message, "error");
+  }
+}
+
+/* ---------- navigation ---------- */
+
+$$(".nav-item").forEach((button) => {
+  button.addEventListener("click", () => {
+    state.view = button.dataset.view;
+    $$(".nav-item").forEach((other) => other.classList.toggle("active", other === button));
+    $$(".view").forEach((view) => view.classList.toggle("active", view.dataset.view === state.view));
+    const [title, sub] = titles[state.view];
+    $("#page-title").textContent = title;
+    $("#page-sub").textContent = sub;
+    renderAll();
+  });
+});
+
+/* ---------- config edits ---------- */
+
+function mutate(fn) {
+  fn(state.config);
+  state.dirty = JSON.stringify(state.config) !== JSON.stringify(state.saved);
+  $("#version-chip").textContent = state.dirty
+    ? "有未保存的修改"
+    : `配置 v${state.config.version}`;
+  renderAll();
+}
+
+function field(label, input, wide = false) {
+  return el("label", { class: wide ? "wide" : "" }, [label, input]);
+}
+
+function textInput(value, onChange, options = {}) {
+  const input = el("input", { type: "text", value: value ?? "" });
+  if (options.placeholder) input.placeholder = options.placeholder;
+  input.addEventListener("change", () => onChange(input.value));
+  return input;
+}
+
+function numberInput(value, onChange, options = {}) {
+  const input = el("input", {
+    type: "number",
+    value: value ?? 0,
+    min: options.min ?? undefined,
+    max: options.max ?? undefined,
+    step: options.step ?? 1,
+  });
+  input.addEventListener("change", () => onChange(Number(input.value)));
+  return input;
+}
+
+function selectInput(value, options, onChange) {
+  const select = el("select", {});
+  for (const [key, label] of options) {
+    const option = el("option", { value: key }, [label]);
+    if (String(key) === String(value)) option.selected = true;
+    select.append(option);
+  }
+  select.addEventListener("change", () => onChange(select.value));
+  return select;
+}
+
+function toggle(checked, onChange) {
+  const input = el("input", { type: "checkbox" });
+  input.checked = !!checked;
+  input.addEventListener("change", () => onChange(input.checked));
+  return el("label", { class: "switch" }, [input, el("span", {})]);
+}
+
+/* ---------- live rendering ---------- */
+
+function renderLive() {
+  const live = state.live;
+  if (!live) return;
+  const engine = live.engine || { phase: "stopped", running: false };
+  const pill = $("#engine-pill");
+  pill.className = "engine-pill " + (engine.running ? "ok" : engine.phase === "error" ? "warn" : "");
+  $("#engine-text").textContent = engine.running
+    ? `引擎 ${engine.phase} · ${(live.aps || []).length} AP`
+    : `引擎 ${engine.phase}`;
+  if (live.config) $("#ac-chip").textContent = `${live.config.ac.name} · ${live.config.ac.ipv4}`;
+  const cards = $("#stat-cards");
+  if (cards) {
+    const clients = (live.clients || []).length;
+    const aps = live.aps || [];
+    const running = aps.filter((ap) => ap.state === "running" || ap.state === "run").length;
+    const counters = live.counters || {};
+    clear(cards);
+    cards.append(
+      card("在线接入点", `${running}`, `共 ${aps.length}`),
+      card("在线客户端", `${clients}`, clients ? "来自 AP 上报" : "暂无"),
+      card("引擎", engine.running ? "运行中" : "停止", engine.bind || "—"),
+      card("运行时间", duration(live.uptime || 0), `发现 ${counters.discovery_requests || 0} 次`),
+    );
+  }
+  renderAps();
+  renderClients();
+  renderLog();
+  drawChart();
+  renderEnginePanel();
+}
+
+function card(label, value, hint) {
+  return el("div", { class: "card" }, [
+    el("div", { class: "label", text: label }),
+    el("div", { class: "value" }, [value, hint ? el("small", { text: hint }) : null]),
+  ]);
+}
+
+function duration(seconds) {
+  if (seconds < 60) return `${seconds} 秒`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分钟`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} 小时`;
+  return `${Math.floor(seconds / 86400)} 天`;
+}
+
+function renderAps() {
+  const live = state.live || {};
+  const aps = live.aps || [];
+  const grid = $("#ap-list");
+  if (grid) {
+    clear(grid);
+    if (!aps.length) {
+      grid.append(el("div", { class: "empty", text: "还没有 AP 加入。AP 与控制器同网段时会自动发现。" }));
+    }
+    for (const ap of aps) {
+      const radios = (ap.radios || []).map((radio) =>
+        el("div", { class: "band-row" }, [
+          el("span", { class: "muted", text: `${radio.band} ch${radio.channel}` }),
+          el("span", { class: "bar" }, [el("span", { style: `width:${Math.min(radio.channel_load ?? radio.clients * 8, 100)}%` })]),
+          el("span", { text: `${radio.clients} 客户端` }),
+        ]),
+      );
+      grid.append(el("div", { class: "ap-card" }, [
+        el("header", {}, [
+          el("div", {}, [
+            el("div", { text: ap.name || ap.model || "接入点" }),
+            el("div", { class: "mac", text: ap.mac }),
+          ]),
+          el("span", { class: `state ${ap.state}`, text: stateName(ap.state) }),
+        ]),
+        ...(radios.length ? radios : [el("div", { class: "muted", text: "等待射频上报" })]),
+        el("div", { class: "band-row" }, [
+          el("span", { class: "muted", text: ap.ip || "未分配地址" }),
+          el("span", { class: "muted", text: pushName(ap.push_state) }),
+        ]),
+      ]));
+    }
+  }
+  const table = $("#aps-table")?.querySelector("tbody");
+  if (table) {
+    clear(table);
+    if (!aps.length) table.append(el("tr", {}, [el("td", { colspan: 8 }, [el("div", { class: "empty", text: "暂无接入点" })])]));
+    for (const ap of aps) {
+      table.append(el("tr", {}, [
+        el("td", { class: "mono", text: ap.mac }),
+        el("td", { text: ap.ip || "—" }),
+        el("td", { text: ap.model || "—" }),
+        el("td", {}, [el("span", { class: `state ${ap.state}`, text: stateName(ap.state) })]),
+        el("td", { class: "muted", text: (ap.radios || []).map((r) => `${r.band} ch${r.channel}`).join("，") || "—" }),
+        el("td", { text: ap.clients ?? 0 }),
+        el("td", { class: "muted", text: pushName(ap.push_state) }),
+        el("td", {}, [el("button", { class: "btn small ghost", onclick: () => api.apply().then(() => toast("已下发", "ok")).catch((e) => toast(e.message, "error")) }, ["重新下发"])]),
+      ]));
+    }
+    $("#aps-hint").textContent = `${aps.length} 台`;
+  }
+}
+
+function stateName(state) {
+  return ({ discovering: "发现中", joined: "已加入", configuring: "配置中", configured: "已配置", running: "运行中", run: "运行中", offline: "离线" })[state] || state;
+}
+
+function pushName(state) {
+  return ({ pushing: "下发中", pushed: "已下发" })[state] || state || "—";
+}
+
+function renderClients() {
+  const table = $("#clients-table")?.querySelector("tbody");
+  if (!table) return;
+  const clients = (state.live && state.live.clients) || [];
+  clear(table);
+  if (!clients.length) {
+    table.append(el("tr", {}, [el("td", { colspan: 7 }, [el("div", { class: "empty", text: "暂无在线客户端" })])]));
+  }
+  for (const client of clients) {
+    const strength = Math.max(0, Math.min(100, (client.rssi + 95) * 2));
+    table.append(el("tr", {}, [
+      el("td", { class: "mono", text: client.mac }),
+      el("td", { text: client.ip || "—" }),
+      el("td", { text: client.ssid || "—" }),
+      el("td", { class: "mono muted", text: client.ap_mac || "—" }),
+      el("td", { text: client.band || "—" }),
+      el("td", {}, [el("span", { class: "signal" }, [
+        el("span", { class: "bar" }, [el("span", { style: `width:${strength}%` })]),
+        el("span", { text: `${client.rssi} dBm` }),
+      ])]),
+      el("td", { class: "muted", text: duration(client.online_s || 0) }),
+    ]));
+  }
+  const hint = $("#clients-hint");
+  if (hint) hint.textContent = `${clients.length} 台`;
+}
+
+function renderLog() {
+  const box = $("#log-box");
+  if (!box) return;
+  const lines = (state.live && state.live.log) || [];
+  clear(box);
+  for (const line of lines) {
+    box.append(el("div", { class: line.level, text: `${clock(line.at)}  ${line.text}` }));
+  }
+}
+
+function clock(seconds) {
+  const date = new Date(seconds * 1000);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`;
+}
+
+function drawChart() {
+  const canvas = $("#client-chart");
+  if (!canvas) return;
+  const ratio = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth || 400;
+  const height = 120;
+  if (canvas.width !== width * ratio) { canvas.width = width * ratio; canvas.height = height * ratio; }
+  const context = canvas.getContext("2d");
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, width, height);
+  const values = state.history.length ? state.history : [0];
+  const max = Math.max(4, ...values);
+  context.beginPath();
+  values.forEach((value, index) => {
+    const x = (index / Math.max(values.length - 1, 1)) * (width - 4) + 2;
+    const y = height - 8 - (value / max) * (height - 24);
+    if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
+  });
+  context.strokeStyle = "#38bdf8";
+  context.lineWidth = 2;
+  context.stroke();
+  context.lineTo(width - 2, height);
+  context.lineTo(2, height);
+  context.closePath();
+  const gradient = context.createLinearGradient(0, 0, 0, height);
+  gradient.addColorStop(0, "rgba(56,189,248,.35)");
+  gradient.addColorStop(1, "rgba(56,189,248,0)");
+  context.fillStyle = gradient;
+  context.fill();
+  context.fillStyle = "#93a4b8";
+  context.font = "11px ui-monospace, monospace";
+  context.fillText(`峰值 ${max}`, 8, 14);
+}
+
+function renderEnginePanel() {
+  const box = $("#engine-kv");
+  if (!box) return;
+  const live = state.live || {};
+  const engine = live.engine || {};
+  const counters = live.counters || {};
+  clear(box);
+  const rows = [
+    ["状态", engine.running ? `${engine.phase} (${engine.bind})` : engine.phase],
+    ["提示", engine.message || "—"],
+    ["发现请求", counters.discovery_requests ?? 0],
+    ["加入请求", counters.join_requests ?? 0],
+    ["配置下发", counters.configuration_updates ?? 0],
+    ["事件", counters.events ?? 0],
+    ["错误", counters.errors ?? 0],
+  ];
+  for (const [key, value] of rows) box.append(el("dt", { text: key }), el("dd", { text: String(value) }));
+}
+
+/* ---------- static forms ---------- */
+
+function renderAll() {
+  if (!state.config) return;
+  renderServices();
+  renderRadios();
+  renderFreeAuth();
+  renderDefences();
+  renderSystem();
+}
+
+function renderServices() {
+  const body = $("#service-table")?.querySelector("tbody");
+  if (!body) return;
+  clear(body);
+  const services = state.config.services || [];
+  if (!services.length) {
+    body.append(el("tr", {}, [el("td", { colspan: 7 }, [el("div", { class: "empty", text: "还没有无线服务" })])]));
+  }
+  for (const service of services) {
+    const bands = [service.band_2g ? "2.4G" : null, service.band_5g ? "5G" : null].filter(Boolean).join(" / ");
+    body.append(el("tr", {}, [
+      el("td", {}, [
+        el("div", { text: service.ssid || "(空)" }),
+        service.hidden ? el("span", { class: "badge", text: "隐藏" }) : null,
+      ]),
+      el("td", { class: "muted", text: securityName(service.security) }),
+      el("td", { text: bands }),
+      el("td", { class: "muted", text: service.vlan ?? "—" }),
+      el("td", { class: "muted", text: limitText(service) }),
+      el("td", {}, [toggle(service.enabled, (value) => mutate(() => { service.enabled = value; }))]),
+      el("td", {}, [
+        el("button", { class: "btn small ghost", onclick: () => editService(service) }, ["编辑"]),
+        " ",
+        el("button", { class: "btn small danger", onclick: () => removeService(service) }, ["删除"]),
+      ]),
+    ]));
+  }
+  $("#service-hint").textContent = `${services.length} / 16`;
+}
+
+function securityName(mode) {
+  return ({
+    open: "开放", wpa: "WPA/WPA2-PSK", wpa2: "WPA2-PSK",
+    wpa3: "WPA2/WPA3-SAE", enterprise: "WPA/WPA2-企业",
+  })[mode] || mode;
+}
+
+function limitText(service) {
+  const parts = [];
+  if (service.vlan) parts.push(`VLAN ${service.vlan}`);
+  if (service.client_limit) parts.push(`${service.client_limit} 客户端`);
+  if (service.limit_up_kbps || service.limit_down_kbps) parts.push("限速");
+  return parts.join("，") || "—";
+}
+
+function renderRadios() {
+  const box = $("#radio-cards");
+  if (!box) return;
+  clear(box);
+  for (const radio of state.config.radios) {
+    const channels = radio.band === "5g"
+      ? [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165]
+      : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+    box.append(el("div", { class: "card" }, [
+      el("div", { class: "label", text: radio.band === "5g" ? "5 GHz" : "2.4 GHz" }),
+      el("div", { class: "value" }, [`${radio.channel}`, el("small", { text: `信道 · ${radio.width_mhz} MHz` })]),
+      el("div", { class: "form-grid", style: "margin-top:12px" }, [
+        field("信道", selectInput(radio.channel, channels.map((c) => [c, String(c)]), (value) => mutate(() => { radio.channel = Number(value); }))),
+        field("带宽", selectInput(radio.width_mhz, [[20, "20 MHz"], [40, "40 MHz"], [80, "80 MHz"], [160, "160 MHz"]], (value) => mutate(() => { radio.width_mhz = Number(value); }))),
+        field("发射功率 (dBm)", numberInput(radio.tx_power_dbm, (value) => mutate(() => { radio.tx_power_dbm = value; }), { min: 1, max: 30 })),
+        field("启用", toggle(radio.enabled, (value) => mutate(() => { radio.enabled = value; }))),
+      ]),
+    ]));
+  }
+  const grid = $("#rate-grid");
+  if (!grid) return;
+  clear(grid);
+  const rates = state.config.rates;
+  for (const [key, label] of [
+    ["rate_11a_base", "11a 基本速率"], ["rate_11a_supp", "11a 支持速率"],
+    ["rate_11b_base", "11b 基本速率"], ["rate_11b_supp", "11b 支持速率"],
+    ["rate_11g_base", "11g 基本速率"], ["rate_11g_supp", "11g 支持速率"],
+  ]) {
+    grid.append(field(label, textInput((rates[key] || []).join(" "), (value) => mutate(() => {
+      rates[key] = value.split(/\s+/).filter(Boolean);
+    }), { placeholder: "用空格分隔，例如 12 24 48" })));
+  }
+  grid.append(field("11a 组播速率", textInput(rates.rate_11a_mult, (value) => mutate(() => { rates.rate_11a_mult = value; }))));
+  grid.append(field("11b 组播速率", textInput(rates.rate_11b_mult, (value) => mutate(() => { rates.rate_11b_mult = value; }))));
+  grid.append(field("11g 组播速率", textInput(rates.rate_11g_mult, (value) => mutate(() => { rates.rate_11g_mult = value; }))));
+  grid.append(field("关闭 11n", toggle(rates.disable_11n, (value) => mutate(() => { rates.disable_11n = value; }))));
+  grid.append(field("关闭 11ac", toggle(rates.disable_11ac, (value) => mutate(() => { rates.disable_11ac = value; }))));
+  grid.append(field("关闭 11ax", toggle(rates.disable_11ax, (value) => mutate(() => { rates.disable_11ax = value; }))));
+}
+
+function renderFreeAuth() {
+  const body = $("#freeauth-table")?.querySelector("tbody");
+  if (!body) return;
+  clear(body);
+  const rows = state.config.free_auth || [];
+  for (const [index, row] of rows.entries()) {
+    body.append(el("tr", {}, [
+      el("td", { text: row.name }),
+      el("td", { class: "muted", text: row.match_type === "mac" ? "MAC" : "五元组" }),
+      el("td", { class: "mono muted", text: row.src_ip_set || row.src_mac || "任意" }),
+      el("td", { class: "mono muted", text: row.dst_ip_set || "任意" }),
+      el("td", { class: "mono muted", text: `${row.src_port || "任意"} → ${row.dst_port || "任意"}` }),
+      el("td", { class: "muted", text: row.protocol.toUpperCase() }),
+      el("td", {}, [toggle(row.enable, (value) => mutate(() => { row.enable = value; }))]),
+      el("td", {}, [
+        el("button", { class: "btn small ghost", onclick: () => editFreeAuth(row) }, ["编辑"]),
+        " ",
+        el("button", { class: "btn small danger", onclick: () => mutate(() => { state.config.free_auth.splice(index, 1); }) }, ["删除"]),
+      ]),
+    ]));
+  }
+  if (!rows.length) body.append(el("tr", {}, [el("td", { colspan: 8 }, [el("div", { class: "empty", text: "没有策略" })])]));
+}
+
+function renderDefences() {
+  const config = state.config;
+  if (!config) return;
+  const dhcp = $("#dhcp-table").querySelector("tbody");
+  clear(dhcp);
+  for (const [index, server] of config.defences.dhcp_servers.entries()) {
+    dhcp.append(el("tr", {}, [
+      el("td", { text: server.name }),
+      el("td", { class: "muted", text: server.kind }),
+      el("td", { class: "mono", text: server.address }),
+      el("td", {}, [el("button", { class: "btn small danger", onclick: () => mutate(() => { config.defences.dhcp_servers.splice(index, 1); }) }, ["删除"])]),
+    ]));
+  }
+  if (!config.defences.dhcp_servers.length) dhcp.append(el("tr", {}, [el("td", { colspan: 4 }, [el("div", { class: "empty", text: "未配置" })])]));
+  const arp = $("#arp-table").querySelector("tbody");
+  clear(arp);
+  for (const [index, entry] of config.defences.arp_entries.entries()) {
+    arp.append(el("tr", {}, [
+      el("td", { text: entry.name }),
+      el("td", { class: "mono", text: entry.ip }),
+      el("td", { class: "mono muted", text: entry.mac }),
+      el("td", {}, [el("button", { class: "btn small danger", onclick: () => mutate(() => { config.defences.arp_entries.splice(index, 1); }) }, ["删除"])]),
+    ]));
+  }
+  if (!config.defences.arp_entries.length) arp.append(el("tr", {}, [el("td", { colspan: 4 }, [el("div", { class: "empty", text: "未配置" })])]));
+  const dhcpToggle = $("#dhcp-enabled");
+  dhcpToggle.onchange = () => mutate(() => { config.defences.dhcp_enabled = dhcpToggle.checked; });
+  dhcpToggle.checked = config.defences.dhcp_enabled;
+  const arpToggle = $("#arp-enabled");
+  arpToggle.onchange = () => mutate(() => { config.defences.arp_enabled = arpToggle.checked; });
+  arpToggle.checked = config.defences.arp_enabled;
+  const radio = config.radios[0] || {};
+  const kick = $("#rssi-kick");
+  if (kick) {
+    kick.value = radio.rssi_kick_dbm ?? 0;
+    kick.onchange = () => mutate(() => { config.radios.forEach((item) => { item.rssi_kick_dbm = Number(kick.value); }); });
+  }
+  const storm = $("#storm-rate");
+  if (storm) {
+    storm.value = config.defences.storm_rate_pps ?? 0;
+    storm.onchange = () => mutate(() => { config.defences.storm_rate_pps = Number(storm.value); });
+  }
+  const keepalive = $("#keepalive");
+  if (keepalive) {
+    keepalive.value = config.defences.keepalive_seconds ?? 300;
+    keepalive.onchange = () => mutate(() => { config.defences.keepalive_seconds = Number(keepalive.value); });
+  }
+}
+
+function renderSystem() {
+  const config = state.config;
+  if (!config) return;
+  const ac = $("#ac-form");
+  clear(ac);
+  ac.append(
+    field("控制器名称", textInput(config.ac.name, (value) => mutate(() => { config.ac.name = value; }))),
+    field("AC MAC", textInput(config.ac.mac, (value) => mutate(() => { config.ac.mac = value; }))),
+    field("AC 地址", textInput(config.ac.ipv4, (value) => mutate(() => { config.ac.ipv4 = value; }))),
+    field("CAPWAP 端口", numberInput(config.ac.port, (value) => mutate(() => { config.ac.port = value; }), { min: 1024, max: 65535 })),
+    field("管理页面端口", numberInput(config.ac.http_port, (value) => mutate(() => { config.ac.http_port = value; }), { min: 1, max: 65535 })),
+    field("绑定网卡", textInput(config.ac.bind_device || "", (value) => mutate(() => { config.ac.bind_device = value || null; }), { placeholder: "例如 brac0，留空表示不绑定" })),
+  );
+  const auth = $("#auth-form");
+  clear(auth);
+  auth.append(
+    field("管理员账号", textInput(config.ac.admin_user, (value) => mutate(() => { config.ac.admin_user = value; }))),
+    field("管理员密码", textInput(config.ac.admin_password, (value) => mutate(() => { config.ac.admin_password = value; }))),
+    field("AP 配置校验和", textInput(config.push.checksum, (value) => mutate(() => { config.push.checksum = value; }), { placeholder: "32 个十六进制字符" }), true),
+  );
+  const roam = $("#roam-form");
+  clear(roam);
+  roam.append(
+    field("智能漫游", toggle(config.roam.enabled, (value) => mutate(() => { config.roam.enabled = value; }))),
+    field("频段引导", toggle(config.roam.band_navigation, (value) => mutate(() => { config.roam.band_navigation = value; }))),
+    field("2.4G 触发 (dBm)", numberInput(config.roam.band2_trigger_dbm, (value) => mutate(() => { config.roam.band2_trigger_dbm = value; }), { min: -95, max: 0 })),
+    field("5G 触发 (dBm)", numberInput(config.roam.band5_trigger_dbm, (value) => mutate(() => { config.roam.band5_trigger_dbm = value; }), { min: -95, max: 0 })),
+    field("802.11k", toggle(config.roam.feature_11k, (value) => mutate(() => { config.roam.feature_11k = value; }))),
+    field("802.11v", toggle(config.roam.feature_11v, (value) => mutate(() => { config.roam.feature_11v = value; }))),
+    field("802.11r", toggle(config.roam.feature_11r, (value) => mutate(() => { config.roam.feature_11r = value; }))),
+    field("负载均衡", toggle(config.balance.enabled, (value) => mutate(() => { config.balance.enabled = value; }))),
+    field("客户端门限", numberInput(config.balance.user_threshold, (value) => mutate(() => { config.balance.user_threshold = value; }), { min: 1, max: 200 })),
+  );
+}
+
+/* ---------- modals ---------- */
+
+function openModal(title, builder, onOk) {
+  $("#modal-title").textContent = title;
+  const body = $("#modal-body");
+  clear(body);
+  builder(body);
+  $("#modal-backdrop").classList.add("open");
+  const close = () => $("#modal-backdrop").classList.remove("open");
+  $("#modal-close").onclick = close;
+  $("#modal-cancel").onclick = close;
+  $("#modal-ok").onclick = () => { if (onOk() !== false) close(); };
+}
+
+function editService(service) {
+  const draft = JSON.parse(JSON.stringify(service));
+  openModal(service.ssid ? `编辑 ${service.ssid}` : "新增无线服务", (body) => {
+    body.append(
+      field("SSID", textInput(draft.ssid, (value) => { draft.ssid = value; }, { placeholder: "1-32 个字符" })),
+      field("加密方式", selectInput(draft.security, [
+        ["open", "开放"], ["wpa", "WPA/WPA2-PSK"], ["wpa2", "WPA2-PSK"],
+        ["wpa3", "WPA2/WPA3-SAE"], ["enterprise", "WPA/WPA2-企业"],
+      ], (value) => { draft.security = value; })),
+      field("密钥", textInput(draft.psk, (value) => { draft.psk = value; }, { placeholder: "8-63 个字符，开放网络留空" })),
+      field("VLAN", numberInput(draft.vlan ?? 0, (value) => { draft.vlan = value ? value : null; }, { min: 0, max: 4094 })),
+      field("2.4 GHz", toggle(draft.band_2g, (value) => { draft.band_2g = value; })),
+      field("5 GHz", toggle(draft.band_5g, (value) => { draft.band_5g = value; })),
+      field("隐藏 SSID", toggle(draft.hidden, (value) => { draft.hidden = value; })),
+      field("客户端上限", numberInput(draft.client_limit, (value) => { draft.client_limit = value; }, { min: 0, max: 500 })),
+      field("上行限速 (kbps)", numberInput(draft.limit_up_kbps, (value) => { draft.limit_up_kbps = value; }, { min: 0, max: 10000000, step: 100 })),
+      field("下行限速 (kbps)", numberInput(draft.limit_down_kbps, (value) => { draft.limit_down_kbps = value; }, { min: 0, max: 10000000, step: 100 })),
+      field("认证服务器地址", textInput(draft.radius.address, (value) => { draft.radius.address = value; }, { placeholder: "企业级认证时填写" })),
+      field("共享密钥", textInput(draft.radius.secret, (value) => { draft.radius.secret = value; })),
+    );
+  }, () => {
+    mutate(() => {
+      const index = state.config.services.findIndex((item) => item.id === draft.id);
+      if (index >= 0) state.config.services[index] = draft;
+      else state.config.services.push(draft);
+    });
+  });
+}
+
+function removeService(service) {
+  if (!confirm(`删除无线服务 ${service.ssid}？`)) return;
+  mutate(() => {
+    state.config.services = state.config.services.filter((item) => item.id !== service.id);
+  });
+}
+
+function editFreeAuth(row) {
+  const draft = JSON.parse(JSON.stringify(row));
+  openModal(row.name ? `编辑 ${row.name}` : "新增免认证策略", (body) => {
+    body.append(
+      field("名称", textInput(draft.name, (value) => { draft.name = value; })),
+      field("匹配方式", selectInput(draft.match_type, [["quintuple", "五元组"], ["mac", "MAC"]], (value) => { draft.match_type = value; })),
+      field("源地址/掩码", textInput(draft.src_ip_set, (value) => { draft.src_ip_set = value; }, { placeholder: "10.0.0.0/8，留空为任意" })),
+      field("目的地址/掩码", textInput(draft.dst_ip_set, (value) => { draft.dst_ip_set = value; }, { placeholder: "192.168.1.0/24，留空为任意" })),
+      field("源 MAC", textInput(draft.src_mac, (value) => { draft.src_mac = value; }, { placeholder: "MAC 方式时填写" })),
+      field("源端口", textInput(draft.src_port, (value) => { draft.src_port = value; }, { placeholder: "例如 68-68" })),
+      field("目的端口", textInput(draft.dst_port, (value) => { draft.dst_port = value; }, { placeholder: "例如 53-53" })),
+      field("协议", selectInput(draft.protocol, [["udp", "UDP"], ["tcp", "TCP"]], (value) => { draft.protocol = value; })),
+      field("启用", toggle(draft.enable, (value) => { draft.enable = value; })),
+    );
+  }, () => {
+    if (!draft.name) { toast("策略需要名称", "error"); return false; }
+    mutate(() => {
+      const index = state.config.free_auth.findIndex((item) => item.name === row.name);
+      if (index >= 0) state.config.free_auth[index] = draft;
+      else state.config.free_auth.push(draft);
+    });
+  });
+}
+
+/* ---------- actions ---------- */
+
+$("#save-btn").onclick = async () => {
+  try {
+    const result = await api.save(state.config);
+    state.config.version = result.version;
+    state.saved = JSON.parse(JSON.stringify(state.config));
+    state.dirty = false;
+    $("#version-chip").textContent = `配置 v${result.version}`;
+    toast("配置已保存", "ok");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+};
+
+$("#apply-btn").onclick = async () => {
+  try {
+    await api.apply();
+    toast("已下发，等待 AP 应答", "ok");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+};
+
+$("#reload-btn").onclick = async () => {
+  if (state.dirty && !confirm("丢弃未保存的修改？")) return;
+  await boot();
+  toast("已还原为已保存的配置");
+};
+
+$("#add-service").onclick = () => {
+  const draft = {
+    id: state.config.services.reduce((max, item) => Math.max(max, item.id), 0) + 1,
+    ssid: "", enabled: true, hidden: false, band_2g: true, band_5g: true,
+    security: "wpa2", psk: "", radius: { address: "", port: 1812, accounting_port: 0, secret: "" },
+    vlan: null, client_limit: 0, limit_up_kbps: 0, limit_down_kbps: 0,
+  };
+  editService(draft);
+};
+
+$("#add-freeauth").onclick = () => editFreeAuth({
+  name: "", match_type: "quintuple", src_ip_set: "", dst_ip_set: "", src_mac: "",
+  src_port: "", dst_port: "", protocol: "udp", enable: true,
+});
+
+$("#add-dhcp").onclick = () => {
+  const name = prompt("名称");
+  if (!name) return;
+  const address = prompt("服务器地址（IP 或 MAC）");
+  if (!address) return;
+  mutate(() => {
+    state.config.defences.dhcp_servers.push({
+      name, address, kind: address.includes(":") || address.includes("-") ? "mac" : "ip",
+    });
+  });
+};
+
+$("#add-arp").onclick = () => {
+  const name = prompt("名称");
+  if (!name) return;
+  const ip = prompt("IP 地址");
+  if (!ip) return;
+  const mac = prompt("MAC 地址");
+  if (!mac) return;
+  mutate(() => { state.config.defences.arp_entries.push({ name, ip, mac }); });
+};
+
+$("#restart-engine").onclick = async () => {
+  try {
+    await api.restart();
+    toast("协议引擎正在重启");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+};
+
+$("#download-config").onclick = () => {
+  const blob = new Blob([JSON.stringify(state.config, null, 2)], { type: "application/json" });
+  const link = el("a", { href: URL.createObjectURL(blob), download: "openac-config.json" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+};
+
+$("#log-clear").onclick = () => {
+  state.live = { ...(state.live || {}), log: [] };
+  renderLog();
+};
+
+window.addEventListener("beforeunload", (event) => {
+  if (state.dirty) { event.preventDefault(); event.returnValue = ""; }
+});
+
+if (credentials()) boot(); else showLogin();

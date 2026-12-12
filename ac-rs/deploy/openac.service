@@ -1,0 +1,17 @@
+[Unit]
+Description=OpenAC CAPWAP controller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/openac --config /etc/openac/config.json
+Restart=always
+RestartSec=2
+StartLimitIntervalSec=0
+LimitNOFILE=4096
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

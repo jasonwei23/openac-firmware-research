@@ -27,6 +27,7 @@ page-by-page gap against the AC's own menu is
 
 | Path | What is there |
 | --- | --- |
+| `ac-rs/` | the controller as one Rust binary with its own console: DTLS 1.0 server, CAPWAP state machine, the vendor's push, a JSON API and a browser UI (see `ac-rs/README.md`) |
 | `openac_research/` | the implementation: CAPWAP, DTLS 1.0, the AC state machine, element codecs, client table, radio and roaming blocks, the vendor AC's JSON API |
 | `tools/ac_wlan.py` | the vendor AC's own API from the command line: services, radios, roaming, band steering, load balancing, RADIUS, MAC users, portal parameters, `save_cfg` |
 | `tools/decode_capwap_session.py` | decrypt a captured AC/AP session with the AC firmware key, print it, or write the AC's messages as JSON |
