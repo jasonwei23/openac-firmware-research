@@ -25,6 +25,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html, body {
   margin: 0;
@@ -176,17 +177,36 @@ nav { display: flex; flex-direction: column; gap: 1px; }
 .empty { color: var(--text-faint); font-size: 13px; padding: 16px 0; text-align: center; }
 
 canvas { width: 100%; display: block; }
-#client-chart { height: 132px; }
 
-.log {
-  height: 200px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px; background: var(--panel-soft); border: 1px solid var(--line);
-  border-radius: 6px; padding: 8px 10px;
+.table-scroll { overflow: auto; }
+.head-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.action-bar { display: flex; gap: 8px; align-items: center; }
+.banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0 0 14px; padding: 10px 14px; border-radius: 8px;
+  background: #fff5df; color: #865015; border: 1px solid #f6ddaa;
 }
-.log div { padding: 1px 0; color: var(--text-dim); white-space: pre-wrap; word-break: break-all; }
-.log div.info { color: #46505d; }
-.log div.warn { color: var(--amber); }
-.log div.error { color: var(--red); }
+.banner.warn { background: #fff5df; }
+.chip.ok { color: var(--green); background: var(--green-soft); border-color: transparent; }
+.issues-panel { border-left: 3px solid var(--amber); }
+.issue-list { display: flex; flex-direction: column; gap: 2px; }
+.issue-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+.issue-row:first-child { border-top: 0; }
+.managed-choice { display: flex; flex-direction: column; gap: 4px; min-width: 168px; }
+.managed-choice select { width: auto; }
+.managed-choice .hint { margin: 0; }
+.row.tight { margin-top: 6px; gap: 6px; flex-wrap: wrap; }
+.scope-preview { background: #f4f8fd; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; }
+.panel.flat { box-shadow: none; margin: 0; }
+.page-heading { min-width: 0; }
+@media (max-width: 760px) {
+  .action-bar { width: 100%; }
+  .action-bar .btn { flex: 1; }
+  .banner { flex-direction: column; align-items: flex-start; }
+  .topbar-right { align-items: stretch; }
+  .topbar-right .chip, .topbar-right .btn { flex: 1 1 auto; }
+  .head-tools { width: 100%; }
+}
 
 /* ---------- tables ---------- */
 
@@ -305,8 +325,6 @@ nav { gap:5px; }
 .ap-card { border-radius:9px; padding:14px; }
 .ap-card progress { width:100%; height:7px; accent-color:#168064; }
 .state { padding:3px 9px; border-radius:6px; white-space:nowrap; }
-#client-chart { height:120px; background:repeating-linear-gradient(transparent 0 29px,#e9eff5 29px 30px); }
-.log { height:132px; }
 .table { white-space:nowrap; }
 .form-grid>* { min-width:0; }
 @media(max-width:1020px) {

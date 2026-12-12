@@ -16,41 +16,37 @@
       <small>CAPWAP 控制器</small>
     </div>
   </div>
-  <nav>
-    <button class="nav-item" data-view="overview"><i class="i-grid"></i>系统状态</button>
-    <button class="nav-item" data-view="aps"><i class="i-router"></i>AP 管理</button>
-    <button class="nav-item" data-view="radios"><i class="i-signal"></i>射频管理</button>
-    <button class="nav-item" data-view="services"><i class="i-wifi"></i>无线服务</button>
-    <button class="nav-item" data-view="freeauth"><i class="i-key"></i>认证管理</button>
-    <button class="nav-item" data-view="defences"><i class="i-shield"></i>安全管理</button>
-    <button class="nav-item" data-view="system"><i class="i-cog"></i>系统工具</button>
-</nav>
+  <nav id="nav" aria-label="主导航"></nav>
   <div class="sidebar-foot">
     <div class="engine-pill" id="engine-pill"><span class="dot"></span><span id="engine-text">引擎停止</span></div>
-    <small id="build-info">OpenAC · v0.10</small>
+    <small id="build-info">OpenAC</small>
   </div>
 </aside>
 
 <main class="content">
   <header class="topbar">
-    <div>
-      <h1 id="page-title">概览</h1>
+    <div class="page-heading">
+      <h1 id="page-title">运行状态</h1>
       <p class="sub" id="page-sub">接入点、无线终端与配置进度</p>
     </div>
     <div class="topbar-right">
-      <span class="chip" id="ac-chip" title="接管时使用原 AC 的地址，AP 只认这个地址">—</span>
-      <span class="chip muted" id="version-chip" title="配置是否有未下发的修改">—</span>
-      <button class="btn ghost" id="reload-btn" title="丢弃未保存的修改">还原</button>
-      <button class="btn primary" id="save-btn">保存</button>
-      <button class="btn accent" id="apply-btn" title="把配置下发给所有 AP">下发</button>
+      <button class="chip warn" id="issue-chip" hidden>待处理</button>
+      <span class="chip muted" id="status-chip">正在加载</span>
+      <div class="action-bar" id="action-bar" hidden>
+        <button class="btn ghost" id="cancel-btn">取消修改</button>
+        <button class="btn primary" id="save-btn">保存并应用</button>
+      </div>
+      <button class="btn accent" id="retry-apply-btn" hidden>重试应用</button>
     </div>
   </header>
   <div id="subnav" aria-label="功能选项"></div>
+  <div id="conflict-banner" class="banner" role="alert" hidden></div>
+  <div id="notice" class="banner warn" role="status" hidden></div>
 
   <section class="view active" data-view="overview">
     <div class="cards" id="stat-cards"></div>
-    <div id="notice" role="status" hidden></div>
-    <div class="split">
+    <div class="panel issues-panel" id="overview-issues" hidden></div>
+    <div class="split overview-split">
       <div class="panel map-panel">
         <div class="panel-head"><h2>无线拓扑</h2><select id="band-filter" aria-label="拓扑频段"><option value="">全部频段</option><option>2.4G</option><option>5G</option></select></div>
         <div id="map"></div>
@@ -60,15 +56,246 @@
         <div class="panel-head"><h2>接入点</h2><span class="hint" id="ap-hint"></span></div>
         <div id="ap-list" class="ap-grid"></div>
       </div>
-      <div class="panel"><div class="panel-head"><h2>日志</h2><button class="link" id="log-clear">清屏</button></div>
-        <div class="log" id="log-box"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="clients">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>在线客户端</h2>
+        <div class="head-tools">
+          <select id="client-filter" aria-label="终端筛选"><option value="">全部终端</option><option value="2.4G">2.4 GHz</option><option value="5G">5 GHz</option><option value="weak">弱信号</option><option value="roamed">发生过漫游</option></select>
+          <span class="hint" id="clients-hint"></span>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table class="table" id="clients-table">
+          <thead><tr><th>MAC</th><th>地址</th><th>SSID</th><th>接入点</th><th>频段</th><th>信号</th><th>协商速率</th><th>漫游</th><th>在线</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">协商速率来自 AP 的客户端统计上报，不等于实际吞吐；SSID 仅在近期唯一 SSID 时推断。</p>
+    </div>
+  </section>
+
+  <section class="view" data-view="apstatus">
+    <div class="panel">
+      <div class="panel-head"><h2>AP 状态</h2><span class="hint" id="apstatus-hint"></span></div>
+      <div class="table-scroll">
+        <table class="table" id="apstatus-table">
+          <thead><tr><th>AP / MAC</th><th>地址</th><th>型号</th><th>状态</th><th>分组</th><th>生效射频</th><th>客户端</th><th>配置结果</th><th>加入</th><th>最近通信</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">本页只读。异常项可转到「AP 管理 → AP 列表」处理。</p>
+    </div>
+  </section>
+
+  <section class="view" data-view="aps">
+    <div class="panel">
+      <div class="panel-head"><h2>AP 列表</h2><span class="hint" id="aps-hint"></span></div>
+      <div class="table-scroll">
+        <table class="table" id="aps-table">
+          <thead><tr><th>AP / MAC</th><th>地址</th><th>型号</th><th>状态</th><th>分组</th><th>生效射频</th><th>客户端</th><th>配置结果 / 恢复</th><th>加入</th><th>最近通信</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">点击 AP 名称编辑单台策略。分组策略和全局值分别优先级的下一级；保存并应用后，在线 AP 重新同步，离线 AP 在下次加入时同步。</p>
+    </div>
+  </section>
+
+  <section class="view" data-view="profiles">
+    <div class="panel">
+      <div class="panel-head"><h2>分组策略</h2><button class="btn primary" id="add-group">新建分组</button></div>
+      <div class="hint">单台 AP 优先，其次是分组，未指定的参数沿用全局值。空服务列表表示该范围不发布任何受管 SSID。</div>
+      <div id="groups"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>单台 AP 策略</h2><button class="btn" id="add-device">添加 AP 策略</button></div>
+      <div id="devices"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="batch">
+    <div class="panel">
+      <div class="panel-head"><h2>选择接入点</h2><span class="hint" id="batch-count" role="status"></span></div>
+      <div class="batch-tools">
+        <input type="search" id="batch-search" placeholder="搜索别名、MAC 或 IP" aria-label="搜索 AP">
+        <select id="batch-filter" aria-label="筛选当前分组"></select>
+        <button class="btn ghost" id="batch-clear">清空选择</button>
+      </div>
+      <div class="batch-scroll">
+        <table class="table" id="batch-table">
+          <thead><tr><th><input type="checkbox" aria-label="全选筛选结果" id="batch-all"></th><th>别名 / MAC</th><th>地址</th><th>状态</th><th>当前分组</th><th>单台覆盖项</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>批量设置</h2><span class="hint">每次最多 256 台</span></div>
+      <div class="form-grid">
+        <label>目标分组<select id="batch-group"></select></label>
+        <label>别名前缀<input type="text" id="batch-prefix" placeholder="留空保留原名，填写后从 01 编号"></label>
+        <label>信道和功率<select id="batch-radio"><option value="keep">保留单台设置</option><option value="inherit">清除覆盖，跟随分组或全局</option></select></label>
+        <label>无线服务<select id="batch-services"><option value="keep">保留单台设置</option><option value="inherit">跟随分组或全局</option><option value="set">指定服务</option></select></label>
+      </div>
+      <div class="policy-choices" id="batch-choices" hidden></div>
+      <div class="batch-tools"><span class="hint">预览确认后只写入草稿；保存并应用后才同步到 AP。</span>
+        <button id="batch-preview" class="btn primary" disabled>预览变更</button>
       </div>
     </div>
   </section>
 
-  <section class="view" data-view="history">
+  <section class="view" data-view="roam">
     <div class="panel">
-      <div class="panel-head"><h2>事件记录</h2><span class="hint">保留近 30 天，约 10 万条上限</span></div>
+      <div class="panel-head">
+        <h2>智能漫游</h2>
+        <div class="head-tools" id="roam-managed"></div>
+      </div>
+      <div class="hint block">802.11k/v/r 由 AP 广播。关闭总开关会把三个标志清零；阈值用于 AP 侧的漫游判断。</div>
+      <div class="form-grid" id="roam-form"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>负载均衡</h2><span class="hint">由控制器主动让终端重新关联</span></div>
+      <div class="hint block">达到客户端门限且信号低于下限时，控制器要求最弱终端重新关联。该操作会使终端短暂断线，默认关闭。</div>
+      <div class="form-grid" id="balance-form"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="radios">
+    <div class="hint block">这里设置全局射频。分组和单台 AP 可在「AP 管理 → 分组与策略」覆盖信道和功率；实际生效值见「射频状态」。</div>
+    <div class="cards" id="radio-cards"></div>
+  </section>
+
+  <section class="view" data-view="reports">
+    <div class="panel">
+      <div class="panel-head"><h2>射频状态</h2><select id="report-band" aria-label="筛选射频"><option value="">全部频段</option><option value="1">2.4 GHz</option><option value="2">5 GHz</option></select></div>
+      <div class="table-scroll">
+        <table class="table" id="report-table"><thead><tr><th>AP / 分组</th><th>频段</th><th>目标信道 / 功率</th><th>目标 SSID</th><th>上报信道 / 功率</th><th>上报 SSID</th><th>核对结果</th><th>配置结果</th></tr></thead><tbody></tbody></table>
+      </div>
+      <p class="hint">目标包含未保存的修改。上报数据来自 AP，仅证明 AP 报告的状态，不能证明终端能搜到信号。</p>
+    </div>
+  </section>
+
+  <section class="view" data-view="rates">
+    <div class="panel">
+      <div class="panel-head"><h2>高级速率设置</h2><div class="head-tools" id="rates-managed"></div></div>
+      <div class="hint block"><b>实验功能。</b>速率代码已在模拟回环中校验，但实机应答后终端协商速率未观察到预期变化。自定义参数默认不下发；保持默认模板时不改变空口。</div>
+      <div class="form-grid" id="rate-grid"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="services">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>无线服务</h2>
+        <div class="head-tools"><span class="hint" id="service-hint"></span><button class="btn primary" id="add-service">新增服务</button></div>
+      </div>
+      <div class="table-scroll">
+        <table class="table" id="service-table">
+          <thead><tr><th>SSID</th><th>加密</th><th>频段</th><th>VLAN</th><th>部署范围</th><th>状态</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">服务 ID 由控制器分配，最多 4 条。VLAN 和限速只有在 AP 实际支持并上报后才能确认生效；客户端上限当前固件没有可用的下发字段，不在正常设置中提供。</p>
+    </div>
+  </section>
+
+  <section class="view" data-view="freeauth">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>免认证策略</h2>
+        <div class="head-tools"><div id="freeauth-managed"></div><button class="btn small" id="add-freeauth">新增策略</button></div>
+      </div>
+      <div class="hint block">
+        一条策略回答一个问题：哪一类流量可以不经过认证就被放行。「按五元组」匹配源/目的地址、端口和协议；「按终端 MAC」整台设备直接放行。
+        每个地址族最多下发 7 条规则。自定义下发只替换两张免认证规则表，抓包中的其它逐客户端记录仍保留，因此空表并不等于清除所有豁免。
+        请保留所需的 DHCP 和 DNS 规则，否则终端可能无法获取地址。
+      </div>
+      <div class="table-scroll">
+        <table class="table" id="freeauth-table">
+          <thead><tr><th>名称</th><th>匹配方式</th><th>源</th><th>目的</th><th>端口</th><th>协议</th><th>启用</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" data-view="defences">
+    <div class="panel">
+      <div class="panel-head"><h2>防护参数</h2><div class="head-tools" id="defences-managed"></div></div>
+      <div class="hint block">这些设置作为系统模板的一部分下发给所有 AP。AP 的成功应答只证明收到报文，不证明已经执行；启用前请先核实合法 DHCP 服务器和网关。</div>
+      <div class="split">
+        <div class="panel flat">
+          <div class="panel-head"><h2>DHCP 防护</h2><button class="btn small" id="add-dhcp">新增服务器</button></div>
+          <div class="switch-row"><span class="sw"><input class="sw-input" type="checkbox" id="dhcp-enabled" /><span class="sw-track"></span></span><span>启用 DHCP 服务器白名单</span></div>
+          <div class="table-scroll"><table class="table" id="dhcp-table"><thead><tr><th>名称</th><th>类型</th><th>地址</th><th></th></tr></thead><tbody></tbody></table></div>
+        </div>
+        <div class="panel flat">
+          <div class="panel-head"><h2>IPv4 ARP 防护</h2><button class="btn small" id="add-arp">新增绑定</button></div>
+          <div class="switch-row"><span class="sw"><input class="sw-input" type="checkbox" id="arp-enabled" /><span class="sw-track"></span></span><span>启用网关 MAC 绑定</span></div>
+          <div class="table-scroll"><table class="table" id="arp-table"><thead><tr><th>名称</th><th>IP</th><th>MAC</th><th></th></tr></thead><tbody></tbody></table></div>
+        </div>
+      </div>
+      <div class="form-grid">
+        <label>广播风暴抑制 (KB/s，0 关闭)<input type="number" id="storm-rate" min="0" max="1024" step="1" /></label>
+        <label>客户端保活 (秒，0 使用 300)<input type="number" id="keepalive" min="0" max="3600" step="10" /></label>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" data-view="system">
+    <div class="panel">
+      <div class="panel-head"><h2>系统信息</h2></div>
+      <dl class="kv" id="system-info"></dl>
+    </div>
+    <div class="split">
+      <div class="panel">
+        <div class="panel-head"><h2>管理账号</h2></div>
+        <div class="form-grid" id="auth-form"></div>
+        <p class="hint">密码留空表示不修改。修改后当前浏览器的登录凭据会同步更新。</p>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>统计上报</h2></div>
+        <div class="form-grid" id="stats-form"></div>
+        <p class="hint">AP 按此间隔上报客户端统计表；关闭后客户端页仅保留关联状态和信号强度。</p>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>控制器设置</h2></div>
+      <div class="form-grid" id="ac-form"></div>
+      <details class="advanced">
+        <summary>高级：管理页面端口与绑定网卡</summary>
+        <div class="hint block">修改管理页面端口需要重启整个服务才能生效；绑定网卡会重启协议引擎。请在本地控制台或可回退的环境中操作，避免管理页面失联。</div>
+        <div class="form-grid" id="ac-advanced"></div>
+      </details>
+    </div>
+  </section>
+
+  <section class="view" data-view="backup">
+    <div class="panel">
+      <div class="panel-head"><h2>恢复上次保存前的无线设置</h2><button class="btn" id="load-previous">查看并载入</button></div>
+      <p class="hint">每次保存前自动备份，仅保留最近一次。恢复会保留当前控制器身份、管理员账号、证书和下发策略；无线密钥会随无线设置一起恢复。载入后先核对草稿，再保存并应用。</p>
+      <div id="previous-summary" class="hint"></div>
+    </div>
+    <div class="split">
+      <div class="panel">
+        <div class="panel-head"><h2>导出诊断配置</h2></div>
+        <p class="hint">导出已保存配置的脱敏副本，密钥、密码和管理凭据会替换为「已隐去」。适合排查和归档，不能用于恢复。</p>
+        <button class="btn" id="export-redacted">导出脱敏配置</button>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>完整备份</h2></div>
+        <p class="hint">包含无线密钥、管理员密码和证书路径，可恢复全部设置。请保存在受控位置，不要提交到版本库或发送到聊天工具。</p>
+        <button class="btn danger" id="export-full">导出完整备份</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" data-view="logs">
+    <div class="panel">
+      <div class="panel-head"><h2>系统日志</h2><span class="hint">保留近 30 天，约 10 万条上限</span></div>
+      <div id="log-fallback" class="banner warn" role="status" hidden></div>
       <form id="history-filter">
         <select aria-label="时间范围" name="hours"><option value="1">近 1 小时</option><option value="24" selected>近 24 小时</option><option value="168">近 7 天</option><option value="720">近 30 天</option></select>
         <select aria-label="事件类型" name="kind">
@@ -90,209 +317,42 @@
     </div>
   </section>
 
-  <section class="view" data-view="services">
-    <div class="panel">
-      <div class="panel-head">
-        <h2>无线服务</h2>
-        <div><span class="hint" id="service-hint"></span><button class="btn primary" id="add-service">新增服务</button></div>
-      </div>
-      <table class="table" id="service-table">
-        <thead><tr><th>SSID</th><th>加密</th><th>频段</th><th>VLAN</th><th>限制</th><th>状态</th><th></th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="view" data-view="radios">
-    <div class="cards" id="radio-cards"></div>
-  </section>
-  <section class="view" data-view="reports">
-    <div class="panel">
-      <div class="panel-head"><h2>双频对照</h2><select id="report-band" aria-label="筛选射频"><option value="">全部频段</option><option value="1">2.4 GHz</option><option value="2">5 GHz</option></select></div>
-      <table class="table" id="report-table"><thead><tr><th>AP / 分组</th><th>频段</th><th>目标信道 / 功率</th><th>目标 SSID</th><th>上报信道 / 功率</th><th>上报 SSID</th><th>核对结果</th><th>配置进度</th></tr></thead><tbody></tbody></table>
-      <p class="hint">目标包含未保存的修改。上报数据来自 AP，无法单独证明终端能搜到信号。</p>
-    </div>
-  </section>
-  <section class="view" data-view="rates">
-    <div class="panel delivery" id="delivery-rates"></div>
-    <div class="panel">
-      <div class="panel-head"><h2>速率设置</h2><span class="hint">代码用空格分隔，组播 -1 为自动</span></div>
-      <div class="form-grid" id="rate-grid"></div>
-    </div>
-  </section>
-
-  <section class="view" data-view="aps">
-    <div class="panel">
-      <div class="panel-head"><h2>AP 列表</h2><span class="hint" id="aps-hint"></span></div>
-      <table class="table" id="aps-table">
-        <thead><tr><th>AP / MAC</th><th>地址</th><th>型号</th><th>状态</th><th>射频</th><th>客户端</th><th>配置进度 / 恢复</th><th>加入次数</th><th>最近通信</th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="view" data-view="batch">
-    <div class="panel">
-      <div class="panel-head"><h2>选择接入点</h2><span class="hint" id="batch-count" role="status"></span></div>
-      <div class="batch-tools">
-        <input type="text" id="batch-search" placeholder="搜索别名、MAC 或 IP" aria-label="搜索 AP">
-        <select id="batch-filter" aria-label="筛选当前分组"></select>
-        <button class="btn ghost" id="batch-clear">清空选择</button>
-      </div>
-      <div class="batch-scroll">
-        <table class="table" id="batch-table">
-          <thead><tr><th><input type="checkbox" aria-label="全选筛选结果" id="batch-all"></th><th>别名 / MAC</th><th>地址</th><th>状态</th><th>当前分组</th><th>单台覆盖项</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </div>
-    <div class="panel">
-      <div class="panel-head"><h2>批量设置</h2><span class="hint">每次最多 256 台</span></div>
-      <div class="form-grid">
-        <label>目标分组<select id="batch-group"></select></label>
-        <label>别名前缀<input type="text" id="batch-prefix" placeholder="留空保留原名，填写后从 01 编号"></label>
-        <label>信道和功率<select id="batch-radio"><option value="keep">保留单台设置</option><option value="inherit">清除覆盖，跟随分组或全局</option></select></label>
-        <label>无线服务<select id="batch-services"><option value="keep">保留单台设置</option><option value="inherit">跟随分组或全局</option><option value="set">指定服务</option></select></label>
-      </div>
-      <div class="policy-choices" id="batch-choices" hidden></div>
-      <div class="batch-tools"><span class="hint">按 MAC 升序编号。预览确认后写入草稿，保存并下发后生效。</span>
-        <button id="batch-preview" class="btn primary" disabled>预览变更</button>
-      </div>
-    </div>
-  </section>
-
-  <section class="view" data-view="profiles">
-    <div class="panel">
-      <div class="panel-head"><h2>AP 分组</h2><button class="btn primary" id="add-group">新建分组</button></div>
-      <div class="hint">以下为目标配置。单台 AP 优先，其次是分组，未指定的参数沿用全局值。保存后点击下发。</div>
-      <div id="groups"></div>
-    </div>
-    <div class="panel">
-      <div class="panel-head"><h2>单台 AP</h2><button class="btn" id="add-device">添加 AP 策略</button></div>
-      <div id="devices"></div>
-    </div>
-  </section>
-  <section class="view" data-view="clients">
-    <div class="panel">
-      <div class="panel-head"><h2>在线客户端</h2><select id="client-filter" aria-label="终端筛选"><option value="">全部终端</option><option value="2.4G">2.4 GHz</option><option value="5G">5 GHz</option><option value="weak">弱信号</option><option value="roamed">发生过漫游</option></select><span class="hint" id="clients-hint"></span></div>
-      <table class="table" id="clients-table">
-        <thead><tr><th>MAC</th><th>地址</th><th>SSID</th><th>接入点</th><th>频段</th><th>信号</th><th>协商速率</th><th>漫游</th><th>在线</th><th></th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="view" data-view="freeauth">
-    <div class="panel delivery" id="delivery-freeauth"></div>
-    <div class="panel">
-      <div class="panel-head">
-        <h2>免认证策略</h2>
-        <div><button class="btn small" id="add-freeauth">新增策略</button></div>
-      </div>
-      <div class="hint block">
-        一条策略回答一个问题：<b>哪一类流量可以不经过认证就被放行</b>。
-        「按五元组」匹配源/目的地址、端口和协议（例如只放行 DNS 和 DHCP，其他都要认证）；
-        「按终端 MAC」则整台设备直接放行。门禁、打印机这类无法登录认证的设备通常用第二种。
-        开启自定义下发后会替换两张免认证表，请保留所需的 DHCP 和 DNS 规则。
-      </div>
-      <table class="table" id="freeauth-table">
-        <thead><tr><th>名称</th><th>匹配方式</th><th>源</th><th>目的</th><th>端口</th><th>协议</th><th>启用</th><th></th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="view" data-view="defences">
-    <div class="panel delivery" id="delivery-defences"></div>
-    <div class="split">
-      <div class="panel">
-        <div class="panel-head"><h2>DHCP 防护</h2><button class="btn small" id="add-dhcp">新增服务器</button></div>
-        <div class="switch-row"><span class="sw"><input class="sw-input" type="checkbox" id="dhcp-enabled" /><span class="sw-track"></span></span><span>启用 DHCP 服务器白名单</span></div>
-        <table class="table" id="dhcp-table">
-          <thead><tr><th>名称</th><th>类型</th><th>地址</th><th></th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><h2>IPv4 ARP 防护</h2><button class="btn small" id="add-arp">新增条目</button></div>
-        <div class="switch-row"><span class="sw"><input class="sw-input" type="checkbox" id="arp-enabled" /><span class="sw-track"></span></span><span>启用网关 MAC 绑定</span></div>
-        <table class="table" id="arp-table">
-          <thead><tr><th>名称</th><th>IP</th><th>MAC</th><th></th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </div>
-    <div class="panel">
-      <div class="panel-head"><h2>其它保护</h2></div>
-      <div class="hint block">
-        这几项对应私有元素 71（广播风暴抑制）、5（客户端保活）等，已在研究里解码，
-        Rust 侧还没接进下发流程，所以现在改了不会影响空口。
-        弱信号剔除已经移到「射频」页，按频段分别设置。
-      </div>
-      <div class="form-grid">
-        <label>广播风暴抑制 (KB/s，0 关闭)<input type="number" id="storm-rate" min="0" max="1024" step="1" /></label>
-        <label>客户端保活 (秒，0 使用 300)<input type="number" id="keepalive" min="0" max="3600" step="10" /></label>
-      </div>
-    </div>
-  </section>
-
   <section class="view" data-view="diagnostics">
     <div class="panel">
-      <div class="panel-head"><h2>上下行报文</h2><span class="hint" id="wire-hint"></span><button class="btn ghost" id="refresh-wire">刷新</button></div>
-      <div class="hint block">
-        这台控制器收发的每一种 CAPWAP 消息和私有元素，按次数排序。AP 与控制器之间的流量在 DTLS 里，
-        抓包看不到内容，所以这张表就是判断「某个元素到底会不会来」的依据。以「下发」开头的是控制器发出去的元素，
-        其余是 AP 上报的。
-        「private 82 sta_statistics」是客户端的统计表（可用于估算协商速率）；它不出现，客户端页的速率就只能显示为横线。
+      <div class="panel-head"><h2>报文诊断</h2><span class="hint" id="wire-hint"></span><button class="btn ghost" id="refresh-wire">刷新</button></div>
+      <div class="hint block">按次数显示控制器收发的 CAPWAP 消息和私有元素。密钥类报文只保留方向、类型、次数、长度和时间，不保留载荷样本；其它样本也可能包含 MAC 地址，请按敏感数据保护。</div>
+      <div class="table-scroll">
+        <table class="table" id="wire-table">
+          <thead><tr><th>类型</th><th>次数</th><th>字节</th><th>最近长度</th><th>最近时间</th><th>最近内容（前 64 字节）</th></tr></thead>
+          <tbody></tbody>
+        </table>
       </div>
-      <table class="table" id="wire-table">
-        <thead><tr><th>类型</th><th>次数</th><th>字节</th><th>最近长度</th><th>最近时间</th><th>最近内容（前 64 字节）</th></tr></thead>
-        <tbody></tbody>
-      </table>
     </div>
   </section>
 
-  <section class="view" data-view="system">
-    <div class="panel">
-      <div class="panel-head"><h2>无线配置恢复</h2><button class="btn" id="load-previous">查看上一版</button></div>
-      <p class="hint">每次保存前自动备份。恢复会保留当前控制器、管理账号和协议文件设置。载入后先核对草稿，再保存并下发。</p>
-    </div>
+  <section class="view" data-view="maintenance">
     <div class="split">
       <div class="panel">
-        <div class="panel-head"><h2>设备</h2></div>
-        <div class="form-grid" id="ac-form"></div>
+        <div class="panel-head"><h2>协议引擎</h2></div>
+        <dl class="kv" id="engine-kv"></dl>
+        <div class="row"><button class="btn" id="restart-engine">重启协议引擎</button><button class="btn accent" id="resync-all">重新同步所有 AP</button></div>
+        <p class="hint">重启协议引擎不会重启管理页面；AP 需要重新握手。重新同步会向所有在线 AP 重新下发当前已保存配置。</p>
       </div>
       <div class="panel">
-        <div class="panel-head"><h2>接入控制</h2></div>
-        <div class="form-grid" id="auth-form"></div>
-        <div class="panel-head"><h2>引擎</h2></div>
-        <div class="kv" id="engine-kv"></div>
-        <div class="row"><button class="btn" id="restart-engine">重启协议引擎</button><button class="btn ghost" id="download-config">导出配置</button></div>
+        <div class="panel-head"><h2>指示灯</h2></div>
+        <div class="hint block">私有 57 指示灯指令的效果尚未实机确认；默认保持抓包值。此项属于实验功能。</div>
+        <div class="form-grid" id="led-form"></div>
       </div>
     </div>
     <div class="panel">
-      <div class="panel-head"><h2>统计上报</h2><span class="hint">私有 85（statistics_control）</span></div>
-      <div class="hint block">
-        这一项决定 AP 多久上报一次客户端统计表（私有 82）。协商速率来自那张表；
-        关掉后客户端页只剩关联状态和信号强度。
-      </div>
-      <div class="form-grid" id="stats-form"></div>
-    </div>
-    <div class="panel">
-      <div class="panel-head"><h2>状态指示灯</h2><span class="hint">私有 57（led_op）</span></div>
-      <div class="hint block">
-        指示灯效果待实机验证。抓包里的默认值是四个 0，开关只改第一个字节；
-        其余三个字节的含义没有确认，保持抓包值。
-      </div>
-      <div class="form-grid" id="led-form"></div>
+      <div class="panel-head"><h2>协议与诊断</h2></div>
+      <div class="form-grid" id="push-form"></div>
+      <p class="hint">这些字段只影响下发报文。修改前请确认 AP 仍能接受，并保留可用于回退的配置备份。</p>
     </div>
   </section>
-  <section class="view" data-view="roam">
-    <div class="panel delivery" id="delivery-roam"></div>
-    <div class="panel">
-      <div class="panel-head"><h2>漫游与负载均衡</h2><span class="hint">频段引导仅保存，启用负载均衡可能使终端短暂断线</span></div>
-      <div class="form-grid" id="roam-form"></div>
-    </div>
+
+  <section class="view" data-view="legacy">
+    <div class="panel"><div class="empty">此页面已合并，请使用左侧导航。</div></div>
   </section>
 </main>
 
@@ -301,7 +361,7 @@
   <div class="modal">
     <div class="panel-head"><h2 id="modal-title">编辑</h2><button class="link" id="modal-close">关闭</button></div>
     <div class="form-grid" id="modal-body"></div>
-    <div class="row end"><button class="btn ghost" id="modal-cancel">取消</button><button class="btn primary" id="modal-ok">确定</button></div>
+    <div class="row end"><button class="btn ghost" id="modal-cancel">取消</button><button class="btn primary" id="modal-ok">加入待保存更改</button></div>
   </div>
 </div>
 
