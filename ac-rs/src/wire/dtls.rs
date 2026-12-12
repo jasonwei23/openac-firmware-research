@@ -156,6 +156,13 @@ struct ClientHello {
     cipher_suites: Vec<u16>,
 }
 
+pub(super) fn starts_handshake(data: &[u8]) -> bool {
+    data.len() >= RECORD_HEADER + HANDSHAKE_HEADER
+        && data[0] == CONTENT_HANDSHAKE
+        && data[3..5] == [0, 0]
+        && data[RECORD_HEADER] == HANDSHAKE_CLIENT_HELLO
+}
+
 fn parse_client_hello(body: &[u8]) -> Result<ClientHello, String> {
     if body.len() < 34 {
         return Err("ClientHello 太短".to_string());

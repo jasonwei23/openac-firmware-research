@@ -240,6 +240,7 @@ struct Peer {
     last_rx: Instant,
     total: usize,
     session: Option<dtls::Session>,
+    candidate: Option<(Instant, dtls::Session)>,
     mac: String,
     /// The CAPWAP message sequence this controller sends to this AP.
     sequence: u8,
@@ -275,6 +276,7 @@ impl Peer {
             last_rx: Instant::now(),
             total: 0,
             session: None,
+            candidate: None,
             mac: String::new(),
             sequence: 0,
             queue: VecDeque::new(),
@@ -581,14 +583,18 @@ impl Engine {
             }
         };
         let peer = self.peers.entry(peer_address).or_insert_with(Peer::new);
-        if peer.session.is_none() {
-            peer.session = Some(dtls::Session::new(identity));
+        // A reboot can reuse the UDP tuple. Keep serving the old session
+        // until the replacement has completed its Finished exchange.
+        if peer.session.as_ref().is_some_and(dtls::Session::established)
+            && dtls::starts_handshake(payload) && peer.candidate.is_none()
+        {
+            peer.candidate = Some((Instant::now(), dtls::Session::new(identity.clone())));
         }
-        let Some(peer) = self.peers.get_mut(&peer_address) else {
-            return;
-        };
-        let Some(session) = peer.session.as_mut() else {
-            return;
+        let replacing = peer.candidate.is_some() && matches!(payload.first(), Some(20 | 22));
+        let session = if replacing {
+            &mut peer.candidate.as_mut().unwrap().1
+        } else {
+            peer.session.get_or_insert_with(|| dtls::Session::new(identity))
         };
         let records = session.feed_datagram(payload);
         if !records.is_empty() {
@@ -613,6 +619,17 @@ impl Engine {
         } else {
             Vec::new()
         };
+        if replacing {
+            if failure.is_some() {
+                peer.candidate = None;
+                return;
+            }
+            if !established { return; }
+            let replacement = peer.candidate.take().unwrap().1;
+            self.shared.lock().offline(&peer.mac);
+            *peer = Peer::new();
+            peer.session = Some(replacement);
+        }
         if let Some((state, reason)) = failure {
             // A failed session is thrown away so the AP's next attempt starts
             // from a clean ClientHello instead of a dead transcript.
@@ -623,8 +640,8 @@ impl Engine {
             if !mac.is_empty() {
                 self.shared.lock().offline(&mac);
             }
-            *peer = Peer::new();
             let first_time = peer.last_error != reason;
+            *peer = Peer::new();
             peer.last_error = reason.clone();
             if first_time {
                 let mut live = self.shared.lock();
@@ -677,6 +694,11 @@ impl Engine {
                 capwap::MSG_JOIN_REQUEST => {
                     let mac = join_request_mac(&message).unwrap_or_default();
                     if !mac.is_empty() {
+                        let old = &self.peers[&peer_address].mac;
+                        let mut live = self.shared.lock();
+                        if !old.is_empty() && old != &mac { live.offline(old); }
+                        live.offline(&mac);
+                        live.ap(&mac).joins += 1;
                         self.peers
                             .retain(|addr, peer| *addr == peer_address || peer.mac != mac);
                     }
@@ -687,6 +709,10 @@ impl Engine {
                         mac.clone()
                     };
                     self.touch_peer(peer_address, |peer| {
+                        peer.pending = None;
+                        peer.queue.clear();
+                        peer.radios.clear();
+                        peer.steps.clear();
                         peer.state = "joined";
                         if !mac.is_empty() {
                             peer.mac = mac.clone();
@@ -850,7 +876,7 @@ impl Engine {
                     lines.push(format!("{mac} left"));
                 }
                 Some(clients::Event::Address { mac, ipv4 }) => {
-                    self.shared.lock().client_address(&mac, &ipv4);
+                    self.shared.lock().client_address(&mac, &ipv4, &ap_mac);
                 }
                 Some(clients::Event::Statistics(records)) => {
                     let batch: Vec<(String, u8, i32)> = records
@@ -1123,6 +1149,9 @@ impl Engine {
         let mut live = self.shared.lock();
         live.expire_clients(CLIENT_IDLE_SECONDS);
         self.peers.retain(|_, peer| {
+            if peer.candidate.as_ref().is_some_and(|(started, _)| started.elapsed() >= Duration::from_secs(15)) {
+                peer.candidate = None;
+            }
             if peer.last_rx.elapsed() < Duration::from_secs(120) {
                 return true;
             }

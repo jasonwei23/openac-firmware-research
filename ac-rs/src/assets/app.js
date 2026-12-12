@@ -387,7 +387,7 @@ function renderAps() {
   const table = $("#aps-table")?.querySelector("tbody");
   if (table) {
     clear(table);
-    if (!aps.length) table.append(el("tr", {}, [el("td", { colspan: 8 }, [el("div", { class: "empty", text: "暂无接入点" })])]));
+    if (!aps.length) table.append(el("tr", {}, [el("td", { colspan: 9 }, [el("div", { class: "empty", text: "暂无接入点" })])]));
     for (const ap of aps) {
       table.append(el("tr", {}, [
         el("td", { class: "mono", text: ap.mac }),
@@ -397,6 +397,7 @@ function renderAps() {
         el("td", { class: "muted", text: (ap.radios || []).map((r) => `${r.band} ch${r.channel}`).join("，") || "—" }),
         el("td", { text: ap.clients ?? 0 }),
         el("td", { class: "muted", text: pushName(ap) }),
+        el("td", { text: ap.joins }),
         el("td", { text: duration(elapsed(ap.last_seen)) + "前" }),
       ]));
     }
@@ -415,13 +416,16 @@ function pushName(ap) {
   return ap.target_version ? `v${ap.target_version} · ${phase} ${ap.push_done}/${ap.push_total}` : phase;
 }
 
+$("#client-filter").addEventListener("change", renderClients);
 function renderClients() {
   const table = $("#clients-table")?.querySelector("tbody");
   if (!table) return;
-  const clients = (state.live && state.live.clients) || [];
+  const filter = $("#client-filter").value;
+  const clients = (state.live?.clients || []).filter(c =>
+    filter === "weak" ? c.rssi < -75 : filter === "roamed" ? c.roams > 0 : true);
   clear(table);
   if (!clients.length) {
-    table.append(el("tr", {}, [el("td", { colspan: 7 }, [el("div", { class: "empty", text: "暂无在线客户端" })])]));
+    table.append(el("tr", {}, [el("td", { colspan: 8 }, [el("div", { class: "empty", text: "暂无在线客户端" })])]));
   }
   for (const client of clients) {
     const strength = Math.max(0, Math.min(100, (client.rssi + 95) * 2));
@@ -435,6 +439,7 @@ function renderClients() {
         el("span", { class: "bar" }, [el("span", { style: `width:${strength}%` })]),
         el("span", { text: `${client.rssi} dBm` }),
       ])]),
+      el("td", { text: client.roams }),
       el("td", { class: "muted", text: duration(elapsed(client.online_s)) }),
     ]));
   }
@@ -528,7 +533,7 @@ function renderServices() {
   clear(body);
   const services = state.config.services || [];
   if (!services.length) {
-    body.append(el("tr", {}, [el("td", { colspan: 7 }, [el("div", { class: "empty", text: "还没有无线服务" })])]));
+    body.append(el("tr", {}, [el("td", { colspan: 8 }, [el("div", { class: "empty", text: "还没有无线服务" })])]));
   }
   for (const service of services) {
     const bands = [service.band_2g ? "2.4G" : null, service.band_5g ? "5G" : null].filter(Boolean).join(" / ");
@@ -628,7 +633,7 @@ function renderFreeAuth() {
       ]),
     ]));
   }
-  if (!rows.length) body.append(el("tr", {}, [el("td", { colspan: 8 }, [el("div", { class: "empty", text: "没有策略" })])]));
+  if (!rows.length) body.append(el("tr", {}, [el("td", { colspan: 9 }, [el("div", { class: "empty", text: "没有策略" })])]));
 }
 
 function renderDefences() {

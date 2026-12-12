@@ -32,6 +32,7 @@ pub struct AccessPoint {
     pub state: String,
     pub first_seen: u64,
     pub last_seen: u64,
+    pub joins: u64,
     pub running_since: Option<u64>,
     pub radios: Vec<ApRadio>,
     pub clients: u32,
@@ -54,6 +55,7 @@ impl AccessPoint {
             state: "discovering".to_string(),
             first_seen: now,
             last_seen: now,
+            joins: 0,
             running_since: None,
             radios: Vec::new(),
             clients: 0,
@@ -78,8 +80,7 @@ pub struct Client {
     pub rx_kbps: u32,
     pub tx_kbps: u32,
     pub online_s: u64,
-    /// Last time the AP mentioned this client, which is not serialised.
-    #[serde(skip)]
+    pub roams: u64,
     pub last_seen: u64,
 }
 
@@ -144,19 +145,28 @@ impl Live {
             Some(2) => "5G".to_string(),
             _ => String::new(),
         };
-        let entry = self.clients.entry(mac.to_string()).or_insert_with(|| Client {
-            mac: mac.to_string(),
-            ip: String::new(),
-            ssid: String::new(),
-            ap_mac: ap_mac.to_string(),
-            band: band_name.clone(),
-            rssi,
-            rx_kbps: 0,
-            tx_kbps: 0,
-            online_s: now,
-            last_seen: now,
-        });
-        entry.ap_mac = ap_mac.to_string();
+        let entry = self
+            .clients
+            .entry(mac.to_string())
+            .or_insert_with(|| Client {
+                mac: mac.to_string(),
+                ip: String::new(),
+                ssid: String::new(),
+                ap_mac: ap_mac.to_string(),
+                band: band_name.clone(),
+                rssi,
+                rx_kbps: 0,
+                tx_kbps: 0,
+                online_s: now,
+                roams: 0,
+                last_seen: now,
+            });
+        if entry.ap_mac != ap_mac {
+            entry.roams += 1;
+            entry.band.clear();
+            entry.ip.clear();
+            entry.ap_mac = ap_mac.to_string();
+        }
         entry.rssi = rssi;
         if !band_name.is_empty() {
             entry.band = band_name;
@@ -176,6 +186,10 @@ impl Live {
         if let Some(ap) = self.aps.get_mut(mac) {
             ap.state = "offline".into();
             ap.running_since = None;
+            ap.radios.clear();
+            ap.confirmed_version = None;
+            ap.push_done = 0;
+            ap.push_total = 0;
             ap.push_state = "offline".into();
             self.clients.retain(|_, c| c.ap_mac != mac);
             self.refresh_client_counts();
@@ -190,8 +204,8 @@ impl Live {
         }
     }
 
-    pub fn client_address(&mut self, mac: &str, ipv4: &str) {
-        if let Some(entry) = self.clients.get_mut(mac) {
+    pub fn client_address(&mut self, mac: &str, ipv4: &str, ap: &str) {
+        if let Some(entry) = self.clients.get_mut(mac).filter(|c| c.ap_mac == ap) {
             entry.ip = ipv4.to_string();
             entry.last_seen = now();
             self.touch();
@@ -217,6 +231,7 @@ impl Live {
                         rx_kbps: 0,
                         tx_kbps: 0,
                         online_s: now,
+                        roams: 0,
                         last_seen: now,
                     },
                 );
@@ -226,7 +241,12 @@ impl Live {
                     continue;
                 }
                 entry.rssi = *rssi;
-                entry.ap_mac = ap_mac.to_string();
+                if entry.ap_mac != ap_mac {
+                    entry.roams += 1;
+                    entry.band.clear();
+                    entry.ip.clear();
+                    entry.ap_mac = ap_mac.to_string();
+                }
                 entry.last_seen = now;
                 if *band == 1 {
                     entry.band = "2.4G".to_string();
@@ -472,7 +492,10 @@ mod tests {
         live.client_associated("6c:05:d3:c8:0e:a1", "74:39:89:ff:c1:ac", -70, Some(1));
         assert!(live.expire_clients(300).is_empty());
         live.clients.get_mut("6c:05:d3:c8:0e:a1").unwrap().last_seen = 0;
-        assert_eq!(live.expire_clients(300), vec!["6c:05:d3:c8:0e:a1".to_string()]);
+        assert_eq!(
+            live.expire_clients(300),
+            vec!["6c:05:d3:c8:0e:a1".to_string()]
+        );
         assert!(live.clients.is_empty());
         assert_eq!(live.aps["74:39:89:ff:c1:ac"].clients, 0);
     }
@@ -495,6 +518,12 @@ fn stats_restore_and_late_departures_do_not_break_roaming() {
     live.client_statistics(&[("client".into(), 1, -72)], "a");
     assert_eq!(live.clients.len(), 1);
     live.client_associated("client", "b", -50, Some(2));
+    live.client_address("client", "192.0.2.1", "b");
+    live.client_address("client", "192.0.2.2", "a");
+    live.client_statistics(&[("client".into(), 1, -80)], "a");
+    assert_eq!(live.clients["client"].ip, "192.0.2.1");
+    assert_eq!(live.clients["client"].roams, 1);
+    assert_eq!(live.clients["client"].rssi, -50);
     live.departed("client", "a");
     assert_eq!(live.clients["client"].ap_mac, "b");
     live.ap("b");
