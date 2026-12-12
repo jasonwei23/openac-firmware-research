@@ -50,6 +50,8 @@ AP 从相同 UDP 地址重新发起 DTLS 时，控制器保留旧连接，至新
 | Area | State |
 | --- | --- |
 | Discovery, DTLS 1.0 (RSA key exchange, AES-256-CBC-SHA), Join, Configuration Status, Change State, Echo, Reset | **working against both bench APs** |
+| **Roaming control (v0.5)** | private 87 built from `config.roam` and pushed with every update; **the 802.11k/v/r flags were proved on the air**: turning them off changed the beacon capability from `0x1c11` (with `RadioMeasure`) to `0x0c11`, and back |
+| **Kicking a station (v0.5)** | private 90 in a Configuration Update: `POST /api/clients/<mac>/kick` deauthenticates one client, and the AP did drop it (`iw link` went `Not connected`) |
 | The system configuration push | the captured vendor burst, 65 elements, paced one outstanding request per AP, paced by matching responses |
 | **WLAN services from the console** | built as element 1024 plus private 99, followed by the private-69 bandwidth control, the private-192 key extension and the per-service checksum, radio by radio; **a 2.4/5 GHz service set from the console replaced the vendor's on the air** |
 | **Radios from the console** | each radio is built from the settings (channel, width, power, rate set) and pushed after the system burst and before the services, because the captured vendor burst carries no per-radio frames; **both APs moved from ch6/ch40 to the configured ch1/ch149 on the air** |
@@ -165,6 +167,7 @@ Every call needs `Authorization: Basic base64(user:password)`.
 | POST | `/api/apply` | hand the stored configuration to the wire engine |
 | POST | `/api/engine/restart` | rebuild the engine (drops every DTLS session) |
 | GET | `/api/aps`, `/api/clients`, `/api/log` | the live tables on their own |
+| POST | `/api/clients/<mac>/kick` | deauthenticate one client so it re-associates |
 | GET | `/api/events` | server-sent events, one JSON frame per change |
 
 ## Next

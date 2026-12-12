@@ -72,7 +72,34 @@ pub fn handle(app: &Arc<App>, request: &Request) -> Response {
             let live = app.live.snapshot();
             Response::json(200, json!({ "log": live.log }))
         }
+        ("POST", path) if path.starts_with("/api/clients/") && path.ends_with("/kick") => {
+            kick(app, path)
+        }
         _ => Response::error(404, "没有这个接口"),
+    }
+}
+
+/// `POST /api/clients/<mac>/kick`: drop one client so it re-associates, which is
+/// what band steering and load balancing do on the wire.
+fn kick(app: &Arc<App>, path: &str) -> Response {
+    let mac = path
+        .trim_start_matches("/api/clients/")
+        .trim_end_matches("/kick")
+        .trim_end_matches('/');
+    let live = app.live.snapshot();
+    let Some(client) = live.clients.iter().find(|client| client.mac == mac) else {
+        return Response::error(404, "没有这台客户端");
+    };
+    let band = match client.band.as_str() {
+        "5G" => 2,
+        _ => 1,
+    };
+    match app.engine.lock().unwrap().kick(mac, &client.ap_mac, band) {
+        Ok(()) => Response::json(
+            200,
+            json!({ "status": "kicked", "mac": mac, "ap": client.ap_mac, "band": band }),
+        ),
+        Err(error) => Response::error(409, error),
     }
 }
 

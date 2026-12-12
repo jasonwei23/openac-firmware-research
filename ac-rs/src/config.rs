@@ -218,6 +218,21 @@ pub struct Roam {
     pub feature_11k: bool,
     pub feature_11v: bool,
     pub feature_11r: bool,
+    /// Admission floors and low-rate triggers private 87 carries per band.
+    pub band2_low_rssi_dbm: i8,
+    pub band5_low_rssi_dbm: i8,
+    pub band2_rate_trigger_mbps: u8,
+    pub band5_rate_trigger_mbps: u8,
+    pub band2_low_rate_mbps: u8,
+    pub band5_low_rate_mbps: u8,
+    /// Kick a client below the admission floor, per band.
+    pub band2_low_rssi_kick: bool,
+    pub band5_low_rssi_kick: bool,
+    pub roam_count: u8,
+    pub default_roam_count: u8,
+    pub difference_db: u8,
+    /// Minutes a steered client is left alone.
+    pub blacklist_minutes: u8,
 }
 
 impl Default for Roam {
@@ -229,7 +244,20 @@ impl Default for Roam {
             band5_trigger_dbm: -80,
             feature_11k: true,
             feature_11v: true,
-            feature_11r: false,
+            /// The vendor's own block carries `01`, so its 11r is on.
+            feature_11r: true,
+            band2_low_rssi_dbm: -80,
+            band5_low_rssi_dbm: -85,
+            band2_rate_trigger_mbps: 20,
+            band5_rate_trigger_mbps: 20,
+            band2_low_rate_mbps: 10,
+            band5_low_rate_mbps: 10,
+            band2_low_rssi_kick: false,
+            band5_low_rssi_kick: false,
+            roam_count: 1,
+            default_roam_count: 2,
+            difference_db: 8,
+            blacklist_minutes: 2,
         }
     }
 }

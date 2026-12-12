@@ -11,6 +11,7 @@ mod crypto;
 mod dtls;
 mod push;
 mod radio;
+mod roam;
 mod wlan;
 
 /// The on-air code of a security mode, and whether the AP accepts it at all.
@@ -35,6 +36,9 @@ const CLIENT_IDLE_SECONDS: u64 = 300;
 
 pub enum Command {
     Apply(Box<Config>),
+    /// Drop one client so it re-associates, which is how band steering and load
+    /// balancing act on a station: a controller cannot move it, only let it go.
+    Kick { mac: String, ap: String, band: u8 },
     Restart,
     Stop,
 }
@@ -76,6 +80,21 @@ impl EngineHandle {
         commands
             .try_send(Command::Restart)
             .map_err(|_| "wire engine is not running".to_string())
+    }
+
+    /// Ask one AP to deauthenticate a client. The band is the one the client is
+    /// on, which is how the AP picks the radio to send it on.
+    pub fn kick(&self, mac: &str, ap: &str, band: u8) -> Result<(), String> {
+        let Some(commands) = &self.commands else {
+            return Err("wire engine is not running".to_string());
+        };
+        commands
+            .try_send(Command::Kick {
+                mac: mac.to_string(),
+                ap: ap.to_string(),
+                band,
+            })
+            .map_err(|_| "协议引擎忙，请稍后重试".to_string())
     }
 
     pub fn applied_version(&self) -> Option<u64> {
@@ -273,6 +292,9 @@ enum Step {
     Bandwidth { radio: u8, wlan: u8, up: u32, down: u32 },
     Extension { radio: u8, wlan: u8 },
     Remove { radio: u8, wlan: u8 },
+    /// Private 87: the roaming settings of both radios, which is also what turns
+    /// the 802.11k/v/r flags on in the AP's beacons.
+    Roam,
     Checksum,
 }
 
@@ -434,6 +456,7 @@ impl Engine {
                         *version.lock().unwrap() = Some(self.config.version);
                         self.requeue_all();
                     }
+                    Command::Kick { mac, ap, band } => self.kick(socket, &mac, &ap, band),
                     Command::Restart => return Outcome::Restart,
                     Command::Stop => return Outcome::Stop,
                 }
@@ -453,6 +476,45 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Ask the AP that serves `mac` to drop it. The client keeps its address and
+    /// re-associates, which is the only way a controller can move a station.
+    fn kick(&mut self, socket: &UdpSocket, mac: &str, ap: &str, band: u8) {
+        let Some(raw) = crate::config::parse_mac(mac).ok() else {
+            self.shared
+                .lock()
+                .note("warn", format!("{mac}: 不是合法的 MAC，无法踢下线"));
+            return;
+        };
+        let address = self
+            .peers
+            .iter()
+            .find(|(_, peer)| peer.mac == ap)
+            .map(|(address, _)| *address);
+        let Some(address) = address else {
+            self.shared
+                .lock()
+                .note("warn", format!("{mac}: {ap} 不在线，无法踢下线"));
+            return;
+        };
+        let sequence = self
+            .peers
+            .get_mut(&address)
+            .map(|peer| peer.next_sequence())
+            .unwrap_or(0);
+        let message = capwap::encode_control(
+            capwap::MSG_CONFIG_UPDATE_REQUEST,
+            sequence,
+            &roam::implicit_deauth(band, &raw),
+            capwap::VENDOR_HEADER,
+            true,
+        );
+        self.send_message(socket, address, &message);
+        let mut live = self.shared.lock();
+        live.counters.configuration_updates += 1;
+        live.client_removed(mac);
+        live.note("info", format!("{ap}: 要求 {mac} 重新关联（第 {sequence} 号）"));
     }
 
     /// Start the system burst again for every AP that is running.
@@ -556,6 +618,7 @@ impl crate::profiles::Plan<'_> {
                 });
             }
         }
+        steps.push_back(Step::Roam);
         if !self.config.push.checksum.is_empty() {
             steps.push_back(Step::Checksum);
         }
@@ -956,7 +1019,7 @@ impl Engine {
                 continue;
             };
             match clients::decode(vendor.private_type, vendor.payload) {
-                Some(clients::Event::Associated { mac, rssi, band }) => {
+                Some(clients::Event::Associated { mac, rssi, band, trailing }) => {
                     if let Some(reply) = clients::association_reply(vendor.payload) {
                         replies.extend(wlan::vendor_element(
                             clients::PRIVATE_STA_ASSOC_RES,
@@ -965,7 +1028,7 @@ impl Engine {
                             clients::PRIVATE_STA_ASSOC_RES,
                         ));
                     }
-                    self.shared.lock().client_associated(&mac, &ap_mac, rssi, band);
+                    self.shared.lock().client_associated(&mac, &ap_mac, rssi, band, &trailing);
                     lines.push(format!("{mac} associated at {rssi} dBm"));
                 }
                 Some(clients::Event::Disassociated { mac }) => {
@@ -1195,6 +1258,13 @@ impl Engine {
             Next::Step(Step::Remove { radio, wlan }) => {
                 wlan::wlan_message(sequence, &wlan::remove_wlan(radio, wlan))
             }
+            Next::Step(Step::Roam) => capwap::encode_control(
+                capwap::MSG_CONFIG_UPDATE_REQUEST,
+                sequence,
+                &roam::roaming_control(&self.config.roam),
+                capwap::VENDOR_HEADER,
+                true,
+            ),
             Next::Step(Step::Checksum) => {
                 let value = match push::decode_hex(&self.config.push.checksum) {
                     Ok(value) if value.len() == 16 => value,
@@ -1450,7 +1520,7 @@ mod delivery_tests {
         ));
         peer.radios = engine.config.plan("").radio_blocks().into();
         peer.start_push();
-        assert_eq!(peer.total, 5);
+        assert_eq!(peer.total, 6, "two removals, two radio blocks, the roam block and a checksum");
     }
 
     #[test]

@@ -87,6 +87,11 @@ pub struct Client {
     pub tx_kbps: u32,
     pub online_s: u64,
     pub roams: u64,
+    /// The bytes an association report carried after the RSSI, in hex. They are
+    /// the only candidate for the SSID the client joined, so the console shows
+    /// them until that is settled.
+    pub report: String,
+    #[serde(skip)]
     pub last_seen: u64,
 }
 
@@ -144,7 +149,14 @@ impl Live {
     }
 
     /// A client associated to `ap_mac`; the SSID is not in the report.
-    pub fn client_associated(&mut self, mac: &str, ap_mac: &str, rssi: i32, band: Option<u8>) {
+    pub fn client_associated(
+        &mut self,
+        mac: &str,
+        ap_mac: &str,
+        rssi: i32,
+        band: Option<u8>,
+        report: &[u8],
+    ) {
         let now = now();
         let band_name = match band {
             Some(1) => "2.4G".to_string(),
@@ -165,6 +177,7 @@ impl Live {
                 tx_kbps: 0,
                 online_s: now,
                 roams: 0,
+                report: String::new(),
                 last_seen: now,
             });
         if entry.ap_mac != ap_mac {
@@ -177,6 +190,7 @@ impl Live {
         if !band_name.is_empty() {
             entry.band = band_name;
         }
+        entry.report = report.iter().map(|byte| format!("{byte:02x}")).collect();
         entry.last_seen = now;
         self.refresh_client_counts();
         self.touch();
@@ -238,6 +252,7 @@ impl Live {
                         tx_kbps: 0,
                         online_s: now,
                         roams: 0,
+                        report: String::new(),
                         last_seen: now,
                     },
                 );
@@ -484,8 +499,8 @@ mod tests {
         let mut live = live_with_two_aps();
         live.ap_radio("74:39:89:ff:c1:ac", 1, 1, 17);
         live.ap_radio("74:39:89:ff:c1:ac", 2, 149, 20);
-        live.client_associated("6c:05:d3:c8:0e:a1", "74:39:89:ff:c1:ac", -70, Some(1));
-        live.client_associated("6c:05:d3:c8:0e:a2", "74:39:89:ff:c1:ac", -60, Some(2));
+        live.client_associated("6c:05:d3:c8:0e:a1", "74:39:89:ff:c1:ac", -70, Some(1), &[]);
+        live.client_associated("6c:05:d3:c8:0e:a2", "74:39:89:ff:c1:ac", -60, Some(2), &[]);
         assert_eq!(live.aps["74:39:89:ff:c1:ac"].clients, 2);
         assert_eq!(live.aps["74:39:89:ff:b8:ca"].clients, 0);
         let radios = &live.aps["74:39:89:ff:c1:ac"].radios;
@@ -499,7 +514,7 @@ mod tests {
     #[test]
     fn a_client_an_ap_stops_mentioning_is_dropped() {
         let mut live = live_with_two_aps();
-        live.client_associated("6c:05:d3:c8:0e:a1", "74:39:89:ff:c1:ac", -70, Some(1));
+        live.client_associated("6c:05:d3:c8:0e:a1", "74:39:89:ff:c1:ac", -70, Some(1), &[]);
         assert!(live.expire_clients(300).is_empty());
         live.clients.get_mut("6c:05:d3:c8:0e:a1").unwrap().last_seen = 0;
         assert_eq!(
@@ -537,7 +552,7 @@ fn stats_restore_and_late_departures_do_not_break_roaming() {
     let mut live = shared.lock();
     live.client_statistics(&[("client".into(), 1, -72)], "a");
     assert_eq!(live.clients.len(), 1);
-    live.client_associated("client", "b", -50, Some(2));
+    live.client_associated("client", "b", -50, Some(2), &[]);
     live.client_address("client", "192.0.2.1", "b");
     live.client_address("client", "192.0.2.2", "a");
     live.client_statistics(&[("client".into(), 1, -80)], "a");

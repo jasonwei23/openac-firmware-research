@@ -53,7 +53,7 @@ fn mac(raw: &[u8]) -> String {
 /// What one element told us.
 #[derive(Clone, Debug)]
 pub enum Event {
-    Associated { mac: String, rssi: i32, band: Option<u8> },
+    Associated { mac: String, rssi: i32, band: Option<u8>, trailing: Vec<u8> },
     Disassociated { mac: String },
     Address { mac: String, ipv4: String },
     Statistics(Vec<Statistic>),
@@ -134,6 +134,7 @@ fn decode_association(payload: &[u8]) -> Option<Event> {
         mac: mac(&body[..6]),
         rssi: i32::from_be_bytes([body[6], body[7], body[8], body[9]]),
         band,
+        trailing: body[10..].to_vec(),
     })
 }
 
@@ -226,7 +227,7 @@ mod tests {
                        0xff, 0xff, 0xff, 0xd6, 0, 0, 0, 2, 0x20, 0x00];
         let event = decode(PRIVATE_STA_ASSOC, &payload).expect("association");
         match event {
-            Event::Associated { mac, rssi, band } => {
+            Event::Associated { mac, rssi, band, .. } => {
                 assert_eq!(mac, "e2:f1:e1:0b:52:42");
                 assert_eq!(rssi, -42);
                 assert_eq!(band, Some(2));
@@ -274,7 +275,7 @@ mod tests {
         payload.extend_from_slice(&[0, 0]);
         let event = decode(PRIVATE_STA_ASSOC, &payload).expect("association");
         match event {
-            Event::Associated { mac, rssi, band } => {
+            Event::Associated { mac, rssi, band, .. } => {
                 assert_eq!(mac, "24:59:e5:11:29:0a");
                 assert_eq!(rssi, -60);
                 assert_eq!(band, Some(1));
