@@ -9,6 +9,21 @@ APs otherwise, and because the wire protocol is fully specified by this
 repository's research: every payload the AP accepts is either built from a
 setting or reproduced from a capture, and nothing here is guessed.
 
+## v0.11 设置工作流与事件日志
+
+本版把日常配置收敛为「草稿 → 保存并应用 → 等待 AP 应答」一条路径，并按原厂 AC 的菜单重组界面。完整字段覆盖和证据分级见 [`docs/settings-coverage.md`](docs/settings-coverage.md)，操作步骤和回退见 [`docs/operator-guide.md`](docs/operator-guide.md)。
+
+- 首页不再重复显示日志面板；完整事件查询统一在「系统工具 → 系统日志」。内存日志和 `/api/log` 保留为 SQLite 不可用时的临时回退。
+- 普通界面不显示配置修订号、AP 目标版本或重试编号。程序版本和构建 SHA 在「系统工具 → 系统信息」。
+- 只读页面不再显示保存/下发动作。可编辑页面只有草稿变化时才出现「取消修改 / 保存并应用」。
+- `POST /api/config/apply` 在一次事务中校验并保存，然后只排队已保存版本；相同内容重复保存不产生新修订，也不重新下发 AP。
+- 仅管理员账号、密码和管理页面端口变化时只更新本地配置；AP 不会被重新配置。
+- 保存成功但队列拒绝时返回「已保存，应用失败」，可单独「重试应用」。
+- 诊断样本默认只保留元数据；private 99（WLAN 密钥）、private 61（AP 口令）和未知私有类型不保留载荷。
+- 旧配置可直接读取。新增 `--no-wire` 和 `--demo` 仅用于隔离测试，不会绑定 UDP 或接触 AP。
+
+升级前请备份 `/etc/openac`。`config.json` 中的 `version` 和 `retired` 仍由控制器维护，不要手工删除。上一版恢复仍只保留最近一次，并保留当前控制器身份、管理员账号、证书和下发策略。
+
 ## v0.10 AP 批量配置
 
 本版已合并主线的统计上报、协商速率估算、负载均衡和报文诊断。系统工具可设置统计间隔并查看报文诊断。负载均衡默认关闭，启用后可触发终端重新关联。升级前请检查原配置中的 balance.enabled。客户端 SSID 仅在 AP 确认后近期上报该频段唯一服务时推断。
