@@ -761,12 +761,14 @@ function effectiveServices(mac) {
       && ((radio.band === "5g" && service.band_5g) || (radio.band !== "5g" && service.band_2g))));
 }
 
-function apLabel(ap) {
-  return deviceFor(ap.mac)?.name || ap.name || ap.mac;
+function apTitle(ap, fallback) {
+  const named = deviceFor(ap.mac)?.name || ap.name;
+  const trimmed = typeof named === "string" ? named.trim() : "";
+  if (trimmed && trimmed.toLowerCase() !== String(ap.mac || "").toLowerCase()) return trimmed;
+  return ap.model || fallback;
 }
-function apCardName(ap) {
-  return deviceFor(ap.mac)?.name || ap.name || ap.model || "接入点";
-}
+function apLabel(ap) { return apTitle(ap, ap.mac); }
+function apCardName(ap) { return apTitle(ap, "接入点"); }
 function deviceFor(mac) { return state.config.devices.find((item) => item.mac === mac); }
 
 function serviceScope(service) {
@@ -883,11 +885,12 @@ function renderApCards() {
       el("span", { text: radio.power_dbm ? `${radio.power_dbm} dBm` : "—" }),
       el("span", { text: `${radio.clients} 客户端` }),
     ]));
+    const cardName = apCardName(ap);
     grid.append(el("div", { class: "ap-card" }, [
       el("header", {}, [
         el("div", {}, [
-          el("div", { text: apCardName(ap) }),
-          el("div", { class: "mac", text: ap.mac }),
+          el("div", { text: cardName }),
+          cardName !== ap.mac ? el("div", { class: "mac", text: ap.mac }) : null,
         ]),
         el("span", { class: `state ${ap.state}`, text: stateName(ap.state) }),
       ]),
@@ -1004,7 +1007,7 @@ function apsTableRows(body, editable) {
       }).join(" · ") || "射频关闭";
     const nameCell = editable
       ? el("button", { class: "btn small", text: apLabel(ap), title: `${ap.mac} · 编辑策略`, onclick: () => editProfile("devices", deviceFor(ap.mac), ap.mac) })
-      : el("div", {}, [el("strong", { text: apCardName(ap) }), el("div", { class: "muted mono", text: ap.mac })]);
+      : el("div", {}, [el("strong", { text: apCardName(ap) }), apCardName(ap) !== ap.mac ? el("div", { class: "muted mono", text: ap.mac }) : null]);
     const progress = el("div", {}, [
       el("div", { text: pushLabel(ap) }),
       ap.push_state === "pushing" && ap.push_operation ? el("small", { class: "muted", text: ap.push_operation }) : null,
