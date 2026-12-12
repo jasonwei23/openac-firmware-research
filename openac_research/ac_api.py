@@ -224,6 +224,23 @@ IGMP_NAME = 'igmp_settings'
 IGMP_WRITABLE = ('igmp_snooping_enable', 'igmp_drop_unknown', 'igmp_2g_rate',
                  'igmp_5g_rate', 'igmp_query_interval', 'igmp_max_resp_time')
 RATE_NAMES = ('rate_11a', 'rate_11b', 'rate_11g', 'rate_11n', 'rate_11ac', 'rate_11ax')
+# The authentication pages, recorded by clicking through the AC's own menu.
+# 认证状态 is `auth_session_list`, 无感知认证用户 `nonsense_list`, and MAC认证
+# and MAC黑白名单 are two views of `mac_auth_list` with a shared global object.
+MAC_AUTH_NAME = 'macauth'
+MAC_AUTH_MODES = ('ssid', 'vlan')
+MAC_AUTH_TABLE = 'mac_auth_list'
+FREE_AUTH_TABLE = 'free_auth_list'
+JUMP_PAGE_TABLE = 'jump_page_list'
+PORTAL_AUTH_TABLE = 'portal_auth_list'
+SERVER_GROUP_TABLE = 'server_group_list'
+AUTH_SESSION_TABLE = 'auth_session_list'
+NONSENSE_TABLE = 'nonsense_list'
+# 组合认证 asks for every enable flag in one filter; without a filter the AC
+# answers -40209 for `portal_auth_list`.
+PORTAL_AUTH_FLAGS = ('web_enable', 'onekey_enable', 'wechat_enable',
+                     'wechatv2_enable', 'sms_enable', 'qrcode_enable')
+PORTAL_AUTH_SUBTYPES = ('cloud_portal_enable', 'remote_enable', 'cmcc_enable')
 BALANCE_NAME = 'settings'
 BALANCE_WRITABLE = ('enable', 'mode', 'usr_threshold', 'rssi_threshold',
                     'dif_threshold', 'max_fail_num')
@@ -274,6 +291,18 @@ def _row_fields(answer, module, table):
         else:
             fields.append(entry)
     return fields
+
+
+def _table_rows(api, table, size=64):
+    """Every row of one `authentication` table, flattened and unescaped."""
+    answer = api.call({'method': 'get', 'authentication': {
+        'table': table, 'para': {'start': 0, 'end': size}}})
+    rows = []
+    for fields in _row_fields(answer, 'authentication', table):
+        rows.append({key: (urllib.parse.unquote(value)
+                           if isinstance(value, str) and '%' in value else value)
+                     for key, value in fields.items() if not key.startswith('.')})
+    return rows
 
 
 def _int(value):
@@ -767,6 +796,63 @@ class AcApi:
                 arp_entries=[(row.get('ip'), _dashed_mac(row.get('mac')))
                              for row in paired])
         return plan
+
+    def mac_auth_mode(self):
+        """The 认证模式 of MAC认证 and MAC黑白名单: `ssid` or `vlan`."""
+        answer = self.call({'method': 'get', 'authentication': {'name': MAC_AUTH_NAME}})
+        settings = answer.get('authentication', {}).get(MAC_AUTH_NAME)
+        if settings is None:
+            raise AcApiError('the AC returned no %s object' % MAC_AUTH_NAME)
+        return settings.get('auth_mode')
+
+    def set_mac_auth_mode(self, mode):
+        """Write that mode; `ssid` and `vlan` both round-trip on this AC."""
+        if mode not in MAC_AUTH_MODES:
+            raise ValueError('auth_mode is %s' % ' or '.join(MAC_AUTH_MODES))
+        self.call({'method': 'set', 'authentication': {MAC_AUTH_NAME: {'auth_mode': mode}}})
+        return mode
+
+    def mac_auth_entries(self):
+        """The MAC认证 entries, `authentication` table `mac_auth_list`."""
+        return _table_rows(self, MAC_AUTH_TABLE)
+
+    def free_auth_policies(self):
+        """The 免认证策略 list; six system rows ship enabled on this AC.
+
+        A row is a five-tuple rule (`match_type: quintuple`) with optional
+        address, MAC and port ranges, and `flag: system` / `issys: 1` marks the
+        rows the AC owns rather than ones a user added.
+        """
+        return _table_rows(self, FREE_AUTH_TABLE)
+
+    def jump_pages(self):
+        """The 跳转页面 list, `authentication` table `jump_page_list`."""
+        return _table_rows(self, JUMP_PAGE_TABLE)
+
+    def portal_auth_rules(self):
+        """The 组合认证 rules, with the page's own twelve-way filter."""
+        answer = self.call({'method': 'get', 'authentication': {
+            'table': PORTAL_AUTH_TABLE,
+            'filter': [{flag: value} for flag in PORTAL_AUTH_FLAGS
+                       for value in ('on', 'off')],
+            'para': {'start': 0, 'end': 32}}})
+        rows = answer.get('authentication', {}).get(PORTAL_AUTH_TABLE)
+        if rows is None:
+            raise AcApiError('no %s in the answer' % PORTAL_AUTH_TABLE,
+                             answer.get('error_code'))
+        return [fields for entry in rows for _name, fields in entry.items()]
+
+    def server_groups(self):
+        """The 认证服务器 groups, `authentication` table `server_group_list`."""
+        return _table_rows(self, SERVER_GROUP_TABLE)
+
+    def auth_sessions(self):
+        """Who is authenticated right now, `authentication` table `auth_session_list`."""
+        return _table_rows(self, AUTH_SESSION_TABLE)
+
+    def nonsense_users(self):
+        """The 无感知认证 cache: clients remembered after one login."""
+        return _table_rows(self, NONSENSE_TABLE)
 
     def igmp_settings(self):
         """The multicast page's global object, `apmng_wserv.igmp_settings`.

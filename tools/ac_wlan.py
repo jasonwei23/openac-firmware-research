@@ -46,7 +46,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('action', choices=('list', 'add', 'delete', 'aps', 'clients', 'roam',
                                            'balance', 'rrm', 'igmp', 'band', 'radius',
-                                           'users', 'rates', 'defences', 'save'))
+                                           'users', 'rates', 'defences', 'auth', 'save'))
     parser.add_argument('values', nargs='*', help='SSID for add, serv_ids for delete')
     parser.add_argument('--host', default=os.environ.get('AC_HOST', '192.168.99.253'))
     parser.add_argument('--user', default='admin')
@@ -258,6 +258,35 @@ def main(argv=None):
                      entry['bound']), file=sys.stderr)
         # The JSON is what `--defences FILE` takes, so it goes to stdout alone.
         print(json.dumps(api.defence_plan(), indent=1, sort_keys=True))
+        return 0
+
+    if args.action == 'auth':
+        if args.set:
+            changes = {}
+            for pair in args.set:
+                if '=' not in pair:
+                    parser.error('auth --set needs field=value, got %r' % pair)
+                key, value = pair.split('=', 1)
+                changes[key] = value
+            unknown = sorted(set(changes) - {'auth_mode'})
+            if unknown:
+                parser.error('auth --set takes auth_mode, not %s' % ', '.join(unknown))
+            print('wrote auth_mode=%s' % api.set_mac_auth_mode(changes['auth_mode']),
+                  file=sys.stderr)
+        print('mac authentication mode: %s' % api.mac_auth_mode())
+        for label, rows in (('mac_auth_list', api.mac_auth_entries()),
+                            ('free_auth_list', api.free_auth_policies()),
+                            ('jump_page_list', api.jump_pages()),
+                            ('portal_auth_list', api.portal_auth_rules()),
+                            ('server_group_list', api.server_groups()),
+                            ('auth_session_list', api.auth_sessions()),
+                            ('nonsense_list', api.nonsense_users())):
+            print('%-18s %d' % (label, len(rows)))
+            for row in rows:
+                keys = ('id', 'name', 'ssid', 'mac', 'username', 'ip', 'status',
+                        'enable', 'match_type', 'protocol', 'flag')
+                print('  %s' % ', '.join('%s=%s' % (key, row[key]) for key in keys
+                                         if row.get(key) not in (None, '')))
         return 0
 
     if args.action == 'save':

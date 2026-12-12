@@ -168,6 +168,25 @@ remains in scope is the wireless feature set plus the AC's routing side.
    each, unmoved by the HTTPS, SSO, escape and idle-timer switches - and the five
    templates, the free-access policy and the built-in, local, remote and CMCC
    variants behind them.
+
+   The AC side is now readable even though the AP side is not. Clicking the ten
+   pages under 认证管理 turned up one object per page (see "The authentication
+   pages, and what each one asks for" in the hardware notes):
+
+   | page | object | read |
+   | --- | --- | --- |
+   | 跳转页面 | `authentication` table `jump_page_list` | yes |
+   | 组合认证 | `authentication` table `portal_auth_list`, twelve-way filter | yes |
+   | 云认证 / 远程Portal / CMCC Portal | the same table, one `*_enable` filter each | yes |
+   | 免认证策略 | `authentication` table `free_auth_list` | yes |
+   | 认证状态 | `authentication` table `auth_session_list` | yes |
+   | 无感知认证用户 | `authentication` table `nonsense_list` | yes |
+   | MAC认证 / MAC黑白名单 | `authentication` name `macauth` (mode) + table `mac_auth_list` | yes, mode writable |
+   | 认证服务器 | `authentication` table `server_group_list` | yes |
+
+   The write bodies for adding a jump page (it needs a template upload) and a
+   free-access policy are not recorded, so neither is implemented; the MAC
+   authentication mode round-trips and is.
 2. **易展 / Mesh.** Air: 117, 118, 150, 170-179. Four pages. Our APs run as
    ordinary standalone APs only.
 3. **Radio resource measurement.** Private 92 `rrm_ndp_params`, 93

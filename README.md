@@ -115,13 +115,19 @@ python3 tools/ac_wlan.py defences
 python3 tools/ac_wlan.py defences --add dhcp:OpenAC-DHCP=192.168.99.1
 python3 tools/ac_wlan.py defences --add arp:OpenAC-GW=192.168.99.2/24-5A-5F-46-D4-DF
 python3 tools/ac_wlan.py defences --bind dhcp:0:0
+python3 tools/ac_wlan.py auth
+python3 tools/ac_wlan.py auth --set auth_mode=vlan
 python3 tools/ac_wlan.py save
 ```
 
 `rates` and `defences` print exactly the JSON the stand-in AC takes through
 `--rates FILE` and `--defences FILE`, so a table read from the vendor AC can be
 handed to the replacement unchanged. `defences` is per AP: each row is what that
-AP is told about the four DHCP/ARP defence payloads.
+AP is told about the four DHCP/ARP defence payloads. `auth` prints the MAC
+authentication mode and the seven tables behind the 认证管理 pages - jump pages,
+portal rules, free-access policies, MAC lists, server groups, live sessions and
+the client cache - which are readable even though the AP side of a portal is not
+generated yet.
 
 `save` matters: the AC keeps changes in its running configuration only, and a
 reboot discards anything that was not saved. The same module,

@@ -480,11 +480,54 @@ wrong field look right.
 **Portal** settings are `authentication` name `portal_para` for the read and
 `portal` for the write. The fields are the two portal ports (8080 and 10443), the
 HTTPS and SSO switches with the SSO type, the idle and escape timers, the CMCC
-ports and the redirect field list. Everything else on the portal pages - the five
-templates, the free-access policy, the authentication state - is not covered.
+ports and the redirect field list.
 
 `ac_api.auth_users()`, `add_mac_user()`, `delete_auth_users()`,
 `portal_settings()` and `set_portal_settings()` drive both.
+
+## The authentication pages, and what each one asks for
+
+The ten pages under 认证管理 each turned out to be one object, so they were
+recorded by clicking through the menu with the request hook installed:
+
+| page | request |
+| --- | --- |
+| 跳转页面 | `template.htm` | `authentication` table `jump_page_list` |
+| 组合认证 | `multi_portal.htm` | `authentication` table `portal_auth_list`, filtered twelve ways (`web_enable`, `onekey_enable`, `wechat_enable`, `wechatv2_enable`, `sms_enable`, `qrcode_enable`, each `on` and `off`) |
+| 云认证 | `cloud_portal.htm` | the same table, filter `{cloud_portal_enable}` |
+| 远程Portal | `remote_portal.htm` | the same table, filter `{remote_enable}` |
+| CMCC Portal | `cmcc_portal.htm` | the same table, filter `{cmcc_enable}` |
+| 免认证策略 | `free_strategy.htm` | `authentication` name `portal` + table `free_auth_list` |
+| 认证参数 | `portal_para.htm` | `profile` name `portal_config`, `authentication` name `portal_para`, `authentication` name `portal`, `system` name `service_port` |
+| 802.1X认证 | `8021xauth.htm` | `profile` tables `wservice_mngr` and `radio_mngr` |
+| MAC认证 | `mac_auth.htm` | `authentication` name `macauth` + table `mac_auth_list` |
+| 用户管理 | `usermngr.htm` | `userlist` filtered `{user_type: mac_user}` and `{user_type: formal}`/`{free}` |
+| 认证服务器 | `auth_server_group.htm` | `authentication` table `["radius_list","ldap_list"]` and `server_group_list` |
+| MAC黑白名单 | `macauth_group.htm` | the same `macauth` + `mac_auth_list` as MAC认证 |
+
+Two things this settled:
+
+- **`portal_auth_list` and `mac_auth_list` are not readable without a filter** -
+  the AC answers -40209 - while every other table here reads bare. The 组合认证
+  filter is twelve alternatives, not six: each flag is asked for `on` and `off`
+  separately and the AC returns the union.
+- **MAC认证 and MAC黑白名单 are two views of one table.** `macauth` holds only
+  `auth_mode` (`ssid` or `vlan`), and the black or white list type lives on the
+  row, so a replacement has one list with a type column rather than two.
+
+`macauth` is the one write here that could be verified without inventing a body:
+setting `auth_mode` to `vlan` reads back `vlan` and setting it to `ssid` reads
+back `ssid`, so `ac_api.set_mac_auth_mode()` does exactly that and `ac_wlan.py
+auth --set auth_mode=…` drives it. Adding a 跳转页面 needs a template upload and
+adding a 免认证策略 asks for a five-tuple the form validates first, so neither
+write body was recorded, and neither is implemented.
+
+`ac_wlan.py auth` prints the mode and the seven tables in one go.
+
+One practical note that cost a session: **the AC keeps one login session at a
+time.** Opening the web UI while a script is logged in (or the other way round)
+logs the first one out with 401, so the browser recording and the API work have
+to be kept apart.
 
 ## Private 42, the portal sync, one shape at a time
 
