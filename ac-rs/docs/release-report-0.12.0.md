@@ -3,8 +3,8 @@
 日期：2026-12-12
 目标仓库：`jasonwei23/openac-firmware-research`
 本轮基线：GitHub `main` `4bf85ae`；交接文档基线 `79b8a09`
-候选版本：`openac 0.12.0 (0.12-dev)`
-候选二进制 SHA-256：`b13a1ff5873018f2b3650ab6e1b8ff92c0f7535e7c5eaf325703b6e841ff674d`
+候选版本：`openac 0.12.0 (330e0ef)`
+候选二进制 SHA-256：`2d3e5d76fe41db9a180ecb54f1086d329ccd40147d9ab7a105b4217a29927046`
 生产现状：仍为 `openac 0.11.0 (d2bf13b)`，本轮**未部署** 0.12
 
 ## 1. 结论摘要
