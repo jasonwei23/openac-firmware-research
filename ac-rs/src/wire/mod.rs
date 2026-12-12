@@ -1504,9 +1504,47 @@ impl Engine {
                     .iter()
                     .map(|(radio, wlan, signature)| ((*radio, *wlan), *signature))
                     .collect();
-                // Acknowledgements are not a new WLAN report.
-                ap.services_seen = None;
-                for radio in &mut ap.radios { radio.bssids.clear(); }
+                // The service list the AP sent during this join describes what it
+                // held before the push, but an AP only reports one per Join, so
+                // throwing it away leaves the console unable to confirm anything:
+                // `verified` would never be reached and the client SSID column
+                // stayed blank. Keep it, stamped at its own time, and let the
+                // freshness gate decide how much it is worth.
+                if ap.services_seen.is_none() {
+                    ap.services_seen = Some(crate::state::now());
+                }
+                let mut expected: Vec<(u8, String)> = self
+                    .config
+                    .plan(&peer.mac)
+                    .service_steps()
+                    .into_iter()
+                    .filter_map(|step| match step {
+                        step @ Step::Add { .. } => match step {
+                            Step::Add { radio, service } => self
+                                .config
+                                .services
+                                .get(service)
+                                .map(|entry| (radio, entry.ssid.clone())),
+                            _ => None,
+                        },
+                        _ => None,
+                    })
+                    .collect();
+                expected.sort();
+                let mut observed: Vec<(u8, String)> = ap
+                    .radios
+                    .iter()
+                    .flat_map(|radio| {
+                        radio
+                            .bssids
+                            .iter()
+                            .map(move |ssid| (radio.id, ssid.clone()))
+                    })
+                    .collect();
+                observed.sort();
+                if !observed.is_empty() {
+                    ap.push_state = if observed == expected { "verified" } else { "mismatch" }.into();
+                }
             }
             live.touch();
         }

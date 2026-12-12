@@ -277,6 +277,11 @@ function textInput(value, onChange, options = {}) {
   return input;
 }
 
+/// A value the console cannot change, with the reason in a tooltip.
+function readOnlyNote(text) {
+  return el("div", { class: "read-only", text, title: text });
+}
+
 function numberInput(value, onChange, options = {}) {
   const input = el("input", {
     type: "number",
@@ -875,7 +880,7 @@ function renderRadios() {
       el("div", { class: "value" }, [`${radio.channel}`, el("small", { text: `信道 · ${radio.tx_power_dbm} dBm` })]),
       el("div", { class: "form-grid", style: "margin-top:12px" }, [
         field("信道", selectInput(radio.channel, channels.map((c) => [c, String(c)]), (value) => mutate(() => { radio.channel = Number(value); }))),
-        field("带宽偏好（仅保存，实际自动）", selectInput(radio.width_mhz, [[20, "20 MHz"], [40, "40 MHz"], [80, "80 MHz"], [160, "160 MHz"]], (value) => mutate(() => { radio.width_mhz = Number(value); }))),
+        field("带宽（AP 自动，未下发）", readOnlyNote("抓包里 element 1028 的带宽选择器恒为 2（自动）。实测把它改成 0/1/3/4 后，5 GHz 仍然广播 80 MHz，重新加入也一样，所以这里不提供可改的值。")),,
         field("发射功率 (dBm)", numberInput(radio.tx_power_dbm, (value) => mutate(() => { radio.tx_power_dbm = value; }), { min: 1, max: 30 })),
         field("接入信号阈值 (dBm，0 关闭)", numberInput(radio.rssi_kick_dbm, value => mutate(() => { radio.rssi_kick_dbm = value; }), { min:-95,max:0 })),
         field("射频启用", toggle(radio.enabled, (value) => mutate(() => { radio.enabled = value; }))),

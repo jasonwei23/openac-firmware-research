@@ -151,6 +151,10 @@ nav { display: flex; flex-direction: column; gap: 1px; }
   font-size: 12px; font-weight: 600; color: var(--text-dim);
 }
 .chip.warn { color: #a15c00; background: #fff4e5; }
+.read-only {
+  display: flex; align-items: center; min-height: 34px; padding: 0 10px; border-radius: 8px;
+  background: #f4f6f8; color: var(--text-dim); font-size: 12px; line-height: 1.5;
+}
 .table td.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); }
 .table td.hex {
   font-size: 11px; max-width: 320px; overflow: hidden; text-overflow: ellipsis;

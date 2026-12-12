@@ -45,10 +45,22 @@ const CUSTOM_SUFFIX: [u8; 6] = [0x0f, 0x00, 0x00, 0x00, 0x00, 0x00];
 const RATE_SET_HEX: &str = "18300000000000122448606c00000000020400000b1600000002\
 040b1600000000000000000c1218243048606c0000000000ff1f00";
 
-/// The bandwidth selector the vendor's own block carries: 2 is the form's
-/// "自动" choice, and no capture shows what a fixed 20/40/80 MHz would put here,
-/// so that is what is sent whatever the console says.
+/// The bandwidth selector element 1028 carries.
+///
+/// Every capture of both bands has `2` here, the vendor form's "自动" choice,
+/// and writing anything else does nothing: with `0` here and the console set to
+/// 20 MHz, a 5 GHz radio kept broadcasting an 80 MHz beacon (VHT operation
+/// `channel width: 1`, centre segments 42 and 50), and the same after a fresh
+/// Join. So the AP picks the width itself and this stays at the captured value;
+/// the console says so instead of offering a choice that is not sent.
 const BANDWIDTH_AUTO: u8 = 2;
+
+/// What the console shows for a radio's width: whatever the AP chose. Kept as a
+/// function so the reason lives in one place.
+pub fn width_note(width_mhz: u16) -> &'static str {
+    let _ = width_mhz;
+    "由 AP 自动决定（未下发）"
+}
 
 fn rate_set_payload(radio_id: u8) -> Vec<u8> {
     let body = super::push::decode_hex(RATE_SET_HEX).expect("rate set");
@@ -78,7 +90,7 @@ pub fn configured_block(radio: &Radio, rates: Option<&crate::config::Rates>) -> 
         ELEMENT_RADIO_ADMIN_STATE,
         &[radio_id, u8::from(radio.enabled)],
     ));
-    // 1028: channel and the bandwidth selector, four reserved bytes after them.
+    // 1028: channel and the captured bandwidth selector, four reserved bytes.
     block.extend(capwap::encode_element(
         ELEMENT_DSS_CONTROL,
         &[radio_id, 0, radio.channel as u8, BANDWIDTH_AUTO, 0, 0, 0, 0],
@@ -168,6 +180,19 @@ mod tests {
         assert_eq!(&kinds[..5], &[31, 1028, 1030, 1041, 1046]);
         assert_eq!(elements[1].1[2], 6, "channel");
         assert_eq!(elements[3].1[3], 19, "power");
+    }
+
+    #[test]
+    fn the_bandwidth_selector_stays_at_the_captured_value() {
+        // Writing 20/40/80 into element 1028 changed nothing on the air, so the
+        // console's width is not sent and the captured 2 stays.
+        for width in [0u16, 20, 40, 80, 160] {
+            let mut settings = radio("5g", 40, 20);
+            settings.width_mhz = width;
+            let block = radio_block(&settings);
+            let elements = capwap::decode_elements(&block).unwrap();
+            assert_eq!(elements[1].1[3], 2, "{width} MHz");
+        }
     }
 
     #[test]
