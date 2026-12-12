@@ -30,7 +30,7 @@ fn summary(config: &Config, mac: &str) -> Value {
     let bindings = plan.bindings();
     let radios:Vec<_>=plan.radios.iter().map(|r|{
         let ssids:Vec<_>=config.services.iter().filter(|s|bindings.iter().any(|(radio,id,_)| *radio==r.id && u32::from(*id)==s.id)).map(|s|&s.ssid).collect();
-        json!({"id":r.id,"band":r.band,"enabled":r.enabled,"channel":r.channel,"power":r.tx_power_dbm,"ssids":ssids})
+        json!({"id":r.id,"band":r.band,"enabled":r.enabled,"channel":r.channel,"width":r.width,"power":r.tx_power_dbm,"ssids":ssids})
     }).collect();
     json!({"radios":radios,"empty":bindings.is_empty()})
 }

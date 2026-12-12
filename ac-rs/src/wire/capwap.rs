@@ -7,8 +7,6 @@
 //! * the control header declares the element length as `bytes + 3`;
 //! * every captured vendor message carries `rid = 1, wbid = 1, t = 1`.
 
-pub const CONTROL_PORT: u16 = 5246;
-
 pub const VERSION: u8 = 0;
 pub const TYPE_CLEAR: u8 = 0;
 pub const TYPE_DTLS: u8 = 1;
@@ -183,7 +181,6 @@ pub struct Message {
     /// The full 32-bit type: the vendor WLAN messages are 0x0033dd01.
     pub msg_type: u32,
     pub sequence: u8,
-    pub flags: u8,
     pub elements: Vec<(u16, Vec<u8>)>,
     pub trailing: usize,
     pub size: usize,
@@ -235,7 +232,6 @@ pub fn decode_control(payload: &[u8]) -> Result<Message, String> {
     ]);
     let sequence = block[start + 4];
     let declared = u16::from_be_bytes([block[start + 5], block[start + 6]]) as usize;
-    let flags = block[start + 7];
     let body = &block[start + CONTROL_LEN..];
     let scope = if declared == body.len() + VENDOR_LENGTH_SKEW as usize {
         body.len()
@@ -248,7 +244,6 @@ pub fn decode_control(payload: &[u8]) -> Result<Message, String> {
     Ok(Message {
         msg_type,
         sequence,
-        flags,
         elements: decode_elements(&body[..scope])?,
         trailing,
         size: start + CONTROL_LEN + scope,

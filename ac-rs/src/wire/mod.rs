@@ -45,7 +45,6 @@ pub enum Command {
     /// balancing act on a station: a controller cannot move it, only let it go.
     Kick { mac: String, ap: String, band: u8 },
     Restart,
-    Stop,
 }
 
 /// What the console holds: a channel to the worker plus the version it applied.
@@ -77,6 +76,20 @@ impl EngineHandle {
             commands: None,
             applied: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// A handle whose consumer the test controls, for exercising enqueue
+    /// failures at the HTTP boundary without a real wire thread.
+    #[cfg(test)]
+    pub fn test_channel(capacity: usize) -> (EngineHandle, Receiver<Command>) {
+        let (tx, rx) = sync_channel(capacity);
+        (
+            EngineHandle {
+                commands: Some(tx),
+                applied: Arc::new(Mutex::new(None)),
+            },
+            rx,
+        )
     }
 
     pub fn apply(&self, config: Config, push: bool) -> Result<(), String> {
@@ -199,7 +212,6 @@ fn supervise(
                 config = next;
                 continue;
             }
-            Outcome::Stop => return,
             Outcome::Failed => {
                 {
                     let mut live = shared.lock();
@@ -207,10 +219,10 @@ fn supervise(
                     live.engine.phase = "error".to_string();
                     live.note("error", "wire engine stopped; retrying in two seconds");
                 }
-                match commands.recv_timeout(Duration::from_secs(2)) {
-                    Ok(Command::Apply { config: next, .. }) => config = *next,
-                    Ok(Command::Stop) => return,
-                    _ => {}
+                if let Ok(Command::Apply { config: next, .. }) =
+                    commands.recv_timeout(Duration::from_secs(2))
+                {
+                    config = *next;
                 }
                 continue;
             }
@@ -221,7 +233,6 @@ fn supervise(
 enum Outcome {
     Restart,
     Apply(Config),
-    Stop,
     Failed,
 }
 
@@ -518,6 +529,14 @@ impl Peer {
     }
 }
 
+/// Whether adopting `next` requires wireless work relative to `previous`.
+/// A caller's `push` flag is only a hint because an earlier wireless revision
+/// may have failed to enqueue; comparing against the engine's last effective
+/// configuration is what closes that gap.
+fn wire_work_required(previous: &Config, next: &Config, requested_push: bool) -> bool {
+    requested_push || !previous.local_only_change(next)
+}
+
 pub struct Engine {
     shared: Shared,
     config: Config,
@@ -537,6 +556,25 @@ struct BalanceState {
 }
 
 impl Engine {
+    /// Adopt one command after the socket-shape checks. The caller's `push` flag
+    /// is only a hint: a console-only change made while an earlier wireless
+    /// revision failed to enqueue still has to carry that earlier work, so the
+    /// decision is made against the configuration this engine actually holds.
+    fn adopt(&mut self, next: Config, requested_push: bool, version: &Mutex<Option<u64>>) -> bool {
+        let changed = next.version != self.config.version;
+        let push = wire_work_required(&self.config, &next, requested_push);
+        self.config = next;
+        *version.lock().unwrap() = Some(self.config.version);
+        if push {
+            self.requeue_all();
+        } else if changed {
+            self.shared
+                .lock()
+                .note("info", "配置只影响管理页面，AP 无需重新下发");
+        }
+        push
+    }
+
     /// An AP that already holds a service under some `wlan id` answers an add
     /// for that id with success and keeps the old SSID and key, so edits that
     /// only change a service never reach the air. Compare the plan with what
@@ -580,15 +618,9 @@ impl Engine {
                             return Outcome::Apply(*next);
                         }
                         let version_changed = next.version != self.config.version;
-                        self.config = *next;
-                        *version.lock().unwrap() = Some(self.config.version);
-                        if push && version_changed {
-                            self.requeue_all();
-                        } else if version_changed {
-                            self.shared.lock().note(
-                                "info",
-                                "配置只影响管理页面，AP 无需重新下发",
-                            );
+                        let next = *next;
+                        if self.adopt(next, push, version) && !version_changed {
+                            self.shared.lock().note("info", "已手动重新同步当前配置");
                         }
                     }
                     Command::Retry {mac,version,id,reply} => {
@@ -597,7 +629,6 @@ impl Engine {
                     }
                     Command::Kick { mac, ap, band } => self.kick(socket, &mac, &ap, band),
                     Command::Restart => return Outcome::Restart,
-                    Command::Stop => return Outcome::Stop,
                 }
             }
             if tick.elapsed() >= Duration::from_millis(250) {
@@ -1942,6 +1973,86 @@ mod delivery_tests {
         h.apply(Config::default(), true).unwrap();
         assert_eq!(h.applied_version(), None);
         assert!(h.apply(Config::default(), true).is_err());
+    }
+
+    #[test]
+    fn a_delayed_admin_change_still_carries_skipped_wireless_work() {
+        let mut wireless = Config::default();
+        wireless.version = 2;
+        wireless.services[0].ssid = "Synthetic-Skipped-Wireless".into();
+        let mut admin = wireless.clone();
+        admin.version = 3;
+        admin.ac.http_port = 18099;
+
+        // The engine only ever received the default revision: the administrative
+        // save must not mark the skipped wireless revision applied.
+        let mut engine = Engine {
+            shared: Shared::default(),
+            config: Config::default(),
+            identity: None,
+            templates: push::Templates::default(),
+            peers: HashMap::new(),
+            balance: BalanceState::default(),
+        };
+        let version = Mutex::new(None);
+        assert!(engine.adopt(admin.clone(), false, &version));
+        assert_eq!(*version.lock().unwrap(), Some(3));
+
+        // Once the wireless revision is effective, a later administrative-only
+        // revision is local and must not push again.
+        let mut engine = Engine {
+            shared: Shared::default(),
+            config: wireless.clone(),
+            identity: None,
+            templates: push::Templates::default(),
+            peers: HashMap::new(),
+            balance: BalanceState::default(),
+        };
+        assert!(!engine.adopt(admin, false, &version));
+    }
+
+    #[test]
+    fn a_manual_resync_of_the_same_revision_requests_work() {
+        let wireless = Config::default();
+        assert!(wire_work_required(&wireless, &wireless, true));
+        assert!(!wire_work_required(&wireless, &wireless, false));
+
+        let mut admin = wireless.clone();
+        admin.ac.http_port = 18099;
+        assert!(!wire_work_required(&wireless, &admin, false));
+        assert!(wire_work_required(&wireless, &admin, true));
+    }
+
+    #[test]
+    fn a_paused_consumer_resumes_and_carries_the_skipped_wireless_work() {
+        let (handle, rx) = EngineHandle::test_channel(1);
+        let initial = Config::default();
+        handle.apply(initial.clone(), false).unwrap();
+        let mut wireless = initial.clone();
+        wireless.version = 2;
+        wireless.services[0].ssid = "Synthetic-Paused-Wireless".into();
+        assert!(handle.apply(wireless.clone(), true).is_err());
+        assert!(matches!(rx.recv().unwrap(), Command::Apply { .. }));
+
+        let mut admin = wireless.clone();
+        admin.version = 3;
+        admin.ac.http_port = 18099;
+        handle.apply(admin, false).unwrap();
+        let command = rx.recv().unwrap();
+        let Command::Apply { config, push } = command else {
+            panic!("expected an apply command");
+        };
+        let mut engine = Engine {
+            shared: Shared::default(),
+            config: initial,
+            identity: None,
+            templates: push::Templates::default(),
+            peers: HashMap::new(),
+            balance: BalanceState::default(),
+        };
+        let version = Mutex::new(None);
+        assert!(engine.adopt(*config, push, &version));
+        assert_eq!(*version.lock().unwrap(), Some(3));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use crate::config::{format_mac, parse_mac, Config, Radio};
+use crate::config::{format_mac, parse_mac, Config, Radio, WidthPolicy};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -8,6 +8,10 @@ pub struct Tuning {
     pub id: u8,
     pub channel: Option<u16>,
     pub tx_power_dbm: Option<i8>,
+    /// `None` inherits. `Some(Auto)` is an explicit override that currently
+    /// resolves to the same automatic policy but is kept for the validated
+    /// fixed-width work.
+    pub width: Option<WidthPolicy>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +94,9 @@ impl Config {
                         if let Some(p) = tuning.tx_power_dbm {
                             r.tx_power_dbm = p;
                         }
+                        if let Some(w) = tuning.width {
+                            r.width = w;
+                        }
                     }
                 }
             }
@@ -161,7 +168,7 @@ mod tests {
     use serde_json::json;
     pub fn sample() -> Config {
         serde_json::from_value(json!({
-            "groups":[{"name":"east","policy":{"services":[],"radios":[{"id":1,"channel":11,"tx_power_dbm":14}]}}],
+            "groups":[{"name":"east","policy":{"services":[],"radios":[{"id":1,"channel":11,"tx_power_dbm":14,"width":"auto"}]}}],
             "devices":[{"mac":"02:00:00:00:00:01","group":"east","policy":{"radios":[{"id":1,"tx_power_dbm":16}]}}]
         })).unwrap()
     }
@@ -171,6 +178,7 @@ mod tests {
         assert!(c.problems().is_empty());
         let p = c.plan(&c.devices[0].mac);
         assert_eq!((p.radios[0].channel, p.radios[0].tx_power_dbm), (11, 16));
+        assert_eq!(p.radios[0].width, WidthPolicy::Auto);
         assert_eq!(p.services, Some(&[][..]));
         assert_eq!(c.plan("other").services, None);
         assert_eq!(c.plan("other").radios[0].channel, c.radios[0].channel);

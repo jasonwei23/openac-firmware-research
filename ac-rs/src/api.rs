@@ -292,11 +292,12 @@ fn save_and_apply(app: &Arc<App>, request: &Request) -> Response {
     };
     let result = {
         let mut store = app.store.lock().unwrap();
-        store.commit(incoming)
+        let previous_version = store.config().version;
+        (store.commit(incoming), previous_version)
     };
-    let commit = match result {
-        Ok(commit) => commit,
-        Err(error) => return conflict(app, error),
+    let (commit, previous_version) = match result {
+        (Ok(commit), previous) => (commit, previous),
+        (Err(error), _) => return conflict(app, error),
     };
     if !commit.changed {
         return Response::json(
@@ -305,12 +306,14 @@ fn save_and_apply(app: &Arc<App>, request: &Request) -> Response {
                 "version": commit.config.version,
                 "changed": false,
                 "push": false,
+                "pending_wire": false,
                 "applied": false,
             }),
         );
     }
     let version = commit.config.version;
     let push = commit.wire;
+    let engine_behind = app.engine.lock().unwrap().applied_version() != Some(previous_version);
     let result = {
         let engine = app.engine.lock().unwrap();
         engine.apply(commit.config, push)
@@ -321,13 +324,21 @@ fn save_and_apply(app: &Arc<App>, request: &Request) -> Response {
                 "info",
                 if push {
                     "配置已保存并提交，等待 AP 应答"
+                } else if engine_behind {
+                    "配置已保存；引擎将补发未完成的无线修改"
                 } else {
                     "配置已保存；仅管理页面设置变化，AP 无需重新下发"
                 },
             );
             Response::json(
                 200,
-                json!({ "version": version, "changed": true, "push": push, "applied": true }),
+                json!({
+                    "version": version,
+                    "changed": true,
+                    "push": push,
+                    "pending_wire": !push && engine_behind,
+                    "applied": true,
+                }),
             )
         }
         Err(error) => {
@@ -340,6 +351,7 @@ fn save_and_apply(app: &Arc<App>, request: &Request) -> Response {
                     "version": version,
                     "changed": true,
                     "push": push,
+                    "pending_wire": !push && engine_behind,
                     "applied": false,
                     "error": error,
                 }),
@@ -449,7 +461,7 @@ mod tests {
     use super::*;
     use crate::config::Store;
     use crate::state::Shared;
-    use crate::wire::EngineHandle;
+    use crate::wire::{Command, EngineHandle};
     use std::path::PathBuf;
 
     fn app(label: &str) -> (Arc<App>, PathBuf) {
@@ -460,10 +472,12 @@ mod tests {
         ));
         std::fs::create_dir(&dir).unwrap();
         let store = Store::open(dir.join("config.json")).unwrap();
+        let engine = EngineHandle::disabled();
+        engine.apply(store.config().clone(), false).unwrap();
         let app = Arc::new(App::new(
             store,
             Shared::default(),
-            EngineHandle::disabled(),
+            engine,
             "127.0.0.1:0".to_string(),
         ));
         (app, dir)
@@ -531,6 +545,7 @@ mod tests {
         let body: Value = serde_json::from_slice(&response.body).unwrap();
         assert_eq!(body["applied"], true);
         assert_eq!(body["push"], false);
+        assert_eq!(body["pending_wire"], false);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -587,6 +602,106 @@ mod tests {
         let response = status(&app, &request("GET", "/api/status", "log=full", vec![]));
         let body: Value = serde_json::from_slice(&response.body).unwrap();
         assert!(body["log"].as_array().is_some());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_full_queue_keeps_the_save_pending_and_a_later_admin_change_keeps_the_wire_work() {
+        let dir = std::env::temp_dir().join(format!(
+            "openac-api-queue-{}-{}",
+            std::process::id(),
+            now()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let store = Store::open(dir.join("config.json")).unwrap();
+        let (handle, rx) = EngineHandle::test_channel(1);
+        let app = Arc::new(App::new(
+            store,
+            Shared::default(),
+            handle,
+            "127.0.0.1:0".to_string(),
+        ));
+
+        // Fill the only slot with the revision the engine already holds.
+        let initial = saved(&app);
+        app.engine.lock().unwrap().apply(initial.clone(), false).unwrap();
+
+        let mut wireless = initial.clone();
+        wireless.services[0].ssid = "Synthetic-Queue-Wireless".into();
+        let response = save_and_apply(
+            &app,
+            &request("POST", "/api/config/apply", "", serde_json::to_vec(&wireless).unwrap()),
+        );
+        let body: Value = serde_json::from_slice(&response.body).unwrap();
+        assert_eq!(body["changed"], true);
+        assert_eq!(body["applied"], false);
+        assert_eq!(saved(&app).version, initial.version + 1);
+        assert_eq!(app.engine.lock().unwrap().applied_version(), None);
+        let body: Value =
+            serde_json::from_slice(&status(&app, &request("GET", "/api/status", "", vec![])).body)
+                .unwrap();
+        assert_eq!(body["pending_apply"], true);
+        assert_eq!(body["stored_version"], initial.version + 1);
+
+        // Drain the filler, then save an administrator-only change. Its command
+        // must still carry the wireless work relative to the engine's revision.
+        assert!(matches!(rx.try_recv().unwrap(), Command::Apply { .. }));
+        let mut admin = saved(&app);
+        admin.ac.http_port += 1;
+        let response = save_and_apply(
+            &app,
+            &request("POST", "/api/config/apply", "", serde_json::to_vec(&admin).unwrap()),
+        );
+        let body: Value = serde_json::from_slice(&response.body).unwrap();
+        assert_eq!(body["applied"], true);
+        assert_eq!(body["push"], false);
+        assert_eq!(body["pending_wire"], true);
+        let Command::Apply { config, push } = rx.try_recv().unwrap() else {
+            panic!("expected an apply command");
+        };
+        assert!(!push);
+        assert!(!initial.local_only_change(&config));
+        assert_eq!(saved(&app).version, initial.version + 2);
+        assert!(rx.try_recv().is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_disconnected_consumer_keeps_the_saved_revision_pending() {
+        let dir = std::env::temp_dir().join(format!(
+            "openac-api-disconnected-{}-{}",
+            std::process::id(),
+            now()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let store = Store::open(dir.join("config.json")).unwrap();
+        let (handle, rx) = EngineHandle::test_channel(8);
+        drop(rx);
+        let app = Arc::new(App::new(
+            store,
+            Shared::default(),
+            handle,
+            "127.0.0.1:0".to_string(),
+        ));
+        let initial = saved(&app);
+        let mut next = initial.clone();
+        next.services[0].ssid = "Synthetic-Disconnected-Wireless".into();
+        let response = save_and_apply(
+            &app,
+            &request("POST", "/api/config/apply", "", serde_json::to_vec(&next).unwrap()),
+        );
+        let body: Value = serde_json::from_slice(&response.body).unwrap();
+        assert_eq!(body["applied"], false);
+        assert_eq!(saved(&app).version, initial.version + 1);
+        assert_eq!(app.engine.lock().unwrap().applied_version(), None);
+
+        // A stale retry after a lost response is refused, not applied twice.
+        let response = save_and_apply(
+            &app,
+            &request("POST", "/api/config/apply", "", serde_json::to_vec(&initial).unwrap()),
+        );
+        assert_eq!(response.status, 409);
+        assert_eq!(saved(&app).version, initial.version + 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -136,7 +136,7 @@
       <div class="form-grid">
         <label>目标分组<select id="batch-group"></select></label>
         <label>别名前缀<input type="text" id="batch-prefix" placeholder="留空保留原名，填写后从 01 编号"></label>
-        <label>信道和功率<select id="batch-radio"><option value="keep">保留单台设置</option><option value="inherit">清除覆盖，跟随分组或全局</option></select></label>
+        <label>信道、频宽和功率<select id="batch-radio"><option value="keep">保留单台设置</option><option value="inherit">清除覆盖，跟随分组或全局</option></select></label>
         <label>无线服务<select id="batch-services"><option value="keep">保留单台设置</option><option value="inherit">跟随分组或全局</option><option value="set">指定服务</option></select></label>
       </div>
       <div class="policy-choices" id="batch-choices" hidden></div>
@@ -163,7 +163,7 @@
   </section>
 
   <section class="view" data-view="radios">
-    <div class="hint block">这里设置全局射频。分组和单台 AP 可在「AP 管理 → 分组与策略」覆盖信道和功率；实际生效值见「射频状态」。</div>
+    <div class="hint block">这里设置全局射频。分组和单台 AP 可在「AP 管理 → 分组与策略」覆盖信道、频宽和功率；实际生效值见「射频状态」。</div>
     <div class="cards" id="radio-cards"></div>
   </section>
 

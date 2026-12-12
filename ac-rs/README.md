@@ -9,6 +9,21 @@ APs otherwise, and because the wire protocol is fully specified by this
 repository's research: every payload the AP accepts is either built from a
 setting or reproduced from a capture, and nothing here is guessed.
 
+## v0.12 信道频宽、队列恢复与 OEM 核对
+
+本版对原厂 AC 做了只读隔离核对（TL-AC100 硬件 5.0 / 软件 1.0.7 Build 260208 Rel.50128n）：2.4G 的“频段带宽”提供自动/20/40MHz，5G 提供自动/20/40/80/160MHz。CAPWAP 元素 1028 仍只有已验证的自动选择器，固定档位与空口宽度的映射未验证，因此 OpenAC 只提供自动频宽，不写入固定 MHz。证据见 [`docs/channel-width-evidence.md`](docs/channel-width-evidence.md)，拓扑见 [`docs/oem-topology.md`](docs/oem-topology.md)，队列测试见 [`docs/queue-transport-tests.md`](docs/queue-transport-tests.md)，实施报告见 [`docs/release-report-0.12.0.md`](docs/release-report-0.12.0.md)。
+
+- 新增 `width: "auto"` 射频策略；旧的 `width_mhz: 20/80` 自动迁移为自动，加载或保存旧文件不会触发重新下发。
+- 射频设置显示“信道频宽”，分组/单台策略可显式覆盖；射频状态分别显示目标频宽和 AP 上报频宽，未解析到时显示“未上报”。
+- 修复队列顺序缺陷：管理项保存若发生在无线项入队失败之后，仍会按引擎最后生效配置补上无线工作，不再把未应用的无线修订标成已应用。
+- 同一版本的手动“重新同步”现在会真正触发队列，不再被 `version_changed` 守卫吞掉。
+- 增加满队列、消费者断开、管理项跨过失败无线项、重复/旧 ACK 等确定性测试。
+- 清理 7 条既有编译警告；安装匹配的 rustfmt 1.8.0 用于检查，但既有全仓库格式漂移未批量重排。
+
+```sh
+openac --config /var/tmp/openac-test/config.json --listen 127.0.0.1:18088 --no-wire --demo
+```
+
 ## v0.11 设置工作流与事件日志
 
 本版把日常配置收敛为「草稿 → 保存并应用 → 等待 AP 应答」一条路径，并按原厂 AC 的菜单重组界面。完整字段覆盖和证据分级见 [`docs/settings-coverage.md`](docs/settings-coverage.md)，操作步骤和回退见 [`docs/operator-guide.md`](docs/operator-guide.md)，本轮实施与验证结果见 [`docs/release-report-0.11.0.md`](docs/release-report-0.11.0.md)。

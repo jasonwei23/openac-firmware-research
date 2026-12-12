@@ -475,14 +475,18 @@ async function saveAndApply() {
     snapshot.version = result.version;
     state.config.version = result.version;
     state.saved = clone(snapshot);
-    state.lastSavePush = !!result.push;
+    state.lastSavePush = !!(result.push || result.pending_wire);
     recomputeDirty();
     if (credentialsChanged) {
       setCredentials(encodeLogin(snapshot.ac.admin_user, snapshot.ac.admin_password));
       subscribe();
     }
     if (result.applied) {
-      toast(result.push ? "已保存并提交，等待 AP 应答" : "已保存；仅管理设置变化，无需重新下发 AP", "ok");
+      toast(result.push
+        ? "已保存并提交，等待 AP 应答"
+        : result.pending_wire
+          ? "已保存；引擎将补发未完成的无线修改"
+          : "已保存；仅管理设置变化，无需重新下发 AP", "ok");
     } else {
       toast(`已保存，应用失败：${result.error || "协议引擎忙"}。可点击“重试应用”。`, "error");
     }
@@ -738,6 +742,7 @@ function planFor(mac) {
       if (!radio) continue;
       if (tuning.channel != null) radio.channel = tuning.channel;
       if (tuning.tx_power_dbm != null) radio.tx_power_dbm = tuning.tx_power_dbm;
+      if (tuning.width != null) radio.width = tuning.width;
     }
   }
   return plan;
@@ -1188,20 +1193,33 @@ function renderRadios() {
   clear(box);
   for (const radio of state.config.radios) {
     const channels = channelList(radio.id);
+    const width = widthControl(radio.width);
     box.append(el("div", { class: "card" }, [
       el("div", { class: "label", text: radio.band === "5g" ? "5 GHz" : "2.4 GHz" }),
       el("div", { class: "value" }, [`${radio.channel}`, el("small", { text: `信道 · ${radio.tx_power_dbm} dBm` })]),
       el("div", { class: "form-grid", style: "margin-top:12px" }, [
         field("信道", selectInput(radio.channel, channels.map((channel) => [channel, String(channel)]), (value) => mutate(() => { radio.channel = Number(value); }, true))),
+        field("信道频宽", width),
         field("发射功率 (dBm)", numberInput(radio.tx_power_dbm, (value) => mutate(() => { radio.tx_power_dbm = value; }), { min: 1, max: 30 })),
         field("接入信号阈值 (dBm，0 关闭)", numberInput(radio.rssi_kick_dbm, (value) => mutate(() => { radio.rssi_kick_dbm = value; }), { min: -95, max: 0 })),
         field("射频启用", toggle(radio.enabled, (value) => mutate(() => { radio.enabled = value; }, true))),
       ]),
       el("div", { class: "section-title", text: "说明" }),
       el("div", { class: "hint", text: "接入信号阈值只影响 AP 是否接受弱信号终端，独立于智能漫游和负载均衡。" }),
-      el("div", { class: "hint", text: "信道带宽由 AP 自动选择；抓包显示该选择器恒为自动，控制台不提供修改。" }),
+      el("div", { class: "hint", text: "信道频宽当前只提供自动：原厂表单有固定档位，但 CAPWAP 载荷始终使用自动选择器，固定档位尚未通过空口验证，因此不下发。" }),
     ]));
   }
+}
+
+function widthControl(value) {
+  const select = selectInput(value ?? "auto", [["auto", "自动（由 AP 决定）"]], () => {});
+  select.disabled = true;
+  select.title = "固定档位尚未通过空口验证，暂不提供";
+  return select;
+}
+
+function widthLabel(value) {
+  return value === "auto" || value == null ? "自动" : String(value);
 }
 
 $("#report-band").onchange = renderReports;
@@ -1244,9 +1262,15 @@ function renderReports() {
           el("div", { class: "muted", text: `${deviceFor(ap.mac)?.group || "全局"} · ${radioSource(ap.mac, radio.id, "channel")}信道 / ${radioSource(ap.mac, radio.id, "tx_power_dbm")}功率` }),
         ]),
         el("td", { text: radio.id === 1 ? "2.4 GHz" : "5 GHz" }),
-        el("td", { text: radio.enabled ? format(radio.channel, radio.tx_power_dbm) : "已关闭" }),
+        el("td", {}, [
+          el("div", { text: radio.enabled ? format(radio.channel, radio.tx_power_dbm) : "已关闭" }),
+          el("div", { class: "muted", text: `频宽 ${widthLabel(radio.width)}（${radioSource(ap.mac, radio.id, "width")}）` }),
+        ]),
         el("td", { text: radio.enabled ? services.map((service) => service.ssid + (service.hidden ? "（隐藏）" : "")).join("、") || "未分配" : "—" }),
-        el("td", { text: actual?.channel ? format(actual.channel, actual.power_dbm) : stateName(ap.state) }),
+        el("td", {}, [
+          el("div", { text: actual?.channel ? format(actual.channel, actual.power_dbm) : stateName(ap.state) }),
+          el("div", { class: "muted", text: `频宽 ${actual?.width_mhz ? `${actual.width_mhz} MHz` : "未上报"}` }),
+        ]),
         el("td", {}, [reported.join("、") || (ap.services_seen ? "空" : "—"), el("div", { class: "muted", text: ap.services_seen ? `${duration(elapsed(ap.services_seen))}前` : "" })]),
         el("td", { class: checks.length === 1 && checks[0] === "SSID 一致" ? "report-ok" : "report-check", text: checks.join(" · ") }),
         el("td", {}, [pushLabel(ap)]),
@@ -1303,7 +1327,7 @@ function renderProfiles() {
       const bands = radios.map((radio) => {
         const local = tunings.find((tuning) => tuning.id === radio.id);
         const base = parent?.policy.radios.find((tuning) => tuning.id === radio.id);
-        return el("span", { class: "tuning", text: `${radio.band} · ${radio.enabled ? `CH ${local?.channel ?? base?.channel ?? radio.channel} / ${local?.tx_power_dbm ?? base?.tx_power_dbm ?? radio.tx_power_dbm} dBm` : "已关闭"}` });
+        return el("span", { class: "tuning", text: `${radio.band} · ${radio.enabled ? `CH ${local?.channel ?? base?.channel ?? radio.channel} / ${local?.tx_power_dbm ?? base?.tx_power_dbm ?? radio.tx_power_dbm} dBm / 频宽 ${widthLabel(local?.width ?? base?.width ?? radio.width)}` : "已关闭"}` });
       });
       const members = devices.filter((device) => device.group === item.name).length;
       const remove = () => {
@@ -1343,8 +1367,10 @@ function editProfile(kind, original, mac = "") {
       const base = isDevice ? groups.find((group) => group.name === draft.group)?.policy.radios.find((item) => item.id === radio.id) : null;
       const inheritedChannel = base?.channel ?? radio.channel;
       const inheritedPower = base?.tx_power_dbm ?? radio.tx_power_dbm;
+      const inheritedWidth = base?.width ?? radio.width ?? "auto";
       body.append(
         field(`${band} 信道`, selectInput(tuning.channel ?? "", [["", `继承（${inheritedChannel}）`], ...channelList(radio.id).map((channel) => [channel, String(channel)])], (value) => { tuning.channel = value ? Number(value) : null; })),
+        field(`${band} 信道频宽`, selectInput(tuning.width ?? "", [["", `继承（${widthLabel(inheritedWidth)}）`], ["auto", "自动（AP 决定）"]], (value) => { tuning.width = value ? value : null; })),
         field(`${band} 功率 (dBm)`, selectInput(tuning.tx_power_dbm ?? "", [["", `继承（${inheritedPower}）`], ...Array.from({ length: 30 }, (_, index) => [index + 1, String(index + 1)])], (value) => { tuning.tx_power_dbm = value ? Number(value) : null; })),
       );
     }
@@ -1437,6 +1463,7 @@ function renderBatch() {
     const overrides = [];
     if (device?.policy.services != null) overrides.push("服务");
     if (device?.policy.radios.some((tuning) => tuning.channel != null)) overrides.push("信道");
+    if (device?.policy.radios.some((tuning) => tuning.width != null)) overrides.push("频宽");
     if (device?.policy.radios.some((tuning) => tuning.tx_power_dbm != null)) overrides.push("功率");
     rows.push([mac, name, ap?.ip || "—", stateName(ap?.state || "offline"), device?.group || "未分组", overrides.join("、") || "无"]);
   }
@@ -1486,7 +1513,7 @@ function batchSummary(device, plan) {
     const band = radio.band === "5g" ? "5 GHz" : "2.4 GHz";
     const local = device?.policy.radios.find((tuning) => tuning.id === radio.id);
     const base = parent?.radios.find((tuning) => tuning.id === radio.id);
-    lines.push(el("div", { class: "batch-band", text: `${band} · ${radio.enabled ? `信道 ${radio.channel}（${source(local?.channel, base?.channel)}） · ${radio.power} dBm（${source(local?.tx_power_dbm, base?.tx_power_dbm)}）` : "停用"}` }));
+    lines.push(el("div", { class: "batch-band", text: `${band} · ${radio.enabled ? `信道 ${radio.channel}（${source(local?.channel, base?.channel)}） · 频宽 ${widthLabel(radio.width)} · ${radio.power} dBm（${source(local?.tx_power_dbm, base?.tx_power_dbm)}）` : "停用"}` }));
     if (radio.enabled) lines.push(el("div", { class: "muted", text: `服务 · ${radio.ssids.join("、") || "无服务"}` }));
   }
   return el("div", {}, lines);

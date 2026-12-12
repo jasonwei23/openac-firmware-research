@@ -41,6 +41,7 @@
 | AP 管理 → AP 列表 | 分组 | `devices[].group` | 分组名或空 | 引用存在 | 空 | 单台 | 改变后触发 AP 重新同步 | `Config::plan` | 单元：`layered_and_isolated` |
 | AP 管理 → 分组与策略 | 分组名称 | `groups[].name` | 1–64 字节 | 非空/唯一 | — | — | 仅组织作用 | `validate_profiles` | 单元：`reject_bad_profiles` |
 | AP 管理 → 分组与策略 | 信道 | `policy.radios[].channel` | 频段内合法信道或空 | `valid_channel` | 空=继承 | 单台 > 分组 > 全局 | 元素 1028；触发 AP 重新同步 | `radio::configured_block` | 单元：`defaults_match_the_recording` |
+| AP 管理 → 分组与策略 | 信道频宽 | `policy.radios[].width` | 仅 `auto` 或空 | 枚举 | 空=继承 | 单台 > 分组 > 全局 | 当前始终自动；不写入固定 MHz | `Config::plan`、`width_note` | 单元：继承；浏览器：来源显示 |
 | AP 管理 → 分组与策略 | 功率 | `policy.radios[].tx_power_dbm` | 1–30 dBm 或空 | 范围 | 空=继承 | 单台 > 分组 > 全局 | 元素 1041；触发 AP 重新同步 | `radio::configured_block` | 单元：同上；实机信道/功率已验证 |
 | AP 管理 → 分组与策略 | 无线服务 | `policy.services` | 服务 ID 列表或 null | 引用存在/唯一 | null=继承 | 单台 > 分组 > 全局 | 显式空列表会移除该范围全部受管 SSID | `Plan::bindings` | 单元：`reject_bad_profiles`；浏览器：批量和范围 |
 | AP 管理 → 批量配置 | 分组/别名/继承/服务 | 派生 `devices` | 1–256 台 | `Batch::preview` | — | 单台 | 只写草稿；保存并应用后下发 | `batch.rs` | 单元：批量测试；浏览器：预览 |
@@ -48,7 +49,7 @@
 | 射频管理 → 射频设置 | 发射功率 | `radios[].tx_power_dbm` | 1–30 dBm | 范围 | 20/23 | 全局 | 元素 1041 | `radio::configured_block` | 实机功率已变更 |
 | 射频管理 → 射频设置 | 射频启用 | `radios[].enabled` | 布尔 | 无 | 开启 | 全局 | 元素 31；关闭后不发送服务 | `Plan::bindings` | 单元 |
 | 射频管理 → 射频设置 | 接入信号阈值 | `radios[].rssi_kick_dbm` | −95–0 dBm，0 关闭 | 范围 | 0 | 全局 | private 8；独立于漫游和均衡 | `radio::configured_block` | 单元：字节布局 |
-| 射频管理 → 射频设置 | 信道带宽 | `radios[].width_mhz` | 只读 | — | 20/80 | 全局 | **不发送**；抓包中恒为自动 | `width_note` 注释 | 文档；实机 5G 仍为 80 MHz |
+| 射频管理 → 射频设置 | 信道频宽 | `radios[].width` | 仅 `auto` | 枚举 | `auto` | 全局 | **固定档位不发送**；元素 1028 保持自动选择器 2 | `width_note`、`radio::configured_block` | OEM 只读检查：2.4G 自动/20/40，5G 自动/20/40/80/160；空口固定档位映射未验证 |
 | 射频管理 → 高级速率设置 | 11a/b/g 基本/支持/组播 | `rates.*` | 速率代码 1–255；组播 -1 | `rate_bytes` | 抓包模板 | 全局 | 仅 `manage_rates=true` 时下发 | `settings::rate_bytes` | 单元：`roaming_and_rate_fields_are_scoped` |
 | 射频管理 → 高级速率设置 | 清零 11n/ac/ax | `rates.disable_11n/ac/ax` | 布尔 | 无 | 否 | 全局 | 同上；实验功能 | `settings.rs`、`radio.rs` | 单元；实机未观察到预期协商变化 |
 | 射频管理 → 高级速率设置 | 自定义速率下发 | `manage_rates` | 默认/自定义 | 关闭时忽略草稿 | 默认 | 全局 | 打开后触发 AP 重新同步 | `Settings::new` | 单元：`reject_bad_drafts_only_when_managed` |
@@ -77,7 +78,7 @@
 | 项目 | 原因 | 处理 |
 | --- | --- | --- |
 | 频段引导 | 只存储，没有对应的私有元素或控制器动作 | 界面只显示不可用说明 |
-| 射频信道带宽 | 抓包中选择器恒为自动，改值未改变空口 | 只读说明，不提供可编辑值 |
+| 射频固定信道频宽 | OEM 有 2.4G 自动/20/40、5G 自动/20/40/80/160，但 CAPWAP 元素 1028 恒为自动选择器，固定档位与空口宽度映射未验证 | 只提供自动；固定档位不提供、不写入 |
 | 服务客户端上限 | 当前固件没有可用的下发字段 | 从服务编辑器中移除，保留旧配置值 |
 | 企业级/RADIUS | AP 固件对 encryption 2/3 无应答、无 BSS | 界面不提供；后端校验拒绝 |
 | 速率自定义 | 实机应答后终端协商速率未观察到预期变化 | 标记实验，`manage_rates` 默认关闭 |
@@ -91,6 +92,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 无线服务 SSID/密钥/频段 | 是 | 是 | 是 | 是 | 是（私有 30） | 是（2.4/5G 服务替换原厂） |
 | 射频信道/功率/启用 | 是 | 是 | 是 | 是 | 是 | 是（信道与功率实机变更） |
+| 射频信道频宽 | 仅自动 | 是（`auto`） | 随射频同步 | 不适用（未下发固定值） | 否（无宽度上报解析） | 否（固定档位未验证） |
 | 802.11k/v/r | 是 | 是 | 是 | 是 | 否（beacon 需抓包） | 是（beacon 能力位） |
 | 漫游阈值/剔除 | 是 | 是 | 是 | 是 | 部分 | 否 |
 | 负载均衡 | 是 | 是 | 控制器动作 | 踢下线成功 | 客户端重新关联 | 是（单客户端） |

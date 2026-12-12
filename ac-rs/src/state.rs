@@ -527,12 +527,6 @@ impl Live {
         entry
     }
 
-    pub fn forget_ap(&mut self, mac: &str) {
-        self.aps.remove(mac);
-        self.drop_ap_clients(mac, "AP 已移除");
-        self.touch();
-    }
-
     /// Synthetic state for the isolated `--no-wire --demo` instance only. It
     /// lets the browser tests exercise every progress label without an AP.
     pub fn seed_demo(&mut self) {
@@ -622,7 +616,7 @@ impl Live {
                         id: 1,
                         band: "2.4G".to_string(),
                         channel: 6,
-                        width_mhz: 20,
+                        width_mhz: 0,
                         power_dbm: 19,
                         clients: 0,
                         channel_load: Some(20),
@@ -632,7 +626,7 @@ impl Live {
                         id: 2,
                         band: "5G".to_string(),
                         channel: 149,
-                        width_mhz: 80,
+                        width_mhz: 0,
                         power_dbm: 22,
                         clients: 0,
                         channel_load: Some(12),

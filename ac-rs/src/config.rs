@@ -26,12 +26,25 @@ fn default_ac_name() -> String {
     "TL-AC100".to_string()
 }
 
-fn default_true() -> bool {
-    true
+/// The radio's channel width policy. Only `auto` is accepted today: the OEM
+/// form offers 20/40 MHz on 2.4 GHz and 20/40/80/160 MHz on 5 GHz, but element
+/// 1028 has always carried the captured automatic selector and no mapping from
+/// the OEM choice to those bytes has been verified on the air. Keeping the
+/// policy explicit lets old `width_mhz` files migrate to automatic behaviour
+/// without pretending a fixed width is being sent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidthPolicy {
+    #[default]
+    Auto,
 }
 
-fn default_channel_width() -> u16 {
-    20
+impl WidthPolicy {
+    pub fn label(self) -> &'static str {
+        match self {
+            WidthPolicy::Auto => "自动（由 AP 决定）",
+        }
+    }
 }
 
 fn default_control_port() -> u16 {
@@ -54,17 +67,6 @@ pub enum SecurityMode {
 }
 
 impl SecurityMode {
-    /// The vendor's `encryption` enum, which is what private 99 carries.
-    pub fn vendor_code(self) -> u8 {
-        match self {
-            SecurityMode::Open => 0,
-            SecurityMode::Wpa => 1,
-            SecurityMode::Wpa2 => 2,
-            SecurityMode::Wpa3 => 4,
-            SecurityMode::Enterprise => 3,
-        }
-    }
-
     pub fn needs_psk(self) -> bool {
         matches!(
             self,
@@ -74,16 +76,6 @@ impl SecurityMode {
 
     pub fn needs_radius(self) -> bool {
         matches!(self, SecurityMode::Enterprise)
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            SecurityMode::Open => "开放",
-            SecurityMode::Wpa => "WPA/WPA2-PSK",
-            SecurityMode::Wpa2 => "WPA2-PSK",
-            SecurityMode::Wpa3 => "WPA2/WPA3-SAE",
-            SecurityMode::Enterprise => "WPA/WPA2-企业",
-        }
     }
 }
 
@@ -155,7 +147,9 @@ pub struct Radio {
     pub id: u8,
     pub band: String,
     pub channel: u16,
-    pub width_mhz: u16,
+    /// `auto` is the only validated policy; the legacy `width_mhz` field is
+    /// ignored when an older file is loaded.
+    pub width: WidthPolicy,
     pub tx_power_dbm: i8,
     pub enabled: bool,
     /// Below this the AP should tell clients to look elsewhere; 0 disables it.
@@ -168,7 +162,7 @@ impl Default for Radio {
             id: 1,
             band: "2.4g".to_string(),
             channel: 6,
-            width_mhz: default_channel_width(),
+            width: WidthPolicy::Auto,
             tx_power_dbm: 20,
             enabled: true,
             rssi_kick_dbm: 0,
@@ -506,7 +500,7 @@ impl Default for Config {
                     id: 2,
                     band: "5g".to_string(),
                     channel: 36,
-                    width_mhz: 80,
+                    width: WidthPolicy::Auto,
                     tx_power_dbm: 23,
                     enabled: true,
                     rssi_kick_dbm: 0,
@@ -716,13 +710,6 @@ impl Config {
 
     pub fn service(&self, id: u32) -> Option<&Service> {
         self.services.iter().find(|service| service.id == id)
-    }
-
-    /// The next free service id, which is the smallest unused one so a deleted
-    /// service's slot is reused instead of the numbering drifting.
-    pub fn next_service_id(&self) -> Option<u32> {
-        (0..=u32::from(MAX_WLAN_ID))
-            .find(|id| self.services.iter().all(|service| service.id != *id))
     }
 }
 
@@ -1063,6 +1050,17 @@ mod tests {
         assert_eq!(format_mac(&raw), DEFAULT_AC_MAC);
         assert!(parse_mac("24:5a:5f:46:d4").is_err());
     }
+
+    #[test]
+    fn legacy_width_mhz_migrates_to_auto() {
+        let mut value = serde_json::to_value(Config::default()).unwrap();
+        value["radios"][0]["width_mhz"] = json!(80);
+        let parsed: Config = serde_json::from_value(value).unwrap();
+        assert_eq!(parsed.radios[0].width, WidthPolicy::Auto);
+        let written = serde_json::to_value(&parsed).unwrap();
+        assert!(written["radios"][0].get("width_mhz").is_none());
+        assert_eq!(written["radios"][0]["width"], json!("auto"));
+    }
 }
 
 #[cfg(test)]
@@ -1097,6 +1095,21 @@ mod commit_tests {
         changed = commit.config.clone();
         let commit = store.commit(changed).unwrap();
         assert!(!commit.changed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_old_width_file_does_not_trigger_a_push() {
+        let (dir, _) = temp_store("legacy-width");
+        let path = dir.join("config.json");
+        let mut value = serde_json::to_value(Config::default()).unwrap();
+        value["radios"][0]["width_mhz"] = json!(80);
+        std::fs::write(&path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+        let mut store = Store::open(path).unwrap();
+        assert_eq!(store.config().radios[0].width, WidthPolicy::Auto);
+        let commit = store.commit(store.config().clone()).unwrap();
+        assert!(!commit.changed);
+        assert!(!commit.wire);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

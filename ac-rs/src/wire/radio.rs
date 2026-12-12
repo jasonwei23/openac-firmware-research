@@ -15,7 +15,7 @@
 
 use super::capwap;
 use super::wlan::vendor_element;
-use crate::config::Radio;
+use crate::config::{Radio, WidthPolicy};
 
 const ELEMENT_RADIO_ADMIN_STATE: u16 = 31;
 const ELEMENT_DSS_CONTROL: u16 = 1028;
@@ -57,9 +57,8 @@ const BANDWIDTH_AUTO: u8 = 2;
 
 /// What the console shows for a radio's width: whatever the AP chose. Kept as a
 /// function so the reason lives in one place.
-pub fn width_note(width_mhz: u16) -> &'static str {
-    let _ = width_mhz;
-    "由 AP 自动决定（未下发）"
+pub fn width_note(width: WidthPolicy) -> &'static str {
+    width.label()
 }
 
 fn rate_set_payload(radio_id: u8) -> Vec<u8> {
@@ -165,7 +164,7 @@ mod tests {
             id: if band == "5g" { 2 } else { 1 },
             band: band.to_string(),
             channel,
-            width_mhz: 20,
+            width: WidthPolicy::Auto,
             tx_power_dbm: power,
             enabled: true,
             rssi_kick_dbm: -80,
@@ -184,15 +183,13 @@ mod tests {
 
     #[test]
     fn the_bandwidth_selector_stays_at_the_captured_value() {
-        // Writing 20/40/80 into element 1028 changed nothing on the air, so the
-        // console's width is not sent and the captured 2 stays.
-        for width in [0u16, 20, 40, 80, 160] {
-            let mut settings = radio("5g", 40, 20);
-            settings.width_mhz = width;
-            let block = radio_block(&settings);
-            let elements = capwap::decode_elements(&block).unwrap();
-            assert_eq!(elements[1].1[3], 2, "{width} MHz");
-        }
+        // The OEM form offers fixed widths, but every capture carries selector
+        // 2 and no fixed-width mapping has been verified, so automatic is the
+        // only policy sent.
+        let settings = radio("5g", 40, 20);
+        let block = radio_block(&settings);
+        let elements = capwap::decode_elements(&block).unwrap();
+        assert_eq!(elements[1].1[3], 2);
     }
 
     #[test]
