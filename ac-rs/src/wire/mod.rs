@@ -6,9 +6,11 @@
 //! away and build a new one from the current configuration.
 
 mod capwap;
+mod clients;
 mod crypto;
 mod dtls;
 mod push;
+mod radio;
 mod wlan;
 
 use crate::config::Config;
@@ -24,6 +26,9 @@ use std::time::Duration;
 /// RFC 5415 6.1 result codes.
 const RESULT_SUCCESS: u32 = 0;
 const RESULT_UNRECOGNIZED_REQUEST: u32 = 19;
+/// How long a client may go unmentioned before the console drops it. The AP
+/// sends a client table every few seconds, so this is generous on purpose.
+const CLIENT_IDLE_SECONDS: u64 = 300;
 
 pub enum Command {
     Apply(Box<Config>),
@@ -202,7 +207,10 @@ struct Peer {
     /// System payloads still to send, one per incoming datagram, which is how
     /// the vendor paces them.
     queue: VecDeque<Vec<u8>>,
-    /// The service steps that follow the system burst.
+    /// The per-radio blocks, one message each, between the system burst and the
+    /// services.
+    radios: VecDeque<Vec<u8>>,
+    /// The service steps that follow the radio blocks.
     steps: VecDeque<Step>,
     state: &'static str,
     /// The last DTLS complaint, so a retrying AP does not fill the log.
@@ -227,6 +235,7 @@ impl Peer {
             mac: String::new(),
             sequence: 0,
             queue: VecDeque::new(),
+            radios: VecDeque::new(),
             steps: VecDeque::new(),
             state: "discovering",
             last_error: String::new(),
@@ -284,10 +293,12 @@ impl Engine {
             .collect();
         let running = addresses.len();
         let blocks = self.system_blocks();
+        let radios = self.radio_blocks();
         for address in addresses {
             let steps = self.service_steps();
             if let Some(peer) = self.peers.get_mut(&address) {
                 peer.queue = blocks.clone().into();
+                peer.radios = radios.clone().into();
                 peer.steps = steps;
             }
         }
@@ -349,18 +360,43 @@ impl Engine {
         steps
     }
 
-    /// The address elements the vendor puts first, then the recorded burst.
+    /// The recorded burst, with its per-radio frames replaced by blocks built
+    /// from the console's settings, and closed with the AC's own checksum.
+    ///
+    /// Replacing in place is what makes a retune take: an AP accepts a lone
+    /// radio block with result 0 and does not retune, while the same bytes in
+    /// the position the vendor sends them do.
     fn system_blocks(&self) -> Vec<Vec<u8>> {
-        let mut blocks = Vec::with_capacity(push::recorded_system().len() + 1);
+        let mut blocks = Vec::with_capacity(push::recorded_system().len() + 2);
         if let Ok(address) = push::control_ipv4(&self.config.ac.ipv4) {
             let mut block = address;
             block.extend_from_slice(&push::local_ipv6());
             blocks.push(block);
         }
         for block in push::recorded_system() {
-            blocks.push(block.clone());
+            match self.replace_radio(block) {
+                Some(replacement) => blocks.push(replacement),
+                None => blocks.push(block.clone()),
+            }
         }
         blocks
+    }
+
+    /// One Configuration Update per radio, built from the console's settings.
+    fn radio_blocks(&self) -> Vec<Vec<u8>> {
+        self.config.radios.iter().map(radio::radio_block).collect()
+    }
+
+    /// One recorded frame, rebuilt when it is a per-radio block.
+    fn replace_radio(&self, block: &[u8]) -> Option<Vec<u8>> {
+        let elements = capwap::decode_elements(block).ok()?;
+        let kinds: Vec<u16> = elements.iter().take(5).map(|(kind, _)| *kind).collect();
+        if kinds != [31, 1028, 1030, 1041, 1046] {
+            return None;
+        }
+        let radio_id = *elements.first()?.1.first()?;
+        let radio = self.config.radios.iter().find(|radio| radio.id == radio_id)?;
+        Some(radio::radio_block(radio))
     }
 
     fn handle(&mut self, socket: &UdpSocket, datagram: &[u8], peer_address: SocketAddr) {
@@ -539,7 +575,9 @@ impl Engine {
                 }
                 capwap::MSG_CHANGE_STATE_REQUEST => {
                     let blocks = self.system_blocks();
+                    let radios = self.radio_blocks();
                     let steps = self.service_steps();
+                    let radio_count = radios.len();
                     let services = steps
                         .iter()
                         .filter(|step| matches!(step, Step::Add { .. }))
@@ -547,6 +585,7 @@ impl Engine {
                     self.touch_peer(peer_address, |peer| {
                         peer.state = "run";
                         peer.queue = blocks.into();
+                        peer.radios = radios.into();
                         peer.steps = steps;
                     });
                     {
@@ -559,7 +598,7 @@ impl Engine {
                         live.note(
                             "info",
                             format!(
-                                "{peer_address}: reached Run, pushing the system burst and {services} service add(s)"
+                                "{peer_address}: reached Run, pushing the system burst, {radio_count} radio block(s) and {services} service add(s)"
                             ),
                         );
                         if let Some(entry) = live.aps.get_mut(&mac) {
@@ -577,14 +616,25 @@ impl Engine {
                     )
                 }
                 capwap::MSG_WTP_EVENT_REQUEST => {
+                    let (replies, before_result) = self.client_events(peer_address, &message);
                     {
                         let mut live = self.shared.lock();
                         live.counters.events += 1;
                     }
+                    let result = push::result_code(RESULT_SUCCESS);
+                    let elements = if before_result {
+                        let mut block = replies;
+                        block.extend(result);
+                        block
+                    } else {
+                        let mut block = result;
+                        block.extend(replies);
+                        block
+                    };
                     capwap::encode_control(
                         capwap::MSG_WTP_EVENT_RESPONSE,
                         sequence,
-                        &push::result_code(RESULT_SUCCESS),
+                        &elements,
                         capwap::VENDOR_HEADER,
                         true,
                     )
@@ -621,6 +671,102 @@ impl Engine {
             };
             self.send_message(socket, peer_address, &reply);
         }
+    }
+
+    /// Feed the client-related private elements of a WTP Event Request.
+    ///
+    /// Returns the elements to answer with, and whether they must come *before*
+    /// the result code: the vendor puts them first when it answers the AP's own
+    /// configuration checksum, and after it for everything else.
+    fn client_events(&mut self, peer_address: SocketAddr, message: &capwap::Message) -> (Vec<u8>, bool) {
+        let ap_mac = self
+            .peers
+            .get(&peer_address)
+            .map(|peer| peer.mac.clone())
+            .unwrap_or_default();
+        let mut replies = Vec::new();
+        let mut before_result = false;
+        let mut lines: Vec<String> = Vec::new();
+        for (kind, body) in &message.elements {
+            if *kind != clients::EL_VENDOR {
+                continue;
+            }
+            let Some(vendor) = clients::parse_vendor(body) else {
+                continue;
+            };
+            match clients::decode(vendor.private_type, vendor.payload) {
+                Some(clients::Event::Associated { mac, rssi, band }) => {
+                    if let Some(reply) = clients::association_reply(vendor.payload) {
+                        replies.extend(wlan::vendor_element(
+                            clients::PRIVATE_STA_ASSOC_RES,
+                            &reply,
+                            0,
+                            clients::PRIVATE_STA_ASSOC_RES,
+                        ));
+                    }
+                    self.shared.lock().client_associated(&mac, &ap_mac, rssi, band);
+                    lines.push(format!("{mac} associated at {rssi} dBm"));
+                }
+                Some(clients::Event::Disassociated { mac }) => {
+                    self.shared.lock().client_removed(&mac);
+                    lines.push(format!("{mac} left"));
+                }
+                Some(clients::Event::Address { mac, ipv4 }) => {
+                    self.shared.lock().client_address(&mac, &ipv4);
+                }
+                Some(clients::Event::Statistics(records)) => {
+                    let batch: Vec<(String, u8, i32)> = records
+                        .iter()
+                        .map(|record| (record.mac.clone(), record.band, record.rssi))
+                        .collect();
+                    self.shared.lock().client_statistics(&batch, &ap_mac);
+                }
+                Some(clients::Event::Services(services)) => {
+                    let names: Vec<String> = services
+                        .iter()
+                        .map(|(radio, ssid)| format!("r{radio}:{ssid}"))
+                        .collect();
+                    let serving_changed = self.shared.lock().ap_services(&ap_mac, &services);
+                    if serving_changed {
+                        lines.push(format!("serving {}", names.join(" ")));
+                    }
+                }
+                Some(clients::Event::RadioInfo { radio, mode, channel, power }) => {
+                    let _ = mode;
+                    let moved = self.shared.lock().ap_radio(&ap_mac, radio, channel as u16, power as i32);
+                    if moved {
+                        lines.push(format!("radio {radio} on channel {channel} at {power} dBm"));
+                    }
+                }
+                None => {}
+            }
+            if vendor.private_type == clients::PRIVATE_CONFIG_CHECKSUM {
+                // The answer the AP waits for before it applies a radio block.
+                replies.extend(wlan::vendor_element(
+                    clients::PRIVATE_CONFIG_CHECK_RESULT,
+                    &[1],
+                    0,
+                    0,
+                ));
+                before_result = true;
+            }
+        }
+        {
+            // A link that dies without a departure report would otherwise stay
+            // on the console forever; the AP's periodic reports keep the rest
+            // of the table fresh.
+            let mut live = self.shared.lock();
+            for mac in live.expire_clients(CLIENT_IDLE_SECONDS) {
+                live.note("info", format!("{ap_mac}: {mac} timed out"));
+            }
+        }
+        if !lines.is_empty() {
+            let mut live = self.shared.lock();
+            for line in lines {
+                live.note("info", format!("{ap_mac}: {line}"));
+            }
+        }
+        (replies, before_result)
     }
 
     fn join_response(&self, sequence: u8) -> Vec<u8> {
@@ -682,6 +828,7 @@ impl Engine {
     fn send_one_pending(&mut self, socket: &UdpSocket, peer_address: SocketAddr) {
         enum Next {
             System(Vec<u8>),
+            Radio(Vec<u8>),
             Step(Step),
             Done,
         }
@@ -694,9 +841,12 @@ impl Engine {
             }
             match peer.queue.pop_front() {
                 Some(block) => Next::System(block),
-                None => match peer.steps.pop_front() {
-                    Some(step) => Next::Step(step),
-                    None => Next::Done,
+                None => match peer.radios.pop_front() {
+                    Some(block) => Next::Radio(block),
+                    None => match peer.steps.pop_front() {
+                        Some(step) => Next::Step(step),
+                        None => Next::Done,
+                    },
                 },
             }
         };
@@ -706,7 +856,7 @@ impl Engine {
             .map(|peer| peer.next_sequence())
             .unwrap_or(0);
         let message = match next {
-            Next::System(block) => capwap::encode_control(
+            Next::System(block) | Next::Radio(block) => capwap::encode_control(
                 capwap::MSG_CONFIG_UPDATE_REQUEST,
                 sequence,
                 &block,

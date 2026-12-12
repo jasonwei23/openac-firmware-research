@@ -16,11 +16,13 @@ setting or reproduced from a capture, and nothing here is guessed.
 | Discovery, DTLS 1.0 (RSA key exchange, AES-256-CBC-SHA), Join, Configuration Status, Change State, Echo, Reset | **working against both bench APs** |
 | The system configuration push | the captured vendor burst, 65 elements, paced one per AP datagram as the vendor does |
 | **WLAN services from the console** | built as element 1024 plus private 99, followed by the private-69 bandwidth control, the private-192 key extension and the per-service checksum, radio by radio; **a 2.4/5 GHz service set from the console replaced the vendor's on the air** |
+| **Radios from the console** | each radio is built from the settings (channel, width, power, rate set) and pushed after the system burst and before the services, because the captured vendor burst carries no per-radio frames; **both APs moved from ch6/ch40 to the configured ch1/ch149 on the air** |
+| **Client table from the AP reports** | association (private 2), departure (private 3/90), address (77), client table (82) and the radio/service lists (37/30): **a real client showed up with its MAC, band, RSSI and AP**, and a client no AP mentions for five minutes is dropped |
 | Session recovery | a failed DTLS session is dropped so the AP's next ClientHello starts clean |
 | Engine supervision | the wire engine runs on its own thread and is rebuilt on demand; the console never blocks on it |
 | Console: configuration, validation, atomic persistence | working |
 | Console: live APs, live log, counters, SSE push | working |
-| Console: radio, rates, roaming, defences, free-auth | editable and stored, **their payloads are not built yet** |
+| Console: radio, rates, roaming, defences, free-auth | editable and stored; radio settings are pushed, the rest are not built yet |
 
 Two things learned on the air while doing this. A service whose `wlan_id` the AP
 already holds from a previous controller can be acknowledged with result 0 and
@@ -37,7 +39,7 @@ Debian 13 / Proxmox, no toolchain needed beyond the distribution's:
 ```bash
 apt-get install -y --no-install-recommends rustc cargo pkg-config libssl-dev
 cargo build --release          # target/release/openac
-cargo test --release           # 20 unit tests: framing, PRF, records, templates
+cargo test --release           # 39 unit tests: framing, PRF, records, templates, radio and client decoders
 ```
 
 `openssl` (the system library) is used for RSA and AES only; the DTLS state
@@ -95,6 +97,9 @@ src/wire/mod.rs    UDP socket, per-AP state machine, push pacing
 src/wire/dtls.rs   DTLS 1.0 server: records, cookie exchange, handshake, ciphers
 src/wire/crypto.rs TLS 1.0 PRF, HMAC, AES-CBC, RSA unwrap, identity loading
 src/wire/capwap.rs CAPWAP headers, control messages, message elements
+src/wire/radio.rs  the per-radio configuration block built from `config.radios`
+src/wire/wlan.rs   the per-service block (element 1024, private 99/69/192)
+src/wire/clients.rs what the AP reports about clients, radios and services
 src/wire/push.rs   the recorded system burst and the three recorded templates
 ```
 
@@ -114,11 +119,12 @@ Every call needs `Authorization: Basic base64(user:password)`.
 
 ## Next
 
-1. Build the radio block from `config.radios` (`radio.py` has every offset), so
-   channel, width and power come from the console instead of the captured burst.
-2. Parse the AP's private reports into the client table (private 2, 30, 37).
-3. The defence payloads (71/72/97/98) and the two free-auth tables (42), both
+1. The defence payloads (71/72/97/98) and the two free-auth tables (42), both
    already decoded in this repository.
-4. Roaming (87), band navigation and rate sets.
-5. Remove the service ids a takeover does not own, which is what the id-0
+2. Roaming (87), band navigation and rate sets; the bandwidth selector is
+   pushed as `auto` and the rate windows are replayed from the capture.
+3. Remove the service ids a takeover does not own, which is what the id-0
    finding above asks for.
+4. The per-client SSID. The AP reports a client's MAC, band and RSSI but not
+   which BSS it joined, so the console shows a dash until someone works out the
+   field (private 2's six trailing bytes are the only candidate).

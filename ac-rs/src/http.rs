@@ -231,6 +231,7 @@ fn events(app: &Arc<App>, mut stream: TcpStream, request: &Request) -> std::io::
             last = snapshot.revision;
             let payload = serde_json::json!({
                 "revision": snapshot.revision,
+                "uptime": now().saturating_sub(app.started),
                 "engine": snapshot.engine,
                 "aps": snapshot.aps,
                 "clients": snapshot.clients,

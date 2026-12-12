@@ -70,6 +70,9 @@ pub struct Client {
     pub rx_kbps: u32,
     pub tx_kbps: u32,
     pub online_s: u64,
+    /// Last time the AP mentioned this client, which is not serialised.
+    #[serde(skip)]
+    pub last_seen: u64,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -123,6 +126,178 @@ pub struct Live {
 impl Live {
     pub fn touch(&mut self) {
         self.revision += 1;
+    }
+
+    /// A client associated to `ap_mac`; the SSID is not in the report.
+    pub fn client_associated(&mut self, mac: &str, ap_mac: &str, rssi: i32, band: Option<u8>) {
+        let now = now();
+        let band_name = match band {
+            Some(1) => "2.4G".to_string(),
+            Some(2) => "5G".to_string(),
+            _ => String::new(),
+        };
+        let entry = self.clients.entry(mac.to_string()).or_insert_with(|| Client {
+            mac: mac.to_string(),
+            ip: String::new(),
+            ssid: String::new(),
+            ap_mac: ap_mac.to_string(),
+            band: band_name.clone(),
+            rssi,
+            rx_kbps: 0,
+            tx_kbps: 0,
+            online_s: now,
+            last_seen: now,
+        });
+        entry.ap_mac = ap_mac.to_string();
+        entry.rssi = rssi;
+        if !band_name.is_empty() {
+            entry.band = band_name;
+        }
+        entry.last_seen = now;
+        self.refresh_client_counts();
+        self.touch();
+    }
+
+    pub fn client_removed(&mut self, mac: &str) {
+        if self.clients.remove(mac).is_some() {
+            self.refresh_client_counts();
+            self.touch();
+        }
+    }
+
+    pub fn client_address(&mut self, mac: &str, ipv4: &str) {
+        if let Some(entry) = self.clients.get_mut(mac) {
+            entry.ip = ipv4.to_string();
+            entry.last_seen = now();
+            self.touch();
+        }
+    }
+
+    /// A batch of records from the AP's own client table: refreshed RSSI, even
+    /// for a client that is not re-associating.
+    pub fn client_statistics(&mut self, records: &[(String, u8, i32)], ap_mac: &str) {
+        let mut changed = false;
+        let now = now();
+        for (mac, band, rssi) in records {
+            if let Some(entry) = self.clients.get_mut(mac) {
+                entry.rssi = *rssi;
+                entry.ap_mac = ap_mac.to_string();
+                entry.last_seen = now;
+                if *band == 1 {
+                    entry.band = "2.4G".to_string();
+                } else if *band == 2 {
+                    entry.band = "5G".to_string();
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            self.refresh_client_counts();
+            self.touch();
+        }
+    }
+
+    /// Drop clients no AP has mentioned for `max_idle` seconds: an AP only
+    /// reports a departure once, and a dropped link can lose that report.
+    pub fn expire_clients(&mut self, max_idle: u64) -> Vec<String> {
+        let now = now();
+        let stale: Vec<String> = self
+            .clients
+            .values()
+            .filter(|client| now.saturating_sub(client.last_seen) > max_idle)
+            .map(|client| client.mac.clone())
+            .collect();
+        if stale.is_empty() {
+            return stale;
+        }
+        for mac in &stale {
+            self.clients.remove(mac);
+        }
+        self.refresh_client_counts();
+        self.touch();
+        stale
+    }
+
+    fn refresh_client_counts(&mut self) {
+        let mut counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+        let mut per_radio: std::collections::HashMap<(String, String), u32> =
+            std::collections::HashMap::new();
+        for client in self.clients.values() {
+            *counts.entry(client.ap_mac.clone()).or_insert(0) += 1;
+            *per_radio
+                .entry((client.ap_mac.clone(), client.band.clone()))
+                .or_insert(0) += 1;
+        }
+        for ap in self.aps.values_mut() {
+            ap.clients = counts.get(&ap.mac).copied().unwrap_or(0);
+            for radio in ap.radios.iter_mut() {
+                radio.clients = per_radio
+                    .get(&(ap.mac.clone(), radio.band.clone()))
+                    .copied()
+                    .unwrap_or(0);
+            }
+        }
+    }
+
+    /// The radio report an AP sends once its radios are up.
+    /// Record a radio report; true when the channel or the power moved, so the
+    /// caller can stay quiet while the AP keeps repeating the same numbers.
+    pub fn ap_radio(&mut self, ap_mac: &str, radio_id: u8, channel: u16, power: i32) -> bool {
+        let entry = self.ap(ap_mac);
+        let band = if radio_id == 2 { "5G" } else { "2.4G" };
+        let mut changed = true;
+        match entry.radios.iter_mut().find(|radio| radio.id == radio_id) {
+            Some(radio) => {
+                changed = radio.channel != channel || radio.power_dbm != power;
+                radio.channel = channel;
+                radio.power_dbm = power;
+            }
+            None => entry.radios.push(ApRadio {
+                id: radio_id,
+                band: band.to_string(),
+                channel,
+                width_mhz: 0,
+                power_dbm: power,
+                clients: 0,
+                channel_load: None,
+                bssids: Vec::new(),
+            }),
+        }
+        self.touch();
+        changed
+    }
+
+    /// What an AP says it is serving, which is the closed loop on a push.
+    /// Returns true when the BSS list differs from the last report.
+    pub fn ap_services(&mut self, ap_mac: &str, services: &[(u8, String)]) -> bool {
+        let entry = self.ap(ap_mac);
+        let mut changed = false;
+        for radio in entry.radios.iter_mut() {
+            let bssids: Vec<String> = services
+                .iter()
+                .filter(|(radio_id, _)| *radio_id == radio.id)
+                .map(|(_, ssid)| ssid.clone())
+                .collect();
+            changed |= radio.bssids != bssids;
+            radio.bssids = bssids;
+        }
+        for (radio_id, ssid) in services {
+            if !entry.radios.iter().any(|radio| radio.id == *radio_id) {
+                entry.radios.push(ApRadio {
+                    id: *radio_id,
+                    band: if *radio_id == 2 { "5G".to_string() } else { "2.4G".to_string() },
+                    channel: 0,
+                    width_mhz: 0,
+                    power_dbm: 0,
+                    clients: 0,
+                    channel_load: None,
+                    bssids: vec![ssid.clone()],
+                });
+                changed = true;
+            }
+        }
+        self.touch();
+        changed
     }
 
     pub fn note(&mut self, level: &str, text: impl Into<String>) {
@@ -199,4 +374,55 @@ pub fn now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn live_with_two_aps() -> Live {
+        let mut live = Live::default();
+        for mac in ["74:39:89:ff:b8:ca", "74:39:89:ff:c1:ac"] {
+            live.aps.insert(mac.to_string(), AccessPoint::new(mac.to_string()));
+        }
+        live
+    }
+
+    #[test]
+    fn clients_are_counted_per_access_point_not_in_total() {
+        let mut live = live_with_two_aps();
+        live.ap_radio("74:39:89:ff:c1:ac", 1, 1, 17);
+        live.ap_radio("74:39:89:ff:c1:ac", 2, 149, 20);
+        live.client_associated("6c:05:d3:c8:0e:a1", "74:39:89:ff:c1:ac", -70, Some(1));
+        live.client_associated("6c:05:d3:c8:0e:a2", "74:39:89:ff:c1:ac", -60, Some(2));
+        assert_eq!(live.aps["74:39:89:ff:c1:ac"].clients, 2);
+        assert_eq!(live.aps["74:39:89:ff:b8:ca"].clients, 0);
+        let radios = &live.aps["74:39:89:ff:c1:ac"].radios;
+        assert_eq!(radios[0].clients, 1);
+        assert_eq!(radios[1].clients, 1);
+        live.client_removed("6c:05:d3:c8:0e:a1");
+        assert_eq!(live.aps["74:39:89:ff:c1:ac"].clients, 1);
+        assert_eq!(live.aps["74:39:89:ff:c1:ac"].radios[0].clients, 0);
+    }
+
+    #[test]
+    fn a_client_an_ap_stops_mentioning_is_dropped() {
+        let mut live = live_with_two_aps();
+        live.client_associated("6c:05:d3:c8:0e:a1", "74:39:89:ff:c1:ac", -70, Some(1));
+        assert!(live.expire_clients(300).is_empty());
+        live.clients.get_mut("6c:05:d3:c8:0e:a1").unwrap().last_seen = 0;
+        assert_eq!(live.expire_clients(300), vec!["6c:05:d3:c8:0e:a1".to_string()]);
+        assert!(live.clients.is_empty());
+        assert_eq!(live.aps["74:39:89:ff:c1:ac"].clients, 0);
+    }
+
+    #[test]
+    fn a_radio_report_only_counts_as_changed_when_it_moves() {
+        let mut live = live_with_two_aps();
+        assert!(live.ap_radio("74:39:89:ff:b8:ca", 1, 6, 19));
+        assert!(!live.ap_radio("74:39:89:ff:b8:ca", 1, 6, 19));
+        assert!(live.ap_radio("74:39:89:ff:b8:ca", 1, 1, 17));
+        assert!(live.ap_services("74:39:89:ff:b8:ca", &[(1, "OpenAC-Guest".to_string())]));
+        assert!(!live.ap_services("74:39:89:ff:b8:ca", &[(1, "OpenAC-Guest".to_string())]));
+    }
 }

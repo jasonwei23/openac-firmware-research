@@ -278,6 +278,12 @@ function duration(seconds) {
   return `${Math.floor(seconds / 86400)} 天`;
 }
 
+/// Seconds since an absolute epoch stamp, clamped at zero for clock skew.
+function elapsed(since) {
+  if (!since) return 0;
+  return Math.max(0, Math.floor(Date.now() / 1000 - since));
+}
+
 function renderAps() {
   const live = state.live || {};
   const aps = live.aps || [];
@@ -359,7 +365,7 @@ function renderClients() {
         el("span", { class: "bar" }, [el("span", { style: `width:${strength}%` })]),
         el("span", { text: `${client.rssi} dBm` }),
       ])]),
-      el("td", { class: "muted", text: duration(client.online_s || 0) }),
+      el("td", { class: "muted", text: duration(elapsed(client.online_s)) }),
     ]));
   }
   const hint = $("#clients-hint");

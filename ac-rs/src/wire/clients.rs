@@ -1,0 +1,307 @@
+//! What an AP reports about its clients and its radios, and the two answers it
+//! expects back.
+//!
+//! Ported from `openac_research/clients.py` and the event handling in
+//! `controller.py`. Three parsers are settled by capture: the association
+//! report (private 2, MAC plus RSSI), the client table (private 82, 38-byte
+//! records) and the service list (private 30). Two answers matter: every
+//! association report is echoed back as private 4 with the RSSI zeroed, and the
+//! AP's own configuration checksum (private 65) is answered with private 133
+//! carrying a single `01`.
+
+#![allow(dead_code)]
+
+/// The vendor element every private payload travels in.
+pub const EL_VENDOR: u16 = 37;
+
+pub const PRIVATE_STA_ASSOC: u16 = 2;
+pub const PRIVATE_STA_ASSOC_RES: u16 = 4;
+pub const PRIVATE_STA_DISASSOC: u16 = 3;
+pub const PRIVATE_STA_IP: u16 = 77;
+pub const PRIVATE_STA_STAT: u16 = 82;
+pub const PRIVATE_RADIO_INFO: u16 = 37;
+pub const PRIVATE_WLAN_LIST: u16 = 30;
+pub const PRIVATE_DEAUTH: u16 = 90;
+pub const PRIVATE_CONFIG_CHECKSUM: u16 = 65;
+pub const PRIVATE_CONFIG_CHECK_RESULT: u16 = 133;
+
+const STATISTICS_STRIDE: usize = 38;
+
+/// One element 37 payload: vendor field, vendor type, private type, then the
+/// private payload.
+pub struct Vendor<'a> {
+    pub vendor_type: u16,
+    pub private_type: u16,
+    pub payload: &'a [u8],
+}
+
+pub fn parse_vendor(body: &[u8]) -> Option<Vendor<'_>> {
+    if body.len() < 10 {
+        return None;
+    }
+    let vendor_type = u16::from_be_bytes([body[4], body[5]]);
+    let private_type = u16::from_be_bytes([body[6], body[7]]);
+    let length = u16::from_be_bytes([body[8], body[9]]) as usize;
+    let payload = body.get(10..10 + length)?;
+    Some(Vendor { vendor_type, private_type, payload })
+}
+
+fn mac(raw: &[u8]) -> String {
+    raw.iter().map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().join(":")
+}
+
+/// What one element told us.
+#[derive(Clone, Debug)]
+pub enum Event {
+    Associated { mac: String, rssi: i32, band: Option<u8> },
+    Disassociated { mac: String },
+    Address { mac: String, ipv4: String },
+    Statistics(Vec<Statistic>),
+    Services(Vec<(u8, String)>),
+    RadioInfo { radio: u8, mode: u8, channel: u8, power: i8 },
+}
+
+#[derive(Clone, Debug)]
+pub struct Statistic {
+    pub mac: String,
+    pub band: u8,
+    pub rssi: i32,
+}
+
+/// Decode one private payload; None when it is not one this controller uses.
+pub fn decode(private_type: u16, payload: &[u8]) -> Option<Event> {
+    match private_type {
+        PRIVATE_STA_ASSOC => decode_association(payload),
+        PRIVATE_STA_DISASSOC | PRIVATE_DEAUTH => {
+            // Same two shapes as the association report.
+            let (body, _) = strip_band_prefix(payload)?;
+            if body.len() < 6 {
+                return None;
+            }
+            Some(Event::Disassociated { mac: mac(&body[..6]) })
+        }
+        PRIVATE_STA_IP => {
+            if payload.len() < 13 {
+                return None;
+            }
+            Some(Event::Address {
+                mac: mac(&payload[2..8]),
+                ipv4: format!("{}.{}.{}.{}", payload[payload.len() - 4],
+                              payload[payload.len() - 3], payload[payload.len() - 2],
+                              payload[payload.len() - 1]),
+            })
+        }
+        PRIVATE_STA_STAT => decode_statistics(payload).map(Event::Statistics),
+        PRIVATE_WLAN_LIST => decode_wlan_list(payload).map(Event::Services),
+        PRIVATE_RADIO_INFO => decode_radio_info(payload),
+        _ => None,
+    }
+}
+
+/// Both the association and the deassociation report can arrive as
+/// `band, 1, MAC, …` instead of a bare `MAC, …`. A station MAC never starts
+/// with `01` or `02` followed by `01`, so the prefix is unambiguous, but it is
+/// only looked for when the payload is long enough to hold it.
+fn strip_band_prefix(payload: &[u8]) -> Option<(&[u8], Option<u8>)> {
+    if payload.len() >= 8 && (payload[0] == 1 || payload[0] == 2) && payload[1] == 1 {
+        return Some((&payload[2..], Some(payload[0])));
+    }
+    if payload.len() < 6 {
+        return None;
+    }
+    Some((payload, None))
+}
+
+fn decode_association(payload: &[u8]) -> Option<Event> {
+    // The prefixed shape also carries the RSSI, so it is only accepted when
+    // the value behind it is plausible; otherwise it is a bare MAC.
+    let (mut body, mut band) = match strip_band_prefix(payload) {
+        Some((body, band)) => (body, band),
+        None => return None,
+    };
+    if band.is_some() {
+        if body.len() < 10 {
+            return None;
+        }
+        let candidate = i32::from_be_bytes([body[6], body[7], body[8], body[9]]);
+        if !(-110..=0).contains(&candidate) {
+            body = payload;
+            band = None;
+        }
+    }
+    if body.len() < 10 {
+        return None;
+    }
+    Some(Event::Associated {
+        mac: mac(&body[..6]),
+        rssi: i32::from_be_bytes([body[6], body[7], body[8], body[9]]),
+        band,
+    })
+}
+
+/// The answer to an association report: the same payload with the RSSI zeroed.
+pub fn association_reply(payload: &[u8]) -> Option<Vec<u8>> {
+    let mut reply = payload.to_vec();
+    let offset = match strip_band_prefix(payload) {
+        Some((_, Some(_))) => 8,
+        Some((_, None)) => 6,
+        None => return None,
+    };
+    if reply.len() < offset + 4 {
+        return None;
+    }
+    reply[offset..offset + 4].copy_from_slice(&[0, 0, 0, 0]);
+    Some(reply)
+}
+
+fn decode_statistics(payload: &[u8]) -> Option<Vec<Statistic>> {
+    if payload.len() < 4 {
+        return None;
+    }
+    let count = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
+    let body = &payload[4..];
+    if count == 0 || body.len() != count * STATISTICS_STRIDE {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    for index in 0..count {
+        let record = &body[index * STATISTICS_STRIDE..(index + 1) * STATISTICS_STRIDE];
+        out.push(Statistic {
+            mac: mac(&record[..6]),
+            band: record[6],
+            rssi: record[10] as i8 as i32,
+        });
+    }
+    Some(out)
+}
+
+fn decode_wlan_list(payload: &[u8]) -> Option<Vec<(u8, String)>> {
+    if payload.len() < 8 {
+        return None;
+    }
+    let count = u32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]) as usize;
+    let body = &payload[8..];
+    if count == 0 || body.len() < count * 33 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    for index in 0..count {
+        let entry = &body[index * 33..(index + 1) * 33];
+        let ssid = entry[1..33]
+            .split(|byte| *byte == 0)
+            .next()
+            .unwrap_or(&[]);
+        out.push((entry[0], String::from_utf8_lossy(ssid).into_owned()));
+    }
+    Some(out)
+}
+
+/// Private 37 `wireless_res_info`: `radio, mode, channel, 00, power`.
+fn decode_radio_info(payload: &[u8]) -> Option<Event> {
+    if payload.len() < 5 || payload[3] != 0 {
+        return None;
+    }
+    Some(Event::RadioInfo {
+        radio: payload[0],
+        mode: payload[1],
+        channel: payload[2],
+        power: payload[4] as i8,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_association_report_carries_the_mac_and_the_rssi() {
+        // The 18-byte shape: a two-byte (band, 1) prefix, the MAC, the RSSI.
+        let payload = [0x02, 0x01, 0xe2, 0xf1, 0xe1, 0x0b, 0x52, 0x42,
+                       0xff, 0xff, 0xff, 0xd6, 0, 0, 0, 2, 0x20, 0x00];
+        let event = decode(PRIVATE_STA_ASSOC, &payload).expect("association");
+        match event {
+            Event::Associated { mac, rssi, band } => {
+                assert_eq!(mac, "e2:f1:e1:0b:52:42");
+                assert_eq!(rssi, -42);
+                assert_eq!(band, Some(2));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_association_answer_zeroes_only_the_rssi() {
+        let payload = [0x02, 0x01, 0xe2, 0xf1, 0xe1, 0x0b, 0x52, 0x42,
+                       0xff, 0xff, 0xff, 0xd6, 0, 0, 0, 2, 0x20, 0x00];
+        let reply = association_reply(&payload).unwrap();
+        assert_eq!(&reply[8..12], &[0, 0, 0, 0]);
+        assert_eq!(&reply[12..], &payload[12..]);
+        assert_eq!(&reply[..8], &payload[..8]);
+    }
+
+    #[test]
+    fn the_deassociation_report_may_carry_the_same_band_prefix() {
+        let payload = [0x01, 0x01, 0x6c, 0x05, 0xd3, 0xc8, 0x0e, 0xa1, 0x00, 0x00];
+        let event = decode(PRIVATE_STA_DISASSOC, &payload).expect("deassociation");
+        match event {
+            Event::Disassociated { mac } => assert_eq!(mac, "6c:05:d3:c8:0e:a1"),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_bare_deassociation_report_is_still_a_mac() {
+        let payload = [0x6c, 0x05, 0xd3, 0xc8, 0x0e, 0xa1];
+        let event = decode(PRIVATE_STA_DISASSOC, &payload).expect("deassociation");
+        match event {
+            Event::Disassociated { mac } => assert_eq!(mac, "6c:05:d3:c8:0e:a1"),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_client_table_is_one_fixed_record_per_client() {
+        let mut payload = 1u32.to_be_bytes().to_vec();
+        let mut record = vec![0u8; 38];
+        record[..6].copy_from_slice(&[0x52, 0x69, 0x22, 0x64, 0x9b, 0x40]);
+        record[6] = 2;
+        record[10] = 0xbb; // -69
+        payload.extend_from_slice(&record);
+        let event = decode(PRIVATE_STA_STAT, &payload).expect("statistics");
+        match event {
+            Event::Statistics(records) => {
+                assert_eq!(records.len(), 1);
+                assert_eq!(records[0].mac, "52:69:22:64:9b:40");
+                assert_eq!(records[0].band, 2);
+                assert_eq!(records[0].rssi, -69);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_service_list_is_a_radio_and_a_padded_ssid() {
+        let mut payload = 1u32.to_be_bytes().to_vec();
+        payload.extend_from_slice(&1u32.to_be_bytes());
+        let mut entry = vec![0u8; 33];
+        entry[0] = 2;
+        entry[1..5].copy_from_slice(b"Test");
+        payload.extend_from_slice(&entry);
+        let event = decode(PRIVATE_WLAN_LIST, &payload).expect("services");
+        match event {
+            Event::Services(entries) => assert_eq!(entries, vec![(2, "Test".to_string())]),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_radio_report_names_the_channel_the_ap_is_on() {
+        let event = decode(PRIVATE_RADIO_INFO, &[1, 12, 6, 0, 19]).expect("radio");
+        match event {
+            Event::RadioInfo { radio, mode, channel, power } => {
+                assert_eq!((radio, mode, channel, power), (1, 12, 6, 19));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
