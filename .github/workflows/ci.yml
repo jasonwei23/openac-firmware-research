@@ -26,7 +26,7 @@ jobs:
         run: python -W error -m compileall -q openac_research ac100-analysis ap5100-analysis tools
       - name: Both command lines load
         run: |
-          python -m openac_research.ac --help > /dev/null
-          python tools/ac_wlan.py --help > /dev/null
+          python -m openac_research.ac --help
+          python tools/ac_wlan.py --help
       - name: The element registry reads back
-        run: python -m openac_research --list-elements > /dev/null
+        run: python -m openac_research --list-elements
