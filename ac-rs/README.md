@@ -9,6 +9,32 @@ APs otherwise, and because the wire protocol is fully specified by this
 repository's research: every payload the AP accepts is either built from a
 setting or reproduced from a capture, and nothing here is guessed.
 
+## v0.4 分组与策略
+
+旧配置可以直接读取。升级前备份配置文件，回退到旧版本时恢复备份，旧版本保存时会丢失分组字段。
+
+1. 在“无线服务”和“射频”配置全局默认值。
+2. 在“分组与策略”新建分组。分别指定两个频段的信道和功率，留为“继承”的字段沿用上一级。
+3. 点击“接入点”表格第一列为 AP 分配分组、别名和单台参数。也可提前按 MAC 添加策略。
+4. 核对目标值，保存后点击“下发”。在线 AP 重新同步，离线 AP 下次进入 Run 时自动同步。检查“接入点”中的真实射频上报和配置进度。
+
+配置示例使用已有的无线服务 ID 1。下例中前台 AP 使用信道 11、功率 16 dBm，其他未指定的射频字段沿用全局配置。
+
+```json
+{
+  "groups": [{"name":"东区","policy":{"services":[1],"radios":[{"id":1,"channel":11,"tx_power_dbm":14}]}}],
+  "devices": [{"mac":"02:00:00:00:00:01","name":"前台","group":"东区","policy":{"radios":[{"id":1,"tx_power_dbm":16}]}}]
+}
+```
+
+每台 AP 最多加入一个分组。MAC 使用小写冒号格式。射频 ID 1 和 2 分别对应 2.4 GHz 和 5 GHz。服务列表省略或为 null 时继承，指定时替换上一级列表。全局停用的服务或频段保持停用。**空列表会移除该范围全部受管无线服务**。重新下发会再次移除排除的绑定。先用一台测试 AP 检查重复删除的返回码，再扩大部署范围。
+
+## v0.3 AP 重连和终端状态
+
+AP 从相同 UDP 地址重新发起 DTLS 时，控制器保留旧连接，至新握手成功再替换。候选握手最多保留 15 秒。同一 MAC 在新地址加入时，清除上次会话的终端、射频和确认状态。AP 或控制器重启后需要 AP 主动重新握手和加入。终端从后续关联和统计上报恢复。旧 AP 的迟到离开及 IP 上报不会改写新归属，15 秒内忽略旧 AP 的冲突统计。
+
+接入点显示当前进程内的加入次数。客户端可筛选弱信号和发生过漫游的终端。漫游次数随当前终端记录清除，重启后不保留。分组和单台策略保存在配置文件中。v0.3 和 v0.4 使用模拟 AP 回环验证，仍需实机检查重连时机、无线广播和实际射频功率。
+
 ## v0.2 配置下发与监控
 
 本次更新基于 58e18e0。保留现有配置路径和启动参数。新字段 retired 保存从原配置中移除的射频和 WLAN ID 组合，旧配置缺省为空。历史删除记录在重新下发时重放，重新使用同一组合后停止重放。设备对重复删除的反应仍需现场确认。
@@ -49,7 +75,7 @@ Debian 13 / Proxmox, no toolchain needed beyond the distribution's:
 ```bash
 apt-get install -y --no-install-recommends rustc cargo pkg-config libssl-dev
 cargo build --release          # target/release/openac
-cargo test --release           # 46 unit tests: framing, PRF, records, templates, radio and client decoders
+cargo test --release           # 49 unit tests: framing, PRF, records, templates, radio and client decoders
 ```
 
 `openssl` (the system library) is used for RSA and AES only; the DTLS state

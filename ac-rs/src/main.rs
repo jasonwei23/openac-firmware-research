@@ -9,6 +9,7 @@
 mod api;
 mod assets;
 mod config;
+mod profiles;
 mod http;
 mod state;
 mod wire;

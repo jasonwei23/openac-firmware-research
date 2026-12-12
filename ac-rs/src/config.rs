@@ -393,6 +393,10 @@ pub struct Config {
     /// Formerly managed (radio, WLAN) bindings retained for returning APs.
     #[serde(default)]
     pub retired: Vec<(u8, u8)>,
+    #[serde(default)]
+    pub groups: Vec<crate::profiles::Group>,
+    #[serde(default)]
+    pub devices: Vec<crate::profiles::Device>,
     pub ac: AcSettings,
     pub radios: Vec<Radio>,
     pub services: Vec<Service>,
@@ -409,6 +413,8 @@ impl Default for Config {
         Config {
             version: 1,
             retired: Vec::new(),
+            groups: Vec::new(),
+            devices: Vec::new(),
             ac: AcSettings::default(),
             radios: vec![
                 Radio::default(),
@@ -524,6 +530,7 @@ impl Config {
                 out.push("免认证策略需要名称".to_string());
             }
         }
+        self.validate_profiles(&mut out);
         out
     }
 

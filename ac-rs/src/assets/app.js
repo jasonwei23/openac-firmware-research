@@ -15,6 +15,7 @@ const titles = {
   overview: ["概览", "接入点、无线终端与配置进度"],
   services: ["无线服务", "一个 SSID 就是一条服务，可分别选择频段"],
   radios: ["射频", "信道与功率统一下发，带宽目前固定使用自动模式"],
+  profiles: ["分组与策略", "按位置或用途分配无线服务、信道和功率"],
   aps: ["接入点", "只有加入并完成配置的 AP 才会显示为在线"],
   clients: ["客户端", "来自 AP 的关联与客户端表上报"],
   freeauth: ["免认证策略", "免认证策略仅保存，尚未下发"],
@@ -345,7 +346,7 @@ function renderMap() {
       orbit.append(dot);
     }
     orbit.append(el("div",{class:"hub"},[el("strong",{text:clients.length}),"终端"]));
-    return el("div",{class:"cluster"},[orbit,el("strong",{text:ap.name || ap.ip || ap.mac})]);
+    return el("div",{class:"cluster"},[orbit,el("strong",{text:deviceFor(ap.mac)?.name || ap.name || ap.ip || ap.mac})]);
   });
   map.replaceChildren(...nodes);
 }
@@ -370,7 +371,7 @@ function renderAps() {
       grid.append(el("div", { class: "ap-card" }, [
         el("header", {}, [
           el("div", {}, [
-            el("div", { text: ap.name || ap.model || "接入点" }),
+            el("div", { text: deviceFor(ap.mac)?.name || ap.name || ap.model || "接入点" }),
             el("div", { class: "mac", text: ap.mac }),
           ]),
           el("span", { class: `state ${ap.state}`, text: stateName(ap.state) }),
@@ -390,7 +391,7 @@ function renderAps() {
     if (!aps.length) table.append(el("tr", {}, [el("td", { colspan: 9 }, [el("div", { class: "empty", text: "暂无接入点" })])]));
     for (const ap of aps) {
       table.append(el("tr", {}, [
-        el("td", { class: "mono", text: ap.mac }),
+        el("td", {}, [el("button", {class:"btn small", text: deviceFor(ap.mac)?.name || ap.mac, title:ap.mac + " · 编辑策略", onclick:()=>editProfile("devices",deviceFor(ap.mac),ap.mac)})]),
         el("td", { text: ap.ip || "—" }),
         el("td", { text: ap.model || "—" }),
         el("td", {}, [el("span", { class: `state ${ap.state}`, text: stateName(ap.state) })]),
@@ -519,6 +520,7 @@ function renderEnginePanel() {
 
 function renderAll() {
   if (!state.config) return;
+  renderProfiles();
   renderServices();
   renderRadios();
   renderFreeAuth();
@@ -533,7 +535,7 @@ function renderServices() {
   clear(body);
   const services = state.config.services || [];
   if (!services.length) {
-    body.append(el("tr", {}, [el("td", { colspan: 8 }, [el("div", { class: "empty", text: "还没有无线服务" })])]));
+    body.append(el("tr", {}, [el("td", { colspan: 7 }, [el("div", { class: "empty", text: "还没有无线服务" })])]));
   }
   for (const service of services) {
     const bands = [service.band_2g ? "2.4G" : null, service.band_5g ? "5G" : null].filter(Boolean).join(" / ");
@@ -572,14 +574,115 @@ function limitText(service) {
   return parts.join("，") || "—";
 }
 
+function channelList(id) {
+  return id === 2
+      ? [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165]
+      : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+}
+
+function deviceFor(mac) {
+  return state.config.devices.find(d => d.mac === mac);
+}
+
+function renderProfiles() {
+  const {groups, devices, services, radios} = state.config;
+  for (const [kind, list] of [["groups", groups], ["devices", devices]]) {
+    const box = $("#" + kind);
+    clear(box);
+    const device = kind === "devices";
+    if (!list.length) box.append(el("div", {class:"empty", text:device ? "未指定策略的 AP 使用全局配置" : "新建分组可让多台 AP 共用配置"}));
+    for (const item of list) {
+      const parent = device ? groups.find(g => g.name === item.group) : null;
+      const ids = item.policy.services ?? parent?.policy.services;
+      const names = services.filter(s => s.enabled && (!ids || ids.includes(s.id))).map(s => s.ssid);
+      const bands = radios.map(r => {
+        const local = item.policy.radios.find(t => t.id === r.id);
+        const base = parent?.policy.radios.find(t => t.id === r.id);
+        return el("span", {class:"tuning", text: r.band + " · " + (r.enabled ?
+          "CH " + (local?.channel ?? base?.channel ?? r.channel) + " / " + (local?.tx_power_dbm ?? base?.tx_power_dbm ?? r.tx_power_dbm) + " dBm" : "已关闭")});
+      });
+      const members = devices.filter(d => d.group === item.name).length;
+      const remove = () => {
+        if (!device && members) return toast("请先移出组内 AP", "error");
+        if (confirm("删除此策略并恢复继承？")) mutate(() => list.splice(list.indexOf(item), 1));
+      };
+      box.append(el("div", {class:"profile-row"}, [
+        el("div", {}, [el("strong",{text:item.name || item.mac}), el("div",{class:"muted",
+          text:device ? item.mac + " · " + (item.group || "全局") : members + " 台 AP"})]),
+        el("div", {}, [el("div",{text:names.join(" · ") || "不发布无线服务"}),...bands]),
+        el("div",{class:"row"},[
+          el("button",{class:"btn small",text:"编辑",onclick:()=>editProfile(kind,item)}),
+          el("button",{class:"btn small danger",text:"删除",onclick:remove})
+        ])
+      ]));
+    }
+  }
+}
+
+function editProfile(kind, original, mac = "") {
+  const device = kind === "devices";
+  const {groups, devices, services, radios} = state.config;
+  const draft = original ? JSON.parse(JSON.stringify(original)) : {name:"", policy:{radios:[], services:null}};
+  if (device && !original) Object.assign(draft, {mac, group:""});
+  const policy = draft.policy;
+  openModal(device ? "单台 AP 策略" : "分组策略", body => {
+    body.append(field(device ? "AP 别名" : "分组名称", textInput(draft.name, v => draft.name = v.trim())));
+    if (device) {
+      const input = textInput(draft.mac, v => draft.mac = v.trim().toLowerCase().replaceAll("-", ":"), {placeholder:"02:00:00:00:00:01"});
+      input.readOnly = !!original;
+      body.append(field("AP MAC", input), field("所属分组", selectInput(draft.group,
+        [["","继承全局"], ...groups.map(g => [g.name,g.name])], v => draft.group = v), true));
+    }
+    policy.radios = radios.map(r => policy.radios.find(t => t.id === r.id) || {id:r.id});
+    for (const t of policy.radios) {
+      const band = t.id === 1 ? "2.4 GHz" : "5 GHz";
+      const options = values => [["","继承"], ...values.map(v => [v,String(v)])];
+      body.append(field(band + " 信道", selectInput(t.channel ?? "", options(channelList(t.id)), v => t.channel = Number(v) || null)),
+        field(band + " 功率 (dBm)", selectInput(t.tx_power_dbm ?? "", options(Array.from({length:30}, (_,i)=>i+1)), v => t.tx_power_dbm = Number(v) || null)));
+    }
+    const choices = el("div", {class:"wide policy-choices"});
+    const refreshChoices = () => {
+      clear(choices);
+      if (policy.services == null) return;
+      choices.append(el("div",{class:"muted",text:"不勾选任何服务会移除该范围内所有受管 SSID。"}));
+      for (const s of services) {
+        const input = el("input", {type:"checkbox", onchange:() => {
+          policy.services = policy.services.filter(id => id !== s.id);
+          if (input.checked) policy.services.push(s.id);
+        }});
+        input.checked = policy.services.includes(s.id);
+        choices.append(el("label",{},[input, s.ssid + (s.enabled ? "" : "（全局停用）")]));
+      }
+    };
+    body.append(field("无线服务", selectInput(policy.services == null ? "inherit" : "custom",
+      [["inherit","继承"],["custom","指定服务"]], v => {
+        policy.services = v === "inherit" ? null : [...(groups.find(g=>g.name===draft.group)?.policy.services ?? services.map(s=>s.id))];
+        refreshChoices();
+      }),true),choices);
+    refreshChoices();
+  }, () => {
+    if (device ? !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(draft.mac) || devices.some(d=>d!==original && d.mac===draft.mac)
+               : !draft.name || groups.some(g=>g!==original && g.name===draft.name)) {
+      toast(device ? "请填写有效且未分配的 MAC" : "分组名称不能为空或重复","error");
+      return false;
+    }
+    policy.radios = policy.radios.filter(t=>t.channel || t.tx_power_dbm);
+    mutate(config => {
+      if (!device && original) devices.filter(d=>d.group===original.name).forEach(d=>d.group=draft.name);
+      if (original) config[kind][config[kind].indexOf(original)] = draft;
+      else config[kind].push(draft);
+    });
+  });
+}
+$("#add-group").onclick = () => editProfile("groups");
+$("#add-device").onclick = () => editProfile("devices");
+
 function renderRadios() {
   const box = $("#radio-cards");
   if (!box) return;
   clear(box);
   for (const radio of state.config.radios) {
-    const channels = radio.band === "5g"
-      ? [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165]
-      : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+    const channels = channelList(radio.id);
     box.append(el("div", { class: "card" }, [
       el("div", { class: "label", text: radio.band === "5g" ? "5 GHz" : "2.4 GHz" }),
       el("div", { class: "value" }, [`${radio.channel}`, el("small", { text: `信道 · 自动带宽` })]),
@@ -633,7 +736,7 @@ function renderFreeAuth() {
       ]),
     ]));
   }
-  if (!rows.length) body.append(el("tr", {}, [el("td", { colspan: 9 }, [el("div", { class: "empty", text: "没有策略" })])]));
+  if (!rows.length) body.append(el("tr", {}, [el("td", { colspan: 8 }, [el("div", { class: "empty", text: "没有策略" })])]));
 }
 
 function renderDefences() {
@@ -766,6 +869,9 @@ function editService(service) {
 function removeService(service) {
   if (!confirm(`删除无线服务 ${service.ssid}？`)) return;
   mutate(() => {
+    for (const {policy} of [...state.config.groups, ...state.config.devices]) {
+      if (policy.services) policy.services = policy.services.filter(id => id !== service.id);
+    }
     state.config.services = state.config.services.filter((item) => item.id !== service.id);
   });
 }

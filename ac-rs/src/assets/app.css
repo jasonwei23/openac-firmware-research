@@ -314,3 +314,9 @@ nav { gap:5px; }
   .modal { min-width:0; max-width:calc(100vw - 20px); }
   .toasts { left:12px; right:12px; }
 }
+.profile-row { display:grid; grid-template-columns:minmax(150px,1fr) 2fr auto; gap:15px; align-items:center; padding:16px 0; border-bottom:1px solid #e6edf3; overflow-wrap:anywhere; }
+.profile-row:last-child { border:0; padding-bottom:4px; }
+.tuning { display:inline-block; margin:6px 8px 0 0; padding:4px 8px; font-size:12px; border-radius:5px; color:#225993; background:#eef6ff; }
+.policy-choices label { display:flex; align-items:center; gap:8px; padding:6px 0; }
+.policy-choices input[type=checkbox] { width:16px; height:16px; }
+@media(max-width:760px){.profile-row { grid-template-columns:1fr; gap:8px; }}

@@ -379,13 +379,14 @@ impl Engine {
             .map(|(address, _)| *address)
             .collect();
         let running = addresses.len();
-        let blocks = self.system_blocks();
-        let radios = self.radio_blocks();
         for address in addresses {
-            let steps = self.service_steps();
+            let plan = self.config.plan(&self.peers[&address].mac);
+            let blocks = plan.system_blocks();
+            let radios = plan.radio_blocks();
+            let steps = plan.service_steps();
             if let Some(peer) = self.peers.get_mut(&address) {
-                peer.queue = blocks.clone().into();
-                peer.radios = radios.clone().into();
+                peer.queue = blocks.into();
+                peer.radios = radios.into();
                 peer.steps = steps;
                 peer.start_push();
             }
@@ -408,19 +409,26 @@ impl Engine {
         }
     }
 
+}
+impl crate::profiles::Plan<'_> {
     /// The service push, in the vendor's order: for each service and radio an
     /// ADD_WLAN, its bandwidth control and (for a secured service) its key
     /// extension; then the removals; then a checksum.
     fn service_steps(&self) -> VecDeque<Step> {
         let mut steps = VecDeque::new();
+        let mut removals = self.config.retired.clone();
         for (index, service) in self.config.services.iter().enumerate() {
             if !service.enabled {
                 continue;
             }
-            for radio in &self.config.radios {
+            for radio in &self.radios {
                 let wanted =
                     (radio.band == "5g" && service.band_5g) || (radio.band != "5g" && service.band_2g);
                 if !wanted || !radio.enabled {
+                    continue;
+                }
+                if self.services.is_some_and(|ids| !ids.contains(&service.id)) {
+                    removals.push((radio.id, service.id as u8));
                     continue;
                 }
                 steps.push_back(Step::Add {
@@ -440,11 +448,11 @@ impl Engine {
                     });
                 }
             }
-            if !self.config.push.checksum.is_empty() {
+            if !self.config.push.checksum.is_empty() && self.services.is_none_or(|ids| ids.contains(&service.id)) {
                 steps.push_back(Step::Checksum);
             }
         }
-        for &(radio, wlan) in &self.config.retired {
+        for (radio, wlan) in removals {
             if !self
                 .config
                 .services
@@ -455,7 +463,7 @@ impl Engine {
             }
         }
         for service in self.config.services.iter().filter(|service| !service.enabled) {
-            for radio in &self.config.radios {
+            for radio in &self.radios {
                 steps.push_back(Step::Remove {
                     radio: radio.id,
                     wlan: service.id as u8,
@@ -468,12 +476,8 @@ impl Engine {
         steps
     }
 
-    /// The recorded burst, with its per-radio frames replaced by blocks built
-    /// from the console's settings, and closed with the AC's own checksum.
-    ///
-    /// Replacing in place is what makes a retune take: an AP accepts a lone
-    /// radio block with result 0 and does not retune, while the same bytes in
-    /// the position the vendor sends them do.
+    /// The capture contains a local address from the lab. Always substitute
+    /// the current controller's address before sending the system burst.
     fn system_blocks(&self) -> Vec<Vec<u8>> {
         let mut blocks = Vec::with_capacity(push::recorded_system().len() + 2);
         if let Ok(address) = push::control_ipv4(&self.config.ac.ipv4) {
@@ -482,31 +486,25 @@ impl Engine {
             blocks.push(block);
         }
         for block in push::recorded_system() {
-            match self.replace_radio(block) {
-                Some(replacement) => blocks.push(replacement),
-                None => blocks.push(block.clone()),
+            let mut block = block.clone();
+            if block.starts_with(&[0, capwap::EL_LOCAL_IPV4 as u8, 0, 4]) && block.len() >= 8 {
+                if let Ok(ip) = self.config.ac.ipv4.parse::<std::net::Ipv4Addr>() {
+                    block[4..8].copy_from_slice(&ip.octets());
+                }
             }
+            blocks.push(block);
         }
         blocks
     }
 
     /// One Configuration Update per radio, built from the console's settings.
     fn radio_blocks(&self) -> Vec<Vec<u8>> {
-        self.config.radios.iter().map(radio::radio_block).collect()
+        self.radios.iter().map(radio::radio_block).collect()
     }
 
-    /// One recorded frame, rebuilt when it is a per-radio block.
-    fn replace_radio(&self, block: &[u8]) -> Option<Vec<u8>> {
-        let elements = capwap::decode_elements(block).ok()?;
-        let kinds: Vec<u16> = elements.iter().take(5).map(|(kind, _)| *kind).collect();
-        if kinds != [31, 1028, 1030, 1041, 1046] {
-            return None;
-        }
-        let radio_id = *elements.first()?.1.first()?;
-        let radio = self.config.radios.iter().find(|radio| radio.id == radio_id)?;
-        Some(radio::radio_block(radio))
-    }
 
+}
+impl Engine {
     fn handle(&mut self, socket: &UdpSocket, datagram: &[u8], peer_address: SocketAddr) {
         match capwap::classify(datagram) {
             Ok(capwap::Payload::Clear) => self.handle_clear(socket, datagram, peer_address),
@@ -737,9 +735,10 @@ impl Engine {
                     )
                 }
                 capwap::MSG_CHANGE_STATE_REQUEST => {
-                    let blocks = self.system_blocks();
-                    let radios = self.radio_blocks();
-                    let steps = self.service_steps();
+                    let plan = self.config.plan(&self.peers[&peer_address].mac);
+                    let blocks = plan.system_blocks();
+                    let radios = plan.radio_blocks();
+                    let steps = plan.service_steps();
                     let radio_count = radios.len();
                     let services = steps
                         .iter()
@@ -894,7 +893,7 @@ impl Engine {
                     if let Some(peer) = self.peers.get(&peer_address) {
                         if peer.state == "run" && peer.remaining() == 0 && !peer.failed && peer.total > 0 {
                             let mut expected = Vec::new();
-                            for step in self.service_steps() {
+                            for step in self.config.plan(&ap_mac).service_steps() {
                                 if let Step::Add { radio, service } = step {
                                     expected.push((radio, self.config.services[service].ssid.clone()));
                                 }
@@ -1293,12 +1292,12 @@ mod delivery_tests {
             templates: Default::default(),
         };
         let mut peer = Peer::new();
-        peer.steps = engine.service_steps();
+        peer.steps = engine.config.plan("").service_steps();
         assert!(matches!(
             peer.steps.front(),
             Some(Step::Remove { radio: 1, wlan: 1 })
         ));
-        peer.radios = engine.radio_blocks().into();
+        peer.radios = engine.config.plan("").radio_blocks().into();
         peer.start_push();
         assert_eq!(peer.total, 5);
     }
@@ -1322,4 +1321,24 @@ fn idle_peer_expires_without_events() {
     engine.expire();
     assert!(engine.peers.is_empty());
     assert_eq!(engine.shared.lock().aps["test"].state, "offline");
+}
+
+#[test]
+fn scoped_wlans_and_radio_blocks_follow_group_changes() {
+    let mut cfg: Config = serde_json::from_value(serde_json::json!({
+        "groups":[{"name":"quiet","policy":{"services":[],"radios":[{"id":1,"channel":11}]}}],
+        "devices":[{"mac":"02:00:00:00:00:01","group":"quiet"}]
+    })).unwrap();
+    cfg.ac.ipv4 = "192.0.2.3".into();
+    let mac = "02:00:00:00:00:01";
+    let plan = cfg.plan(mac);
+    let steps = plan.service_steps();
+    assert_eq!(steps.iter().filter(|s| matches!(s, Step::Remove { .. })).count(), 2);
+    assert!(!steps.iter().any(|s| matches!(s, Step::Add { .. })));
+    assert_ne!(plan.radio_blocks(), cfg.plan("").radio_blocks());
+    assert_eq!(&plan.system_blocks()[1][4..8], &[192, 0, 2, 3]);
+    cfg.devices[0].policy.services = Some(vec![cfg.services[0].id]);
+    assert!(cfg.plan(mac).service_steps().iter().any(|s| matches!(s, Step::Add { .. })));
+    cfg.devices.clear();
+    assert_eq!(cfg.plan(mac).radio_blocks(),cfg.plan("").radio_blocks());
 }

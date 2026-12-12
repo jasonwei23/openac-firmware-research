@@ -21,6 +21,7 @@
     <button class="nav-item" data-view="services"><i class="i-wifi"></i>无线服务</button>
     <button class="nav-item" data-view="radios"><i class="i-signal"></i>射频</button>
     <button class="nav-item" data-view="aps"><i class="i-router"></i>接入点</button>
+    <button class="nav-item" data-view="profiles"><i class="i-grid"></i>分组与策略</button>
     <button class="nav-item" data-view="clients"><i class="i-users"></i>客户端</button>
     <button class="nav-item" data-view="freeauth"><i class="i-key"></i>免认证策略</button>
     <button class="nav-item" data-view="defences"><i class="i-shield"></i>安全防护</button>
@@ -28,7 +29,7 @@
   </nav>
   <div class="sidebar-foot">
     <div class="engine-pill" id="engine-pill"><span class="dot"></span><span id="engine-text">引擎停止</span></div>
-    <small id="build-info">OpenAC · v0.3</small>
+    <small id="build-info">OpenAC · v0.4</small>
   </div>
 </aside>
 
@@ -101,6 +102,17 @@
     </div>
   </section>
 
+  <section class="view" data-view="profiles">
+    <div class="panel">
+      <div class="panel-head"><h2>AP 分组</h2><button class="btn primary" id="add-group">新建分组</button></div>
+      <div class="hint">以下为目标配置。单台 AP 优先，其次是分组，未指定的参数沿用全局值。保存后点击下发。</div>
+      <div id="groups"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>单台 AP</h2><button class="btn" id="add-device">添加 AP 策略</button></div>
+      <div id="devices"></div>
+    </div>
+  </section>
   <section class="view" data-view="clients">
     <div class="panel">
       <div class="panel-head"><h2>在线客户端</h2><select id="client-filter" aria-label="终端筛选"><option value="">全部终端</option><option value="weak">弱信号</option><option value="roamed">发生过漫游</option></select><span class="hint" id="clients-hint"></span></div>
