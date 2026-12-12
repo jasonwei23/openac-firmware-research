@@ -356,9 +356,16 @@ laboratory tool: it is how the sequence that works was turned into a test.
 The element table calls private 65 `ap config checksum`, and it changes with
 every service change: four distinct values for four configuration states. It is
 not the MD5 of the element stream, of the payloads, or of any prefix of either
-that was tried, and it is not required for a change to take effect - the same
-removal works with and without it. `--post-checksum` is kept because its bytes
-are an exact match for the vendor's message.
+that was tried.
+
+A service **change** on an AP that already holds configuration takes effect with
+or without it, which is what made it look optional for a day. An AP with an
+empty configuration is a different story: nothing is applied until the AC sends
+its own checksum at the end of the burst. See "A clean AP applies nothing until
+the AC sends its own checksum".
+
+`--post-checksum` is kept, and with `--system-push` it closes that burst the way
+the vendor does.
 
 ## Removing a service
 
@@ -851,22 +858,60 @@ and the one with nothing bound received `00 01 00 00 00 00` four times, so the
 per-AP selection and the payloads are confirmed against a live session and not
 just against a captured one.
 
-What that run did **not** show is a service on the air. The APs acknowledged
-every message with result 0 - `wlan_pushed` true in the log - and then kept
-broadcasting the vendor's `IOTWifi` and `RoomWifi` on the vendor's channels,
-including a run that asked for channel 36, and a run that asked to overwrite
-service id 1. The same command with `--defences` removed behaved identically,
-which rules the four defence payloads out; the same push did reach the air on
-2026-12-11 23:14 with `--wlan-id 3`.
+That run did **not** put a service on the air, and chasing that turned out to be
+worth more than the defence payloads did - see the section after this one.
 
-So on the evening of 2026-12-12 these two APs stopped applying a stand-in AC's
-configuration at all - acked, never applied - and that is unexplained. The
-likely difference from the run that worked is the configuration the vendor AC
-saved and committed to them between the two, or the config checksum (private 65)
-this project does not send unless `--post-checksum` is given. Whoever picks this
-up should start by giving the APs an empty service table - the vendor AC with no
-services saved, or the AP's uplink bounced - and re-running the same command,
-because everything else about it is measured.
+## A clean AP applies nothing until the AC sends its own checksum
+
+Every run up to the evening of 2026-12-12 that brought a BSS up did it on APs
+that were **already** carrying the vendor's configuration: services up, radios
+beaconing on the vendor's channels. Give the APs an empty configuration - delete
+both services on the vendor AC, save, reboot - and a stand-in AC could push
+anything it liked and nothing would appear. The AP acknowledged every message
+with result 0, the log said `wlan_pushed: true`, and the air stayed empty.
+
+The AP says why, if you read its own reports. Private 37 `wireless_res_info` is
+`radio, mode, channel, 00, power`:
+
+    AP holding no configuration      p37 01 0c 00 00 13     p45 01 00 00
+    AP after the vendor's push       p37 01 0c 06 00 13     p45 01 00 01 01 00 04
+                                     p37 02 0d 34 00 1b     p45 02 00 01 01 00 00
+
+The channel byte stays zero for a stand-in AC and becomes 6 and 0x34 = 52 for
+the vendor, and private 45 `wireless_res_info_ex` grows from three bytes to six
+at the same moment. So the radio configuration was never applied - the AC's
+element 31, 1028, 1030, 1041, 1046 and private 8/10/160/142 bytes were
+**identical** to the vendor's, which rules the bytes out and leaves the
+conversation around them.
+
+Two messages the vendor sends that this project did not:
+
+| what | where | bytes |
+| --- | --- | --- |
+| private 133 `cfg_check_rslt` | WTP Event Response to the AP's private 65 report | `01` |
+| private 65, the AC's own checksum | the last Configuration Update of the burst | sixteen bytes |
+
+The AP reports the checksum of the configuration it holds in a WTP Event
+immediately after it reaches Run, and the vendor answers `cfg_check_rslt` = 1
+before it pushes anything. One detail worth copying: in that one response the
+vendor puts the private element **before** the result code, while its
+association replies put the result code first, so the two are built by different
+code in the firmware. Both are reproduced now.
+
+A differential over three runs on the same clean AP:
+
+    private 133 only         air: nothing, p37 channel stays 00
+    private 133 + p65        air: four BSS (2 AP x 2 bands), p37 01 0c 06
+
+so the checksum is the one that gates it, and 133 alone is not enough. `--post-checksum`
+now closes the system burst with private 65, where the vendor sends it, instead
+of following each service; the sixteen bytes are the AC's own digest, and the
+value is its to choose - the AP only stores what the AC tells it.
+
+The lesson generalises: an AP that already holds configuration applies a service
+push immediately, which is why a bring-up that "worked" could be missing half of
+what a real adoption does. Testing against an AP with an empty configuration is
+the only way to see the difference.
 
 ## Clients, from the AP's own reports
 

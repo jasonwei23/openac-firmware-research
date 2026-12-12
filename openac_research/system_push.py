@@ -373,7 +373,29 @@ def phases(**overrides):
             buckets[1].append(element)
         else:
             buckets[2].append(element)
+    checksum = overrides.get("checksum")
+    if checksum:
+        # The vendor closes the whole burst with its own configuration
+        # checksum, sixteen bytes, as the last thing before the periodic
+        # reports start; that is the only message a capture shows after all the
+        # configuration and before the AP's own next event.
+        buckets[2].append(config_checksum(checksum))
     return buckets
+
+
+def config_checksum(value):
+    """Private 65: the AC's own 16-byte configuration digest.
+
+    The AP reports the digest of the configuration it holds right after it
+    reaches Run, the AC answers `cfg_check_rslt` (private 133, one byte 0x01)
+    and then pushes; a capture closes the push with this element. Whatever the
+    AP does with the value, it is the AC's to choose - the vendor's differs
+    with every configuration it saves.
+    """
+    raw = bytes(value)
+    if len(raw) != 16:
+        raise ValueError('A configuration checksum is sixteen bytes')
+    return radio.vendor_element(65, raw)
 
 # The Configuration Status Response a real AC sends, captured whole and
 # confirmed identical across four sessions: element 16, 40, the AC's own

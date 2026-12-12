@@ -261,8 +261,9 @@ def main(argv=None):
                         help='security mode in private 99, the AC UI enum: '
                              '0 open, 1 WPA/WPA2-PSK, 4 WPA2/WPA3-SAE (default 1)')
     parser.add_argument('--post-checksum', metavar='HEX',
-                        help='send private 65 with these 16 bytes after the removals, as '
-                             'the vendor does when it commits a service change')
+                        help='send private 65 with these 16 bytes; with --system-push it '
+                             'closes that burst, the way the vendor ends an adoption, and '
+                             'without it, it follows a batch of removals')
     parser.add_argument('--wlan-remove', action='append', default=[], metavar='RADIO:WLAN',
                         help='delete one service from one radio with element 1027, as the '
                              'vendor does when a service is removed (repeatable, e.g. '
@@ -329,7 +330,19 @@ def main(argv=None):
         return 2
     config_checksum = None
     if args.post_checksum:
-        config_checksum = bytes.fromhex(args.post_checksum)
+        try:
+            config_checksum = bytes.fromhex(args.post_checksum)
+        except ValueError:
+            print('--post-checksum needs sixteen bytes of hex', file=sys.stderr)
+            return 2
+        if len(config_checksum) != 16:
+            print('--post-checksum needs sixteen bytes of hex', file=sys.stderr)
+            return 2
+        if system_config is not None:
+            # With a system push the checksum belongs at the end of that burst,
+            # where the vendor puts it, rather than after every service.
+            system_config['checksum'] = config_checksum
+            config_checksum = None
     if args.rrm:
         try:
             radio_config = plan_from_rrm(args.rrm)

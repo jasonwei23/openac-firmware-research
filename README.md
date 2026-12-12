@@ -59,6 +59,7 @@ python3 -m openac_research.ac --bind-device brac0 --control-ipv4 192.168.99.253 
     --discovery-template template.bin --join-template join_template.json \
     --private-key vendor_key.pem --certificate vendor_cert.pem \
     --system-push --vendor-status \
+    --post-checksum c06f7abd04cf792cc470d7b5f60a7285 \
     --radio 1:6:19:-80:-80 --radio 2:52:27:-85:-85 \
     --wlan-id 5 --wlan OpenAC-Lab:secret123:1 --wlan OpenAC-Guest::0 \
     --report 20 --seconds 600
@@ -67,6 +68,14 @@ python3 -m openac_research.ac --bind-device brac0 --control-ipv4 192.168.99.253 
 That is the whole of it: the configuration the AP receives is built from this
 project's own payloads, not replayed from a capture. A scan on the same segment
 finds both services on both bands within twenty seconds.
+
+`--post-checksum` is not optional in practice. An AP that already holds
+configuration applies a service push without it, which is why it once looked
+optional; an AP that holds **none** - radios off, no service - waits for the AC's
+own configuration checksum (private 65) at the end of the burst before it applies
+anything, and the controller also answers the AP's checksum report with private
+133 `cfg_check_rslt`. On a clean AP the two together are what makes the radio
+hear the pushed channel at all; the sixteen bytes are the AC's to choose.
 
 `template.bin`, `join_template.json` and the PEM pair are not in this repository:
 they come from a capture of your own AC, which is also where `vendor_key.pem`
@@ -228,14 +237,11 @@ The split follows RFC 5415 4.1:
   the AC writes payload type clear, so decrypted payloads pass through
   `capwap.as_control()` before they are split.
 
-`--portal-sync` sends one private-42 record for each client the AP reports,
-as a real adoption does; without it the generated push carries only the fixed
-portal records.
-
 `--exact-sequence` replays a captured adoption instead of the generated
 payloads. Both work now: the generated sequence brings a service up on both bands
-of both APs, and it was private 42 `portal_syn_info` - the portal sync - that
-kept it down until it was taken out. `--drop-private TYPES` leaves payload
+of both APs - on an AP with an empty configuration as well, once `--post-checksum`
+is given - and it was private 42 `portal_syn_info`, the portal sync, that kept
+it down until it was taken out. `--drop-private TYPES` leaves payload
 classes out of a replay, which is how that was found. `--system-push`
 sends the system configuration in the vendor's order; `--vendor-status` answers
 Configuration Status with the recorded vendor block; `--radio
@@ -257,8 +263,8 @@ python -m openac_research.ac --bind-device brac0 --exact-sequence \
 
 `--radius IP[:PORT[:ACCT]]` supplies the server for `encryption 2`;
 `--wlan-remove radio:wlan` deletes one service from one radio; `--post-checksum
-HEX` adds the private 65 block the vendor sends after a batch of removals, which
-turned out not to be required but is an exact match for its message.
+HEX` sends private 65, which an AP with an already-populated configuration does
+not insist on and an AP with an empty one does.
 
 `Controller.configuration_update()` takes a *sequence* of elements and rejects a
 bare `bytes`, because iterating bytes as octets turns one element into hundreds

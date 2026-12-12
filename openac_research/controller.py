@@ -188,6 +188,9 @@ VENDOR_WLAN_MESSAGE_TYPE = 0x0033DD01
 VENDOR_WLAN_ACK_TYPE = 0x0033DD02
 # Private 65, which the element table calls the AP config checksum.
 CONFIG_CHECKSUM = 65
+# Private 133 `cfg_check_rslt`: the vendor AC's answer to that report, one byte
+# 0x01 in the only capture that carries it.
+CONFIG_CHECK_RESULT = 133
 VENDOR_WLAN_HEADER = dict(rid=1, wbid=1, t=1)
 VENDOR_SECURITY_AUTH = 3
 # The fixed run of the security element after the VLAN: 0064 03 00.
@@ -464,10 +467,15 @@ class Controller:
             record['state'] = STATE_RUN
             return self._change_state_response(sequence)
         if msg_type == capwap.MSG_WTP_EVENT_REQUEST:
+            self._reply_before_result = False
             replies = self._record_client_events(message, peer)
+            # The vendor puts the result code last when it answers the config
+            # checksum, and first when it answers an association report.
+            elements = (replies + result_code_element(RESULT_SUCCESS)
+                        if self._reply_before_result
+                        else result_code_element(RESULT_SUCCESS) + replies)
             return capwap.encode_control(capwap.MSG_WTP_EVENT_RESPONSE, sequence,
-                                         result_code_element(RESULT_SUCCESS) + replies,
-                                         vendor_length=True)
+                                         elements, vendor_length=True)
         if msg_type == capwap.MSG_ECHO_REQUEST:
             return capwap.encode_control(capwap.MSG_ECHO_RESPONSE, sequence,
                                          vendor_length=True)
@@ -532,6 +540,16 @@ class Controller:
                 if body is not None:
                     replies += radio.vendor_element(clients.PRIVATE_STA_ASSOC_RES,
                                                    body, vendor_type=4)
+            if element.private_type == CONFIG_CHECKSUM:
+                # The AP reports the checksum of the configuration it holds
+                # right after it reaches Run, and the vendor AC answers with
+                # private 133 `cfg_check_rslt` carrying a single 0x01 before it
+                # pushes anything. Without this answer a stand-in AC never gets
+                # an AP to apply a radio configuration.
+                self.config_check_replies = getattr(self, 'config_check_replies', 0) + 1
+                replies += radio.vendor_element(CONFIG_CHECK_RESULT, b'\x01')
+                self._reply_before_result = True
+                continue
             if element.private_type == clients.PRIVATE_STA_STAT:
                 # The AP sends its whole client table in one element, so a
                 # client that is not re-associating still gets a fresh RSSI.
