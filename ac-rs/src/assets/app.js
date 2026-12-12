@@ -565,7 +565,7 @@ function pushLabel(ap) {
   const label = {
     pushing: "等待 AP 应答",
     confirmed: "AP 已应答",
-    verified: "AP 已应答",
+    verified: "上报一致",
     mismatch: "上报不一致",
     paused: "部分失败",
     failed: "部分失败",
@@ -588,6 +588,7 @@ function updateStatusChip() {
   const online = onlineAps();
   const version = state.saved?.version;
   const confirmed = online.filter((ap) => ap.confirmed_version === version && ["confirmed", "verified"].includes(ap.push_state)).length;
+  const verified = online.filter((ap) => ap.push_state === "verified").length;
   const mismatch = online.filter((ap) => ap.push_state === "mismatch").length;
   const failed = online.filter((ap) => ["paused", "failed"].includes(ap.push_state)).length;
   const pushing = online.filter((ap) => ap.push_state === "pushing").length;
@@ -596,6 +597,11 @@ function updateStatusChip() {
   if (!online.length) { chip.textContent = `等待 AP 上线 · ${offline} 台离线`; chip.className = "chip warn"; return; }
   if (mismatch) { chip.textContent = `上报不一致 · ${mismatch} 台`; chip.className = "chip warn"; return; }
   if (failed) { chip.textContent = `部分失败 · ${failed} 台`; chip.className = "chip warn"; return; }
+  if (verified === online.length && !pushing) {
+    chip.textContent = `上报一致 ${verified}/${online.length}${offline ? ` · ${offline} 台离线` : ""}`;
+    chip.className = "chip ok";
+    return;
+  }
   if (confirmed === online.length && !pushing) {
     chip.textContent = `AP 已应答 ${confirmed}/${online.length}${offline ? ` · ${offline} 台离线` : ""}`;
     chip.className = "chip ok";
@@ -1011,7 +1017,7 @@ function apsTableRows(body, editable) {
     const progress = el("div", {}, [
       el("div", { text: pushLabel(ap) }),
       ap.push_state === "pushing" && ap.push_operation ? el("small", { class: "muted", text: ap.push_operation }) : null,
-      ap.removal_warnings ? el("div", { class: "report-note", text: `${ap.removal_warnings} 次删除返回非零，请核对服务列表` }) : null,
+      ap.removal_warnings && ap.push_state !== "verified" ? el("div", { class: "report-note", text: `${ap.removal_warnings} 次旧服务清理未确认（该 ID 通常原本不存在）` }) : null,
       apActions(ap, editable),
     ]);
     body.append(el("tr", {}, [
